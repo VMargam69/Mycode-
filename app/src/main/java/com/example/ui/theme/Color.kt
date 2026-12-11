@@ -2,36 +2,37 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// PatchForge Dark IDE Palette — Precision Obsidian & Cyan/Emerald Accents
-val ObsidianBg = Color(0xFF0B0F14)
-val SlateSurface = Color(0xFF111720)
-val SlateSurfaceLow = Color(0xFF0F141B)
-val SlateSurfaceContainer = Color(0xFF17202C)
-val SlateSurfaceHigh = Color(0xFF1E2938)
-val SlateSurfaceHighest = Color(0xFF263447)
-val HairlineBorder = Color(0xFF283649)
+// PatchForge Stage 6 Deep Obsidian Pro IDE Palette
+val ObsidianBg = Color(0xFF0B0F17)
+val SlateSurface = Color(0xFF131926)
+val SlateSurfaceLow = Color(0xFF0F1420)
+val SlateSurfaceContainer = Color(0xFF1A2233)
+val SlateSurfaceHigh = Color(0xFF202A3E)
+val SlateSurfaceHighest = Color(0xFF28344D)
+val HairlineBorder = Color(0xFF263248)
 
-val ElectricCyan = Color(0xFF38BDF8)
-val DeepCyanContainer = Color(0xFF0C354C)
-val OnElectricCyan = Color(0xFF031E2E)
+val ElectricIndigo = Color(0xFF6366F1)
+val ElectricIndigoLight = Color(0xFF818CF8)
+val DeepIndigoContainer = Color(0xFF1E224A)
+val OnElectricIndigo = Color(0xFFF8FAFC)
 
 val EmeraldAccent = Color(0xFF10B981)
-val DeepEmeraldContainer = Color(0xFF083A2C)
+val DeepEmeraldContainer = Color(0xFF073629)
 val OnEmerald = Color(0xFF022117)
 
 val AmberAccent = Color(0xFFF59E0B)
-val DeepAmberContainer = Color(0xFF422A04)
+val DeepAmberContainer = Color(0xFF3E2806)
 val OnAmber = Color(0xFF271700)
 
 val CrimsonError = Color(0xFFF43F5E)
-val DeepCrimsonContainer = Color(0xFF4C0D1B)
-val OnCrimson = Color(0xFF340510)
+val DeepCrimsonContainer = Color(0xFF47111F)
+val OnCrimson = Color(0xFFFFF1F2)
 
-val TextPrimary = Color(0xFFE6EDF3)
-val TextSecondary = Color(0xFF9FB0C4)
-val TextMuted = Color(0xFF6B7D93)
+val TextPrimary = Color(0xFFF1F5F9)
+val TextSecondary = Color(0xFF94A3B8)
+val TextMuted = Color(0xFF64748B)
 
-// Semantic Diff & Badge Colors
+// Semantic Diff & Language Badge Colors
 val DiffFileLineBg = Color(0xFF3A1620)
 val DiffFileHighlight = Color(0xFF7F1D32)
 val DiffFindLineBg = Color(0xFF3A280A)

@@ -1,6 +1,8 @@
 package com.example.patchforge.editor
 
+import android.content.Context
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,9 +22,16 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.max
 import kotlin.math.min
 
+enum class CursorDirection {
+    LEFT, RIGHT, UP, DOWN
+}
+
 sealed interface EditorCommand {
     data class InsertSymbol(val text: String) : EditorCommand
     data class JumpToLine(val line1Based: Int) : EditorCommand
+    data class MoveCursor(val direction: CursorDirection, val extendSelection: Boolean) : EditorCommand
+    data object ClearSelection : EditorCommand
+    data object HideKeyboard : EditorCommand
     data class SelectLineRange(val fromLine1Based: Int, val toLine1Based: Int) : EditorCommand
     data class SelectAndCopyRange(
         val fromLine1Based: Int,
@@ -35,11 +44,8 @@ const val LARGE_FILE_FAST_MODE_LINE_THRESHOLD = 5_000
 
 /**
  * Lag-free Compose host for native Sora [CodeEditor].
- * - Stabilizes all callbacks via [rememberUpdatedState] to eliminate stale closures & extra recompositions.
- * - Avoids redundant `AndroidView` `update` invalidations when text reference has not changed.
- * - Auto-enables Large File Fast Mode (disables expensive soft word-wrap) for files > 5,000 lines,
- *   with manual override toggle support.
- * - Properly calls `editor.release()` inside [DisposableEffect].
+ * Supports Large File Fast Mode, Word Wrap, Read-Only Mode (`isEditable = !isReadOnly`),
+ * cursor arrows with Shift selection extension, and clean keyboard dismissal.
  */
 @Composable
 fun SoraEditorHost(
@@ -49,6 +55,7 @@ fun SoraEditorHost(
     contentVersionToken: Long,
     largeFileFastMode: Boolean,
     wordWrapEnabled: Boolean,
+    isReadOnly: Boolean,
     commands: SharedFlow<EditorCommand>,
     onContentChanged: (String) -> Unit,
     onCursorChanged: (line1Based: Int, col1Based: Int, totalLines: Int) -> Unit,
@@ -111,6 +118,14 @@ fun SoraEditorHost(
         }
     }
 
+    // Apply Read-Only Mode lock cleanly
+    LaunchedEffect(isReadOnly) {
+        val editable = !isReadOnly
+        if (codeEditor.isEditable != editable) {
+            codeEditor.isEditable = editable
+        }
+    }
+
     // Switch language highlighter cleanly when active file language changes
     LaunchedEffect(language) {
         codeEditor.setEditorLanguage(PatchForgeLanguage(language))
@@ -141,14 +156,16 @@ fun SoraEditorHost(
         }
     }
 
-    // Handle imperative commands (Quick Symbol insert, Jump to Line, Select Range, Split-Part Copy)
+    // Handle imperative commands (Quick Symbol, Cursor Arrows, Jump to Line, Select Range, Hide KB)
     LaunchedEffect(commands) {
         commands.collect { cmd ->
             val editor = editorRef[0] ?: return@collect
             when (cmd) {
                 is EditorCommand.InsertSymbol -> {
-                    editor.insertText(cmd.text, cmd.text.length)
-                    editor.requestFocus()
+                    if (editor.isEditable) {
+                        editor.insertText(cmd.text, cmd.text.length)
+                        editor.requestFocus()
+                    }
                 }
                 is EditorCommand.JumpToLine -> {
                     val total = max(1, editor.lineCount)
@@ -156,6 +173,20 @@ fun SoraEditorHost(
                     editor.setSelection(targetIdx, 0)
                     editor.ensurePositionVisible(targetIdx, 0)
                     latestOnCursorChanged(targetIdx + 1, 1, total)
+                }
+                is EditorCommand.MoveCursor -> {
+                    moveEditorCursor(editor, cmd.direction, cmd.extendSelection)
+                    val c = editor.cursor
+                    latestOnCursorChanged(c.rightLine + 1, c.rightColumn + 1, max(1, editor.lineCount))
+                }
+                is EditorCommand.ClearSelection -> {
+                    val c = editor.cursor
+                    editor.setSelection(c.rightLine, c.rightColumn)
+                }
+                is EditorCommand.HideKeyboard -> {
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(editor.windowToken, 0)
+                    editor.clearFocus()
                 }
                 is EditorCommand.SelectLineRange -> {
                     selectLinesInEditor(editor, cmd.fromLine1Based, cmd.toLine1Based)
@@ -172,6 +203,68 @@ fun SoraEditorHost(
         factory = { codeEditor },
         modifier = modifier.testTag("sora_code_editor")
     )
+}
+
+private fun moveEditorCursor(
+    editor: CodeEditor,
+    direction: CursorDirection,
+    extendSelection: Boolean
+) {
+    val content = editor.text
+    val cursor = editor.cursor
+    val maxLine = max(0, content.lineCount - 1)
+    val anchorLine = cursor.leftLine
+    val anchorCol = cursor.leftColumn
+    var targetLine = cursor.rightLine
+    var targetCol = cursor.rightColumn
+
+    when (direction) {
+        CursorDirection.LEFT -> {
+            if (targetCol > 0) {
+                targetCol -= 1
+            } else if (targetLine > 0) {
+                targetLine -= 1
+                targetCol = content.getColumnCount(targetLine)
+            }
+        }
+        CursorDirection.RIGHT -> {
+            val lineLen = content.getColumnCount(targetLine)
+            if (targetCol < lineLen) {
+                targetCol += 1
+            } else if (targetLine < maxLine) {
+                targetLine += 1
+                targetCol = 0
+            }
+        }
+        CursorDirection.UP -> {
+            if (targetLine > 0) {
+                targetLine -= 1
+                targetCol = min(targetCol, content.getColumnCount(targetLine))
+            } else {
+                targetCol = 0
+            }
+        }
+        CursorDirection.DOWN -> {
+            if (targetLine < maxLine) {
+                targetLine += 1
+                targetCol = min(targetCol, content.getColumnCount(targetLine))
+            } else {
+                targetCol = content.getColumnCount(maxLine)
+            }
+        }
+    }
+
+    if (extendSelection) {
+        val anchorBefore = anchorLine < targetLine || (anchorLine == targetLine && anchorCol <= targetCol)
+        if (anchorBefore) {
+            editor.setSelectionRegion(anchorLine, anchorCol, targetLine, targetCol)
+        } else {
+            editor.setSelectionRegion(targetLine, targetCol, anchorLine, anchorCol)
+        }
+    } else {
+        editor.setSelection(targetLine, targetCol)
+    }
+    editor.ensurePositionVisible(targetLine, targetCol)
 }
 
 private fun selectLinesInEditor(

@@ -3,17 +3,32 @@ package com.example.patchforge.ui.state
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Process
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.patchforge.editor.CursorDirection
 import com.example.patchforge.editor.EditorCommand
 import com.example.patchforge.editor.LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+import com.example.patchforge.editor.NewLineMode
+import com.example.patchforge.editor.SmartColorFormatter
+import com.example.patchforge.editor.TabManagerLogic
 import com.example.patchforge.engine.PatchEngine
 import com.example.patchforge.github.GitHubCiManager
 import com.example.patchforge.github.GitHubRepoImporter
 import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.history.AtomicUndoManager
 import com.example.patchforge.icons.AppIconGenerator
+import com.example.patchforge.install.ApkInstallLaunchResult
+import com.example.patchforge.install.ApkInstallerHelper
+import com.example.patchforge.logcat.LogcatEntry
+import com.example.patchforge.logcat.LogcatParser
 import com.example.patchforge.network.NetworkStatusMonitor
+import com.example.patchforge.search.IdeCommandId
+import com.example.patchforge.search.ProjectSearchEngine
+import com.example.patchforge.search.ProjectSearchOptions
+import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.ui.components.DrawerRailTab
+import com.example.patchforge.ui.components.IdeAlertItem
 import com.example.patchforge.parser.AiResponseParser
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
@@ -60,8 +75,13 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -94,6 +114,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val chunkEvalRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     private val toolchainProgressMap = LinkedHashMap<ToolchainSlot, Int>()
     private var cloudBuildJob: Job? = null
+    private var projectSearchJob: Job? = null
+    private var logcatJob: Job? = null
+    @Volatile
+    private var logcatProcess: java.lang.Process? = null
+    private var logcatLineCounter: Long = 0L
+    private var alertIdCounter: Long = 0L
     private var versionCounter: Long = 1L
     private var lastRecordedResultRef: BuildPluginResult? = null
 
@@ -126,6 +152,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 if (!consoleState.isRunning && res != null && res !== lastRecordedResultRef) {
                     lastRecordedResultRef = res
                     recordBuildResultIntoHistory(consoleState.activePluginName, res)
+                    recordAlert(
+                        title = if (res.success) "Build Succeeded" else "Build Failed",
+                        detail = res.summaryMessage,
+                        targetSheet = ActiveModalSheet.PRO_BUILD_DASHBOARD
+                    )
                 }
             }
         }
@@ -143,6 +174,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         super.onCleared()
+        stopLogcatStream()
         networkMonitor.stop()
     }
 
@@ -238,7 +270,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     undoCount = 0,
                     redoCount = 0,
                     projectGitHubConfig = projGhCfg,
-                    buildHistory = history
+                    buildHistory = history,
+                    recentFilePaths = emptyList(),
+                    projectSearchQuery = "",
+                    projectReplaceQuery = "",
+                    projectSearchResult = ProjectSearchResult()
                 )
             }
 
@@ -338,7 +374,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(
                     activeTabPath = relativePath,
                     totalLines = lineCount,
-                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
+                    recentFilePaths = pushRecentFile(it.recentFilePaths, relativePath)
                 )
             }
             if (jumpToLineAfterOpen != null) {
@@ -370,7 +407,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     openTabs = state.openTabs + tab,
                     activeTabPath = relativePath,
                     totalLines = lineCount,
-                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
+                    recentFilePaths = pushRecentFile(state.recentFilePaths, relativePath)
                 )
             }
             if (jumpToLineAfterOpen != null) {
@@ -403,7 +441,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             it.copy(
                 activeTabPath = relativePath,
                 totalLines = lines,
-                largeFileFastMode = lines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+                largeFileFastMode = lines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
+                recentFilePaths = pushRecentFile(it.recentFilePaths, relativePath)
             )
         }
     }
@@ -628,7 +667,23 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     // === Editor Commands ===
 
     fun insertSymbol(symbol: String) {
+        if (_uiState.value.activeTab?.isReadOnly == true) {
+            showMessage("File is Read-Only — disable Read-Only in File Actions to edit.")
+            return
+        }
         _editorCommands.tryEmit(EditorCommand.InsertSymbol(symbol))
+    }
+
+    fun moveCursor(direction: CursorDirection, extendSelection: Boolean) {
+        _editorCommands.tryEmit(EditorCommand.MoveCursor(direction, extendSelection))
+    }
+
+    fun clearEditorSelection() {
+        _editorCommands.tryEmit(EditorCommand.ClearSelection)
+    }
+
+    fun hideSoftKeyboard() {
+        _editorCommands.tryEmit(EditorCommand.HideKeyboard)
     }
 
     fun jumpToLine(line1Based: Int) {
@@ -651,7 +706,17 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             ActiveModalSheet.RELEASE_HELPER -> refreshReleaseInfo()
             ActiveModalSheet.AI_PATCHER -> if (_uiState.value.chunks.isNotEmpty()) evaluateAllChunks()
             ActiveModalSheet.PLUGIN_MANAGER -> refreshToolchains()
+            ActiveModalSheet.LOGCAT_VIEWER -> startLogcatStream()
             else -> Unit
+        }
+    }
+
+    fun openCommandPalette(commandMode: Boolean = false) {
+        _uiState.update {
+            it.copy(
+                commandPaletteInitialCommandMode = commandMode,
+                activeSheet = ActiveModalSheet.COMMAND_PALETTE
+            )
         }
     }
 
@@ -1882,6 +1947,370 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
         }
+    }
+
+    // === Stage 6: 5-Tab Rail, Project Search, File Actions, Command Palette, APK Install & Logcat ===
+
+    fun selectDrawerRailTab(tab: DrawerRailTab) {
+        _uiState.update { it.copy(selectedDrawerRailTab = tab) }
+    }
+
+    fun recordAlert(title: String, detail: String, targetSheet: ActiveModalSheet? = null) {
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        alertIdCounter += 1L
+        val item = IdeAlertItem(
+            id = alertIdCounter,
+            title = title,
+            detail = detail,
+            timestampLabel = stamp,
+            targetSheet = targetSheet
+        )
+        _uiState.update { state ->
+            state.copy(alerts = (listOf(item) + state.alerts).take(40))
+        }
+    }
+
+    fun clearAlerts() {
+        _uiState.update { it.copy(alerts = emptyList()) }
+    }
+
+    fun updateProjectSearchQuery(query: String) {
+        _uiState.update { it.copy(projectSearchQuery = query) }
+    }
+
+    fun updateProjectReplaceQuery(replace: String) {
+        _uiState.update { it.copy(projectReplaceQuery = replace) }
+    }
+
+    fun updateProjectSearchOptions(options: ProjectSearchOptions) {
+        _uiState.update { it.copy(projectSearchOptions = options) }
+    }
+
+    fun runProjectSearch() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val query = state.projectSearchQuery
+        if (query.isEmpty()) {
+            _uiState.update { it.copy(projectSearchResult = ProjectSearchResult(), isProjectSearching = false) }
+            return
+        }
+        val options = state.projectSearchOptions
+        val overrides = state.openTabs.associate { it.relativePath to it.content }
+        projectSearchJob?.cancel()
+        projectSearchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isProjectSearching = true) }
+            val result = withContext(Dispatchers.Default) {
+                ProjectSearchEngine.searchWorkspace(
+                    workspaceRoot = File(project.rootPath),
+                    query = query,
+                    options = options,
+                    openTabContentOverrides = overrides
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    projectSearchResult = result,
+                    isProjectSearching = false
+                )
+            }
+        }
+    }
+
+    fun replaceAllAcrossProject() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val query = state.projectSearchQuery
+        if (query.isEmpty()) return
+        val replacement = state.projectReplaceQuery
+        val options = state.projectSearchOptions
+        val overrides = state.openTabs.associate { it.relativePath to it.content }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProjectSearching = true) }
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val mutations = withContext(Dispatchers.Default) {
+                ProjectSearchEngine.buildReplaceAllMutations(
+                    workspaceRoot = root,
+                    query = query,
+                    replacement = replacement,
+                    options = options,
+                    openTabContentOverrides = overrides
+                )
+            }
+            if (mutations.isEmpty()) {
+                _uiState.update { it.copy(isProjectSearching = false) }
+                showMessage("No matching occurrences to replace.")
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                undoManager.applyBatch(
+                    label = "Replace All '$query' -> '$replacement' (${mutations.size} files)",
+                    mutations = mutations,
+                    readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                    writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                )
+            }
+            reloadOpenTabs(mutations.keys)
+            refreshReleaseInfo()
+            _uiState.update {
+                it.copy(
+                    canUndo = undoManager.canUndo,
+                    canRedo = undoManager.canRedo,
+                    undoCount = undoManager.undoCount,
+                    redoCount = undoManager.redoCount,
+                    isProjectSearching = false
+                )
+            }
+            val msg = "Replaced across ${mutations.size} file(s) — 1-tap Atomic Undo ready"
+            showMessage(msg)
+            recordAlert("Project Replace All", msg)
+            runProjectSearch()
+        }
+    }
+
+    fun toggleActiveTabReadOnly() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            state.copy(openTabs = TabManagerLogic.toggleReadOnly(state.openTabs, activePath))
+        }
+        val nowReadOnly = _uiState.value.activeTab?.isReadOnly == true
+        showMessage(if (nowReadOnly) "Read-Only mode enabled" else "Editing unlocked")
+    }
+
+    fun toggleActiveTabPin() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            state.copy(openTabs = TabManagerLogic.togglePin(state.openTabs, activePath))
+        }
+        val nowPinned = _uiState.value.activeTab?.isPinned == true
+        showMessage(if (nowPinned) "Tab pinned (protected from bulk close)" else "Tab unpinned")
+    }
+
+    fun closeOtherTabs() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            val remaining = TabManagerLogic.closeOthers(state.openTabs, activePath)
+            state.copy(openTabs = remaining)
+        }
+        showMessage("Closed other unpinned tabs")
+    }
+
+    fun closeLeftTabs() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            val remaining = TabManagerLogic.closeLeft(state.openTabs, activePath)
+            state.copy(openTabs = remaining)
+        }
+        showMessage("Closed unpinned tabs to the left")
+    }
+
+    fun closeRightTabs() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            val remaining = TabManagerLogic.closeRight(state.openTabs, activePath)
+            state.copy(openTabs = remaining)
+        }
+        showMessage("Closed unpinned tabs to the right")
+    }
+
+    fun overrideActiveTabLanguage(language: CodeLanguage) {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs.map { tab ->
+                    if (tab.relativePath == activePath) tab.copy(language = language) else tab
+                }
+            )
+        }
+        showMessage("Syntax switched to ${language.displayName}")
+    }
+
+    fun convertActiveFileNewLineMode(targetMode: NewLineMode) {
+        val tab = _uiState.value.activeTab ?: return
+        if (tab.isReadOnly) {
+            showMessage("Disable Read-Only mode before converting line endings.")
+            return
+        }
+        val converted = SmartColorFormatter.convertNewLineMode(tab.content, targetMode)
+        if (converted == tab.content) {
+            showMessage("File already uses ${targetMode.label}")
+            return
+        }
+        applyActiveTabTransform(tab, converted, "Converted line endings to ${targetMode.label}")
+    }
+
+    fun formatActiveFileCode() {
+        val tab = _uiState.value.activeTab ?: return
+        if (tab.isReadOnly) {
+            showMessage("Disable Read-Only mode before formatting.")
+            return
+        }
+        val formatted = SmartColorFormatter.formatCodeIndentation(tab.content, tab.language)
+        if (formatted == tab.content) {
+            showMessage("${tab.fileName} is already cleanly formatted")
+            return
+        }
+        applyActiveTabTransform(tab, formatted, "Formatted ${tab.fileName} (1-tap Undo ready)")
+    }
+
+    private fun applyActiveTabTransform(tab: OpenEditorTab, updatedContent: String, toastMessage: String) {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val root = File(project.rootPath)
+            withContext(Dispatchers.IO) {
+                undoManager.applyBatch(
+                    label = toastMessage,
+                    mutations = mapOf(tab.relativePath to updatedContent),
+                    readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                    writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                )
+            }
+            val newLines = max(1, updatedContent.count { it == '\n' } + 1)
+            _uiState.update { state ->
+                state.copy(
+                    openTabs = state.openTabs.map { t ->
+                        if (t.relativePath == tab.relativePath) {
+                            t.copy(
+                                content = updatedContent,
+                                savedContent = updatedContent,
+                                versionToken = nextVersionToken()
+                            )
+                        } else t
+                    },
+                    totalLines = newLines,
+                    canUndo = undoManager.canUndo,
+                    canRedo = undoManager.canRedo,
+                    undoCount = undoManager.undoCount,
+                    redoCount = undoManager.redoCount
+                )
+            }
+            showMessage(toastMessage)
+        }
+    }
+
+    fun renameActiveTab(newFileName: String) {
+        val activePath = _uiState.value.activeTabPath ?: return
+        renameWorkspaceEntry(activePath, newFileName)
+    }
+
+    fun executePaletteCommand(commandId: IdeCommandId) {
+        when (commandId) {
+            IdeCommandId.BUILD_RELEASE_AAB -> {
+                setSelectedBuildType(BuildType.RELEASE_AAB)
+                openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            }
+            IdeCommandId.BUILD_DEBUG_APK -> {
+                setSelectedBuildType(BuildType.DEBUG_APK)
+                openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            }
+            IdeCommandId.OPEN_AI_PATCHER -> openSheet(ActiveModalSheet.AI_PATCHER)
+            IdeCommandId.OPEN_XML_PREVIEW -> openXmlLayoutPreview()
+            IdeCommandId.OPEN_RELEASE_HELPER -> openSheet(ActiveModalSheet.RELEASE_HELPER)
+            IdeCommandId.OPEN_ICON_GENERATOR -> openSheet(ActiveModalSheet.APP_ICON_GENERATOR)
+            IdeCommandId.OPEN_FEATURE_STORE -> openSheet(ActiveModalSheet.FEATURE_STORE)
+            IdeCommandId.OPEN_PROJECT_WIZARD -> openSheet(ActiveModalSheet.PROJECT_WIZARD)
+            IdeCommandId.OPEN_PRO_BUILD_DASHBOARD -> openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            IdeCommandId.OPEN_PLUGIN_MANAGER -> openSheet(ActiveModalSheet.PLUGIN_MANAGER)
+            IdeCommandId.OPEN_RUNNING_PROCESSES -> openSheet(ActiveModalSheet.RUNNING_PROCESSES)
+            IdeCommandId.OPEN_LOGCAT -> openSheet(ActiveModalSheet.LOGCAT_VIEWER)
+            IdeCommandId.OPEN_FILE_ACTIONS -> openSheet(ActiveModalSheet.FILE_ACTIONS)
+            IdeCommandId.OPEN_SELECTION_TOOLS -> openSheet(ActiveModalSheet.SELECTION_TOOLS)
+            IdeCommandId.SAVE_ACTIVE_FILE -> {
+                dismissSheet()
+                saveActiveFile()
+            }
+            IdeCommandId.OPEN_PROJECT_SEARCH,
+            IdeCommandId.EXPORT_PROJECT_ZIP -> dismissSheet()
+        }
+    }
+
+    fun installBuiltApk(artifactPath: String) {
+        val result = ApkInstallerHelper.installApk(getApplication(), File(artifactPath))
+        when (result) {
+            ApkInstallLaunchResult.InstallerOpened -> {
+                showMessage("Opened Android Package Installer for ${File(artifactPath).name}")
+                recordAlert("APK Installer Launched", File(artifactPath).name, ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            }
+            ApkInstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                showMessage("Grant 'Install unknown apps' for PatchForge IDE, then tap Install & Run again.")
+            }
+            is ApkInstallLaunchResult.Error -> {
+                showMessage(result.message)
+                recordAlert("APK Install Notice", result.message, ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            }
+        }
+    }
+
+    fun startLogcatStream() {
+        if (logcatJob?.isActive == true) return
+        logcatJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isLogcatStreaming = true) }
+            try {
+                val pid = Process.myPid()
+                val proc = ProcessBuilder("logcat", "-v", "threadtime", "--pid=$pid")
+                    .redirectErrorStream(true)
+                    .start()
+                logcatProcess = proc
+                val ring = ArrayDeque<LogcatEntry>(3000)
+                BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+                    var pendingBatch = ArrayList<LogcatEntry>(32)
+                    var lastFlushMs = System.currentTimeMillis()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (_uiState.value.isLogcatPaused) continue
+                        logcatLineCounter += 1L
+                        val entry = LogcatParser.parseLine(logcatLineCounter, line)
+                        pendingBatch.add(entry)
+                        val now = System.currentTimeMillis()
+                        if (pendingBatch.size >= 20 || now - lastFlushMs >= 200L) {
+                            for (e in pendingBatch) {
+                                if (ring.size >= 3000) ring.removeFirst()
+                                ring.addLast(e)
+                            }
+                            pendingBatch = ArrayList(32)
+                            lastFlushMs = now
+                            val snapshot = ring.toList()
+                            _uiState.update { it.copy(logcatEntries = snapshot) }
+                        }
+                    }
+                    if (pendingBatch.isNotEmpty()) {
+                        for (e in pendingBatch) {
+                            if (ring.size >= 3000) ring.removeFirst()
+                            ring.addLast(e)
+                        }
+                        val snapshot = ring.toList()
+                        _uiState.update { it.copy(logcatEntries = snapshot) }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Process destroyed or logcat unavailable in unit-test sandbox
+            } finally {
+                logcatProcess?.destroy()
+                logcatProcess = null
+                _uiState.update { it.copy(isLogcatStreaming = false) }
+            }
+        }
+    }
+
+    fun stopLogcatStream() {
+        logcatProcess?.destroy()
+        logcatProcess = null
+        logcatJob?.cancel()
+        logcatJob = null
+        _uiState.update { it.copy(isLogcatStreaming = false) }
+    }
+
+    fun toggleLogcatPaused() {
+        _uiState.update { it.copy(isLogcatPaused = !it.isLogcatPaused) }
+    }
+
+    fun clearLogcatEntries() {
+        _uiState.update { it.copy(logcatEntries = emptyList()) }
+    }
+
+    private fun pushRecentFile(current: List<String>, path: String): List<String> {
+        return (listOf(path) + current.filterNot { it == path }).take(20)
     }
 
     private fun nextVersionToken(): Long {

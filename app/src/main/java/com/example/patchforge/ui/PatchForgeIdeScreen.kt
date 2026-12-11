@@ -2,6 +2,7 @@ package com.example.patchforge.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -24,12 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,17 +55,23 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
+import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.ui.components.AiPatcherSheet
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
 import com.example.patchforge.ui.components.BuildConsoleSheet
+import com.example.patchforge.ui.components.CommandPaletteSheet
+import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.FeatureStoreSheet
+import com.example.patchforge.ui.components.FileActionsSheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
+import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.ProBuildDashboardSheet
 import com.example.patchforge.ui.components.ProjectExplorerDrawer
 import com.example.patchforge.ui.components.ProjectWizardSheet
 import com.example.patchforge.ui.components.QuickSymbolBar
 import com.example.patchforge.ui.components.ReleaseHelperSheet
+import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
 import com.example.patchforge.ui.state.ActiveModalSheet
@@ -85,6 +94,8 @@ fun PatchForgeIdeScreen(
     var pendingToolchainSlot by remember { mutableStateOf<ToolchainSlot?>(null) }
     var pendingArtifactExportPath by remember { mutableStateOf<String?>(null) }
     var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    var showQuickCreateFileDialog by remember { mutableStateOf(false) }
+    var quickCreateFilePath by remember { mutableStateOf("") }
 
     // Auto-dismiss status banner after 3.5 seconds
     LaunchedEffect(state.statusBannerMessage) {
@@ -196,11 +207,21 @@ fun PatchForgeIdeScreen(
         gesturesEnabled = drawerState.isOpen, // Avoid horizontal swipe conflict with code editor scrolling
         drawerContent = {
             ProjectExplorerDrawer(
+                selectedRailTab = state.selectedDrawerRailTab,
                 activeProject = state.activeProject,
                 projects = state.projects,
                 flatFileNodes = state.flatFileNodes,
+                dirtyPaths = state.dirtyTabPaths,
                 activeTabPath = state.activeTabPath,
                 isOnline = state.isOnline,
+                searchQuery = state.projectSearchQuery,
+                replaceQuery = state.projectReplaceQuery,
+                searchOptions = state.projectSearchOptions,
+                searchResult = state.projectSearchResult,
+                isSearching = state.isProjectSearching,
+                activeChunkCount = state.chunks.size,
+                alerts = state.alerts,
+                onSelectRailTab = viewModel::selectDrawerRailTab,
                 onSelectProject = { proj ->
                     viewModel.loadProject(proj, openDefaultFile = true)
                     scope.launch { drawerState.close() }
@@ -226,10 +247,24 @@ fun PatchForgeIdeScreen(
                     viewModel.openFile(path)
                     scope.launch { drawerState.close() }
                 },
+                onOpenFileAtLine = { path, line ->
+                    viewModel.openFile(path, jumpToLineAfterOpen = line)
+                    scope.launch { drawerState.close() }
+                },
                 onCreateFile = viewModel::createNewFile,
                 onCreateFolder = viewModel::createNewFolder,
                 onRenameEntry = viewModel::renameWorkspaceEntry,
-                onDeleteEntry = viewModel::deleteWorkspaceEntry
+                onDeleteEntry = viewModel::deleteWorkspaceEntry,
+                onUpdateSearchQuery = viewModel::updateProjectSearchQuery,
+                onUpdateReplaceQuery = viewModel::updateProjectReplaceQuery,
+                onUpdateSearchOptions = viewModel::updateProjectSearchOptions,
+                onRunProjectSearch = viewModel::runProjectSearch,
+                onReplaceAllAcrossFiles = viewModel::replaceAllAcrossProject,
+                onOpenSheetFromDrawer = { sheet ->
+                    scope.launch { drawerState.close() }
+                    viewModel.openSheet(sheet)
+                },
+                onClearAlerts = viewModel::clearAlerts
             )
         }
     ) {
@@ -240,25 +275,25 @@ fun PatchForgeIdeScreen(
         ) {
             IdeTopBarAndTabs(
                 projectName = state.activeProject?.name ?: "PatchForge IDE",
-                isNativeEngine = state.isUsingNativeEngine,
                 isOnline = state.isOnline,
                 isActiveTabLayoutXml = state.isActiveTabLayoutXml,
                 openTabs = state.openTabs,
                 activeTabPath = state.activeTabPath,
-                canUndo = state.canUndo,
-                canRedo = state.canRedo,
                 activeChunkCount = state.chunks.size,
+                isBuildRunning = state.buildConsole.isRunning,
                 onOpenDrawer = { scope.launch { drawerState.open() } },
-                onUndo = viewModel::performAtomicUndo,
-                onRedo = viewModel::performAtomicRedo,
                 onSaveActive = viewModel::saveActiveFile,
                 onOpenAiPatcher = { viewModel.openSheet(ActiveModalSheet.AI_PATCHER) },
+                onOpenCommandPalette = { cmdMode -> viewModel.openCommandPalette(cmdMode) },
+                onOpenFileActions = { viewModel.openSheet(ActiveModalSheet.FILE_ACTIONS) },
                 onOpenXmlPreview = viewModel::openXmlLayoutPreview,
                 onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
                 onOpenProjectWizard = { viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD) },
                 onOpenIconGenerator = { viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR) },
                 onOpenFeatureStore = { viewModel.openSheet(ActiveModalSheet.FEATURE_STORE) },
                 onOpenReleaseHelper = { viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER) },
+                onOpenLogcat = { viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER) },
+                onOpenRunningProcesses = { viewModel.openSheet(ActiveModalSheet.RUNNING_PROCESSES) },
                 onExportZip = {
                     val base = state.activeProject?.id ?: "patchforge_project"
                     exportZipLauncher.launch("${base}_patched.zip")
@@ -270,7 +305,10 @@ fun PatchForgeIdeScreen(
                 onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
                 onOpenPlugins = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
                 onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
-                isBuildRunning = state.buildConsole.isRunning,
+                onCreateNewFilePrompt = {
+                    quickCreateFilePath = ""
+                    showQuickCreateFileDialog = true
+                },
                 onSelectTab = viewModel::selectTab,
                 onCloseTab = viewModel::closeTab
             )
@@ -296,6 +334,7 @@ fun PatchForgeIdeScreen(
                             contentVersionToken = activeTab.versionToken,
                             largeFileFastMode = state.largeFileFastMode,
                             wordWrapEnabled = state.wordWrapEnabled,
+                            isReadOnly = activeTab.isReadOnly,
                             commands = viewModel.editorCommands,
                             onContentChanged = viewModel::onEditorContentEdited,
                             onCursorChanged = viewModel::onCursorChanged,
@@ -345,7 +384,7 @@ fun PatchForgeIdeScreen(
                 }
             }
 
-            // Bottom Mobile Quick Symbol Bar (with imePadding & navigationBarsPadding)
+            // Stage 6 2-Row Swipeable Mobile Coding Bar (with imePadding & navigationBarsPadding)
             QuickSymbolBar(
                 cursorLine = state.cursorLine,
                 cursorColumn = state.cursorColumn,
@@ -353,10 +392,22 @@ fun PatchForgeIdeScreen(
                 engineLabel = if (state.isUsingNativeEngine) "⚡ C++17" else "JVM",
                 largeFileFastMode = state.largeFileFastMode,
                 wordWrapEnabled = state.wordWrapEnabled,
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
                 isBuildRunning = state.buildConsole.isRunning,
                 hasBuildLogs = state.buildConsole.logs.isNotEmpty(),
                 isActiveTabLayoutXml = state.isActiveTabLayoutXml,
                 onInsertSymbol = viewModel::insertSymbol,
+                onMoveCursor = viewModel::moveCursor,
+                onClearSelection = viewModel::clearEditorSelection,
+                onHideKeyboard = viewModel::hideSoftKeyboard,
+                onUndo = viewModel::performAtomicUndo,
+                onRedo = viewModel::performAtomicRedo,
+                onSaveActive = viewModel::saveActiveFile,
+                onOpenSearch = {
+                    viewModel.selectDrawerRailTab(DrawerRailTab.SEARCH)
+                    scope.launch { drawerState.open() }
+                },
                 onToggleFastMode = viewModel::toggleLargeFileFastMode,
                 onToggleWordWrap = viewModel::toggleWordWrap,
                 onOpenXmlPreview = viewModel::openXmlLayoutPreview,
@@ -365,6 +416,37 @@ fun PatchForgeIdeScreen(
                 onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) }
             )
         }
+    }
+
+    // Quick Create File Dialog (accessible from Overflow Menu)
+    if (showQuickCreateFileDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickCreateFileDialog = false },
+            title = { Text("Create New File") },
+            text = {
+                OutlinedTextField(
+                    value = quickCreateFilePath,
+                    onValueChange = { quickCreateFilePath = it },
+                    label = { Text("Relative path (e.g. app/src/main/java/Helper.kt)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = quickCreateFilePath.trim()
+                        if (cleaned.isNotEmpty()) {
+                            viewModel.createNewFile(cleaned)
+                            showQuickCreateFileDialog = false
+                        }
+                    }
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickCreateFileDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     // Active Modal Bottom Sheets
@@ -474,6 +556,7 @@ fun PatchForgeIdeScreen(
                 onCancelBuild = viewModel::cancelActiveBuild,
                 onClearLogs = viewModel::clearBuildLogs,
                 onJumpToError = viewModel::openErrorLocation,
+                onInstallApk = viewModel::installBuiltApk,
                 onExportArtifact = { artifactPath, suggestedName ->
                     pendingArtifactExportPath = artifactPath
                     exportArtifactLauncher.launch(suggestedName)
@@ -497,6 +580,7 @@ fun PatchForgeIdeScreen(
                 onStopBuild = viewModel::cancelActiveBuild,
                 onShowLogs = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
                 onOpenPluginStudio = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
+                onInstallApk = viewModel::installBuiltApk,
                 onExportArtifact = { artifactPath, suggestedName ->
                     pendingArtifactExportPath = artifactPath
                     exportArtifactLauncher.launch(suggestedName)
@@ -540,6 +624,98 @@ fun PatchForgeIdeScreen(
                 fileName = state.activeTab?.fileName ?: "layout.xml",
                 parseResult = state.xmlPreviewResult,
                 onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.COMMAND_PALETTE -> {
+            CommandPaletteSheet(
+                allWorkspacePaths = state.allRelativeFilePaths,
+                recentPaths = state.recentFilePaths,
+                initialCommandMode = state.commandPaletteInitialCommandMode,
+                onDismiss = viewModel::dismissSheet,
+                onOpenFile = { path ->
+                    viewModel.dismissSheet()
+                    viewModel.openFile(path)
+                },
+                onRunCommand = { cmdId ->
+                    when (cmdId) {
+                        IdeCommandId.OPEN_PROJECT_SEARCH -> {
+                            viewModel.dismissSheet()
+                            viewModel.selectDrawerRailTab(DrawerRailTab.SEARCH)
+                            scope.launch { drawerState.open() }
+                        }
+                        IdeCommandId.EXPORT_PROJECT_ZIP -> {
+                            viewModel.dismissSheet()
+                            val base = state.activeProject?.id ?: "patchforge_project"
+                            exportZipLauncher.launch("${base}_patched.zip")
+                        }
+                        else -> viewModel.executePaletteCommand(cmdId)
+                    }
+                }
+            )
+        }
+        ActiveModalSheet.FILE_ACTIONS -> {
+            FileActionsSheet(
+                activeTab = state.activeTab,
+                wordWrapEnabled = state.wordWrapEnabled,
+                totalOpenTabs = state.openTabs.size,
+                onDismiss = viewModel::dismissSheet,
+                onToggleReadOnly = viewModel::toggleActiveTabReadOnly,
+                onToggleWordWrap = viewModel::toggleWordWrap,
+                onTogglePinTab = viewModel::toggleActiveTabPin,
+                onCloseOtherTabs = viewModel::closeOtherTabs,
+                onCloseLeftTabs = viewModel::closeLeftTabs,
+                onCloseRightTabs = viewModel::closeRightTabs,
+                onFormatCode = viewModel::formatActiveFileCode,
+                onOverrideLanguage = viewModel::overrideActiveTabLanguage,
+                onConvertNewLineMode = viewModel::convertActiveFileNewLineMode,
+                onOpenGotoLine = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
+                onInsertSmartColor = { formattedColor ->
+                    viewModel.dismissSheet()
+                    viewModel.insertSymbol(formattedColor)
+                    viewModel.showMessage("Inserted $formattedColor")
+                },
+                onRenameActiveFile = viewModel::renameActiveTab,
+                onShareActiveFile = {
+                    val tab = state.activeTab
+                    if (tab != null) {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, tab.fileName)
+                            putExtra(Intent.EXTRA_TEXT, tab.content)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
+                    }
+                }
+            )
+        }
+        ActiveModalSheet.RUNNING_PROCESSES -> {
+            RunningProcessesSheet(
+                isNativeCppEngineActive = state.isUsingNativeEngine,
+                isBuildRunning = state.buildConsole.isRunning,
+                activeBuildStage = state.buildConsole.currentStage,
+                activePluginName = state.buildConsole.activePluginName,
+                isLogcatStreaming = state.isLogcatStreaming,
+                isSearching = state.isProjectSearching,
+                onDismiss = viewModel::dismissSheet,
+                onStopBuild = viewModel::cancelActiveBuild,
+                onStopLogcat = viewModel::stopLogcatStream
+            )
+        }
+        ActiveModalSheet.LOGCAT_VIEWER -> {
+            LogcatViewerSheet(
+                entries = state.logcatEntries,
+                isStreaming = state.isLogcatStreaming,
+                isPaused = state.isLogcatPaused,
+                onDismiss = viewModel::dismissSheet,
+                onTogglePause = viewModel::toggleLogcatPaused,
+                onClear = viewModel::clearLogcatEntries,
+                onCopyLogs = { text ->
+                    clipboardManager.setText(AnnotatedString(text))
+                    viewModel.showMessage("Copied filtered Logcat output")
+                },
+                onJumpToStacktrace = { fileName, line ->
+                    viewModel.openErrorLocation(fileName, line)
+                }
             )
         }
         ActiveModalSheet.NONE -> Unit

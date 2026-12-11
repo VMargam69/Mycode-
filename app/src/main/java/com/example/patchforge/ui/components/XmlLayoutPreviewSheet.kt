@@ -42,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,8 +52,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.patchforge.preview.XmlPreviewNode
@@ -67,6 +70,12 @@ private val BlueprintStroke = Color(0xFF56CCF2)
  * Features Phone/Tablet device frame, Blueprint Wireframe toggle, 50%–150% zoom,
  * and Tap-to-Inspect widget attribute bar.
  */
+private enum class PreviewDevicePreset(val label: String, val previewDp: Float) {
+    SMALL("Small (360dp)", 250f),
+    PHONE("Phone (411dp)", 300f),
+    TABLET("Tablet (800dp)", 460f)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun XmlLayoutPreviewSheet(
@@ -75,8 +84,10 @@ fun XmlLayoutPreviewSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var isTabletFrame by remember { mutableStateOf(false) }
+    var devicePreset by remember { mutableStateOf(PreviewDevicePreset.PHONE) }
     var blueprintMode by remember { mutableStateOf(false) }
+    var lightSurfaceMode by remember { mutableStateOf(false) }
+    var previewFontScale by remember { mutableFloatStateOf(1.0f) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var inspectedNode by remember(parseResult.root) { mutableStateOf(parseResult.root) }
 
@@ -122,7 +133,7 @@ fun XmlLayoutPreviewSheet(
                 }
             }
 
-            // Device Frame + Blueprint Controls
+            // Responsive Device Frame + Blueprint + Light/Dark Controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -131,26 +142,62 @@ fun XmlLayoutPreviewSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterChip(
-                    selected = !isTabletFrame,
-                    onClick = { isTabletFrame = false },
-                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Phone", style = MaterialTheme.typography.labelSmall) },
+                    selected = devicePreset == PreviewDevicePreset.SMALL,
+                    onClick = { devicePreset = PreviewDevicePreset.SMALL },
+                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = { Text(PreviewDevicePreset.SMALL.label, style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("xml_preview_small_chip")
+                )
+                FilterChip(
+                    selected = devicePreset == PreviewDevicePreset.PHONE,
+                    onClick = { devicePreset = PreviewDevicePreset.PHONE },
+                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = { Text(PreviewDevicePreset.PHONE.label, style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("xml_preview_phone_chip")
                 )
                 FilterChip(
-                    selected = isTabletFrame,
-                    onClick = { isTabletFrame = true },
-                    leadingIcon = { Icon(Icons.Default.TabletAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Tablet", style = MaterialTheme.typography.labelSmall) },
+                    selected = devicePreset == PreviewDevicePreset.TABLET,
+                    onClick = { devicePreset = PreviewDevicePreset.TABLET },
+                    leadingIcon = { Icon(Icons.Default.TabletAndroid, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = { Text(PreviewDevicePreset.TABLET.label, style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("xml_preview_tablet_chip")
                 )
                 FilterChip(
                     selected = blueprintMode,
                     onClick = { blueprintMode = !blueprintMode },
-                    leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(15.dp)) },
                     label = { Text("Blueprint", style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("xml_preview_blueprint_chip")
                 )
+                FilterChip(
+                    selected = lightSurfaceMode,
+                    onClick = { lightSurfaceMode = !lightSurfaceMode },
+                    label = { Text(if (lightSurfaceMode) "Light Surface" else "Dark Surface", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("xml_preview_surface_mode_chip")
+                )
+            }
+
+            // Font Scale Quick Chips (1.0x / 1.25x / 1.5x)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Font Scale:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                listOf(1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x").forEach { (scaleVal, label) ->
+                    FilterChip(
+                        selected = previewFontScale == scaleVal,
+                        onClick = { previewFontScale = scaleVal },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("xml_preview_font_$label")
+                    )
+                }
             }
 
             // Zoom Slider (50% - 150%)
@@ -223,9 +270,17 @@ fun XmlLayoutPreviewSheet(
 
             // Device Frame Canvas
             parseResult.root?.let { rootNode ->
-                val baseFrameWidth = if (isTabletFrame) 380f else 280f
+                val baseFrameWidth = devicePreset.previewDp
                 val scaledWidthDp = (baseFrameWidth * zoomScale).dp
-                val frameBg = if (blueprintMode) BlueprintCanvasBg else Color(0xFF0F172A)
+                val frameBg = when {
+                    blueprintMode -> BlueprintCanvasBg
+                    lightSurfaceMode -> Color(0xFFF8FAFC)
+                    else -> Color(0xFF0B0F17)
+                }
+                val baseDensity = LocalDensity.current
+                val simulatedDensity = remember(baseDensity, previewFontScale) {
+                    Density(density = baseDensity.density, fontScale = baseDensity.fontScale * previewFontScale)
+                }
 
                 Box(
                     modifier = Modifier
@@ -233,19 +288,20 @@ fun XmlLayoutPreviewSheet(
                         .horizontalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        color = frameBg,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(
-                            width = 2.dp,
-                            color = if (blueprintMode) BlueprintStroke else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .width(scaledWidthDp)
-                            .heightIn(min = 320.dp)
-                            .testTag("xml_preview_device_frame")
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                    CompositionLocalProvider(LocalDensity provides simulatedDensity) {
+                        Surface(
+                            color = frameBg,
+                            shape = RoundedCornerShape(22.dp),
+                            border = BorderStroke(
+                                width = 2.dp,
+                                color = if (blueprintMode) BlueprintStroke else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .width(scaledWidthDp)
+                                .heightIn(min = 320.dp)
+                                .testTag("xml_preview_device_frame")
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
                             // Tiny device status pill
                             Box(
                                 modifier = Modifier
@@ -266,6 +322,7 @@ fun XmlLayoutPreviewSheet(
                                 selectedNodeKey = inspectedNode?.nodeKey,
                                 onSelectNode = { inspectedNode = it }
                             )
+                            }
                         }
                     }
                 }

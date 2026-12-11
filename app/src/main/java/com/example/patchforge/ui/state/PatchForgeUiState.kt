@@ -2,6 +2,7 @@ package com.example.patchforge.ui.state
 
 import android.graphics.Bitmap
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
@@ -20,6 +21,10 @@ import com.example.patchforge.release.GradleReleaseInfo
 import com.example.patchforge.release.KeystoreMetadata
 import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
+import com.example.patchforge.search.ProjectSearchOptions
+import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.ui.components.DrawerRailTab
+import com.example.patchforge.ui.components.IdeAlertItem
 import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
@@ -36,7 +41,11 @@ enum class ActiveModalSheet {
     PROJECT_WIZARD,
     APP_ICON_GENERATOR,
     FEATURE_STORE,
-    XML_LAYOUT_PREVIEW
+    XML_LAYOUT_PREVIEW,
+    COMMAND_PALETTE,
+    FILE_ACTIONS,
+    RUNNING_PROCESSES,
+    LOGCAT_VIEWER
 }
 
 data class PatchForgeUiState(
@@ -97,7 +106,21 @@ data class PatchForgeUiState(
     val selectedIconBitmap: Bitmap? = null,
     val selectedIconFileName: String? = null,
     val isGeneratingIcons: Boolean = false,
-    val xmlPreviewResult: XmlPreviewParseResult = XmlPreviewParseResult()
+    val xmlPreviewResult: XmlPreviewParseResult = XmlPreviewParseResult(),
+
+    // Stage 6: Deep Obsidian Pro UI/UX, Project Search, Command Palette, Alerts & Live Logcat
+    val selectedDrawerRailTab: DrawerRailTab = DrawerRailTab.FILES,
+    val commandPaletteInitialCommandMode: Boolean = false,
+    val recentFilePaths: List<String> = emptyList(),
+    val projectSearchQuery: String = "",
+    val projectReplaceQuery: String = "",
+    val projectSearchOptions: ProjectSearchOptions = ProjectSearchOptions(),
+    val projectSearchResult: ProjectSearchResult = ProjectSearchResult(),
+    val isProjectSearching: Boolean = false,
+    val alerts: List<IdeAlertItem> = emptyList(),
+    val logcatEntries: List<LogcatEntry> = emptyList(),
+    val isLogcatStreaming: Boolean = false,
+    val isLogcatPaused: Boolean = false
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -107,4 +130,7 @@ data class PatchForgeUiState(
 
     val isActiveTabLayoutXml: Boolean
         get() = XmlLayoutPreviewParser.isLayoutXmlPath(activeTabPath)
+
+    val dirtyTabPaths: Set<String>
+        get() = openTabs.filter { it.isDirty }.mapTo(LinkedHashSet()) { it.relativePath }
 }

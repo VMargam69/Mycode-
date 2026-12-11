@@ -19,22 +19,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
@@ -57,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -77,41 +84,47 @@ fun languageBadgeColor(language: CodeLanguage): Color = when (language) {
     CodeLanguage.PLAIN -> Color(0xFF94A3B8)
 }
 
+/**
+ * Stage 6 Clean Minimal Deep Obsidian Header & Open Tab Strip:
+ * - Left: Drawer toggle + Active Filename (bold) + compact relative breadcrumb + Online/Offline status dot.
+ * - Right: `⚡ AI` primary pill, `🔍` Quick Open / Command Palette, `✏️` File Actions Bottom Sheet, `⋮` Overflow Menu.
+ */
 @Composable
 fun IdeTopBarAndTabs(
     projectName: String,
-    isNativeEngine: Boolean,
     isOnline: Boolean,
     isActiveTabLayoutXml: Boolean,
     openTabs: List<OpenEditorTab>,
     activeTabPath: String?,
-    canUndo: Boolean,
-    canRedo: Boolean,
     activeChunkCount: Int,
+    isBuildRunning: Boolean,
     onOpenDrawer: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onSaveActive: () -> Unit,
     onOpenAiPatcher: () -> Unit,
+    onOpenCommandPalette: (commandMode: Boolean) -> Unit,
+    onOpenFileActions: () -> Unit,
     onOpenXmlPreview: () -> Unit,
     onOpenProBuildDashboard: () -> Unit,
     onOpenProjectWizard: () -> Unit,
     onOpenIconGenerator: () -> Unit,
     onOpenFeatureStore: () -> Unit,
     onOpenReleaseHelper: () -> Unit,
+    onOpenLogcat: () -> Unit,
+    onOpenRunningProcesses: () -> Unit,
     onExportZip: () -> Unit,
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onOpenSelectionTools: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenBuildConsole: () -> Unit,
-    isBuildRunning: Boolean,
+    onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
     val activeTab = openTabs.firstOrNull { it.relativePath == activeTabPath }
+    val breadcrumb = activeTab?.relativePath?.substringBeforeLast('/', projectName) ?: projectName
 
     Column(
         modifier = modifier
@@ -119,7 +132,7 @@ fun IdeTopBarAndTabs(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
     ) {
-        // Primary IDE Toolbar
+        // Clean Minimal IDE Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -138,196 +151,134 @@ fun IdeTopBarAndTabs(
                 )
             }
 
-            // Active Project Badge
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            // Active Filename + Relative Breadcrumb + Online/Offline Dot
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .clickable(onClick = onOpenDrawer)
+                    .padding(horizontal = 4.dp)
                     .testTag("project_badge")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isNativeEngine) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.primary
-                            )
-                    )
-                        Text(
-                        text = projectName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            // Hybrid Online/Offline Status Pill
-            Surface(
-                color = if (isOnline) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
-                    else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.testTag("network_status_pill")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isOnline) MaterialTheme.colorScheme.secondary
                                 else MaterialTheme.colorScheme.tertiary
                             )
+                            .testTag("network_status_pill")
                     )
                     Text(
-                        text = if (isOnline) "Online" else "Offline",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isOnline) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.tertiary
+                        text = activeTab?.fileName ?: projectName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (activeTab?.isDirty == true) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary)
+                        )
+                    }
+                    if (activeTab?.isReadOnly == true) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Read-Only Mode",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
-            }
-
-            Spacer(modifier = Modifier.width(2.dp))
-
-            // Atomic Undo
-            IconButton(
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier.testTag("atomic_undo_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Undo,
-                    contentDescription = stringResource(R.string.cd_undo),
-                    tint = if (canUndo) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                Text(
+                    text = if (isOnline) "$breadcrumb • Online" else "$breadcrumb • Offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Atomic Redo
-            IconButton(
-                onClick = onRedo,
-                enabled = canRedo,
-                modifier = Modifier.testTag("atomic_redo_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Redo,
-                    contentDescription = stringResource(R.string.cd_redo),
-                    tint = if (canRedo) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                )
-            }
+            Spacer(modifier = Modifier.width(4.dp))
 
-            // Save button when active tab is dirty
-            if (activeTab?.isDirty == true) {
+            // Contextual XML Preview shortcut when editing res/layout/*.xml
+            if (isActiveTabLayoutXml) {
                 IconButton(
-                    onClick = onSaveActive,
-                    modifier = Modifier.testTag("save_file_button")
+                    onClick = onOpenXmlPreview,
+                    modifier = Modifier.testTag("top_bar_preview_xml_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Save,
-                        contentDescription = "Save File",
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = "Preview XML Layout",
                         tint = MaterialTheme.colorScheme.secondary
                     )
                 }
             }
 
-            // Contextual Built-In XML Live Preview button when editing res/layout/*.xml
-            if (isActiveTabLayoutXml) {
-                Surface(
-                    onClick = onOpenXmlPreview,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("top_bar_preview_xml_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = "Preview XML Layout",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Preview",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-
-            // AI Patcher primary action pill
+            // ⚡ AI Primary Pill
             Surface(
                 onClick = onOpenAiPatcher,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
                 modifier = Modifier
-                    .height(36.dp)
+                    .height(34.dp)
                     .testTag("ai_patcher_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoFixHigh,
+                        imageVector = Icons.Default.Bolt,
                         contentDescription = stringResource(R.string.cd_ai_patcher),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (activeChunkCount > 0) "Patch ($activeChunkCount)" else "Patch",
+                        text = if (activeChunkCount > 0) "AI ($activeChunkCount)" else "AI",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
 
-            // Release Helper
+            // 🔍 Quick Open / Command Palette
             IconButton(
-                onClick = onOpenReleaseHelper,
-                modifier = Modifier.testTag("release_helper_button")
+                onClick = { onOpenCommandPalette(false) },
+                modifier = Modifier.testTag("top_bar_command_palette_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.RocketLaunch,
-                    contentDescription = stringResource(R.string.cd_release_helper),
-                    tint = MaterialTheme.colorScheme.tertiary
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Quick Open & Command Palette",
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            // Overflow menu (Export ZIP, Import ZIP/Folder, Selection & Split Tools, Plugin Manager)
+            // ✏️ File & Tab Power Bottom Sheet
+            IconButton(
+                onClick = onOpenFileActions,
+                modifier = Modifier.testTag("top_bar_file_actions_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "File & Tab Actions",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            // ⋮ Overflow Menu
             Box {
                 IconButton(
                     onClick = { overflowExpanded = true },
@@ -345,51 +296,74 @@ fun IdeTopBarAndTabs(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_export_zip)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        },
+                        text = { Text("New file") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onCreateNewFilePrompt()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Save") },
+                        leadingIcon = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onSaveActive()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Save as / Export ZIP") },
+                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onExportZip()
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_import_zip)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
+                        text = { Text("Open recent / Find file") },
+                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
-                            onImportZip()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_import_folder)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
-                        onClick = {
-                            overflowExpanded = false
-                            onImportFolder()
+                            onOpenCommandPalette(false)
                         }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
                         text = { Text("Pro Build Dashboard") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenProBuildDashboard()
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Live Logcat") },
+                        leadingIcon = { Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenLogcat()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Running processes") },
+                        leadingIcon = { Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenRunningProcesses()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Release helper") },
+                        leadingIcon = { Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenReleaseHelper()
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
                         text = { Text("New Project Wizard") },
-                        leadingIcon = {
-                            Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenProjectWizard()
@@ -397,9 +371,7 @@ fun IdeTopBarAndTabs(
                     )
                     DropdownMenuItem(
                         text = { Text("App Icon Generator") },
-                        leadingIcon = {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenIconGenerator()
@@ -407,30 +379,15 @@ fun IdeTopBarAndTabs(
                     )
                     DropdownMenuItem(
                         text = { Text("Feature & Snippet Store") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenFeatureStore()
                         }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_selection_tools)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                        },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenSelectionTools()
-                        }
-                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_plugins)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenPlugins()
@@ -438,12 +395,35 @@ fun IdeTopBarAndTabs(
                     )
                     DropdownMenuItem(
                         text = { Text(if (isBuildRunning) "Build Console (Live)" else "Build Console") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        },
+                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenBuildConsole()
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_selection_tools)) },
+                        leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenSelectionTools()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_import_zip)) },
+                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onImportZip()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_import_folder)) },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onImportFolder()
                         }
                     )
                 }
@@ -452,7 +432,7 @@ fun IdeTopBarAndTabs(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // Open Multi-Tab Bar (horizontal scrollable tabs with dirty `*` dot and close `×`)
+        // Open Multi-Tab Strip (with Pin badge, Read-Only lock, dirty `*`, and close `×`)
         if (openTabs.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -473,18 +453,26 @@ fun IdeTopBarAndTabs(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
                             else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(34.dp)
                             .testTag("editor_tab_${tab.fileName}")
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            if (tab.isPinned) {
+                                Icon(
+                                    imageVector = Icons.Default.PushPin,
+                                    contentDescription = "Pinned tab",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                             Text(
                                 text = tab.language.badge,
                                 style = MaterialTheme.typography.labelSmall,
@@ -492,7 +480,8 @@ fun IdeTopBarAndTabs(
                             )
                             Text(
                                 text = tab.fileName,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isSelected) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -504,19 +493,23 @@ fun IdeTopBarAndTabs(
                                     color = MaterialTheme.colorScheme.tertiary
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onCloseTab(tab.relativePath) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.cd_close_tab),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                            if (!tab.isPinned) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onCloseTab(tab.relativePath) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.cd_close_tab),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(4.dp))
                             }
                         }
                     }

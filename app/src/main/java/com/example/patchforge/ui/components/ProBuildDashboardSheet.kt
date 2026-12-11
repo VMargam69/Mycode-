@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.plugin.BuildType
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildHistoryEntry
@@ -81,7 +82,8 @@ fun ProBuildDashboardSheet(
     onStopBuild: () -> Unit,
     onShowLogs: () -> Unit,
     onOpenPluginStudio: () -> Unit,
-    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit
+    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
+    onInstallApk: (artifactPath: String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
@@ -340,6 +342,25 @@ fun ProBuildDashboardSheet(
                         }
                     }
 
+                    val latestApkPath = consoleState.lastResult?.outputArtifactPath
+                        ?.takeIf { ApkInstallerHelper.isApkPath(it) && File(it).exists() }
+                    if (latestApkPath != null && !consoleState.isRunning) {
+                        Button(
+                            onClick = { onInstallApk(latestApkPath) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dashboard_install_latest_apk_button")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("▶ Install & Run Built APK", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -379,7 +400,8 @@ fun ProBuildDashboardSheet(
                 buildHistory.take(10).forEach { entry ->
                     BuildHistoryRowCard(
                         entry = entry,
-                        onExportArtifact = onExportArtifact
+                        onExportArtifact = onExportArtifact,
+                        onInstallApk = onInstallApk
                     )
                 }
             }
@@ -413,7 +435,8 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun BuildHistoryRowCard(
     entry: BuildHistoryEntry,
-    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit
+    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
+    onInstallApk: (artifactPath: String) -> Unit
 ) {
     val timeLabel = SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(entry.timestampMs))
     val artifactFile = entry.artifactPath?.let { File(it) }?.takeIf { it.exists() }
@@ -458,16 +481,32 @@ private fun BuildHistoryRowCard(
                 }
             }
             if (artifactFile != null) {
-                FilledTonalButton(
-                    onClick = { onExportArtifact(artifactFile.absolutePath, artifactFile.name) },
-                    modifier = Modifier.testTag("history_export_${entry.id}")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = ToolchainManager.formatBytes(entry.artifactSizeBytes),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ApkInstallerHelper.isApkPath(artifactFile.absolutePath)) {
+                        Button(
+                            onClick = { onInstallApk(artifactFile.absolutePath) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            modifier = Modifier.testTag("history_install_${entry.id}")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Install", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = { onExportArtifact(artifactFile.absolutePath, artifactFile.name) },
+                        modifier = Modifier.testTag("history_export_${entry.id}")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = ToolchainManager.formatBytes(entry.artifactSizeBytes),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
         }

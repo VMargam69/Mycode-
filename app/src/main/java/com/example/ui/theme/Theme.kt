@@ -5,10 +5,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
 private val PatchForgeDarkColorScheme = darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = OnElectricCyan,
-    primaryContainer = DeepCyanContainer,
-    onPrimaryContainer = ElectricCyan,
+    primary = ElectricIndigoLight,
+    onPrimary = OnElectricIndigo,
+    primaryContainer = DeepIndigoContainer,
+    onPrimaryContainer = ElectricIndigoLight,
     secondary = EmeraldAccent,
     onSecondary = OnEmerald,
     secondaryContainer = DeepEmeraldContainer,

@@ -62,7 +62,9 @@ data class OpenEditorTab(
     val language: CodeLanguage,
     val content: String,
     val savedContent: String,
-    val versionToken: Long = 0L
+    val versionToken: Long = 0L,
+    val isPinned: Boolean = false,
+    val isReadOnly: Boolean = false
 ) {
     val isDirty: Boolean
         get() = content != savedContent

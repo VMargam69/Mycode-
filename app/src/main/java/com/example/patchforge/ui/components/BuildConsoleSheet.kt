@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildLogLine
 import com.example.patchforge.plugin.local.LogSeverity
@@ -63,7 +65,8 @@ fun BuildConsoleSheet(
     onCancelBuild: () -> Unit,
     onClearLogs: () -> Unit,
     onJumpToError: (filePath: String, line1Based: Int) -> Unit,
-    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit
+    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
+    onInstallApk: (artifactPath: String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
@@ -210,16 +213,32 @@ fun BuildConsoleSheet(
 
                             result.outputArtifactPath?.let { path ->
                                 val f = File(path)
-                                Button(
-                                    onClick = { onExportArtifact(path, f.name) },
-                                    modifier = Modifier.testTag("export_artifact_button")
-                                ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Export (${ToolchainManager.formatBytes(result.outputArtifactSizeBytes)})",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (ApkInstallerHelper.isApkPath(path) && f.exists()) {
+                                        Button(
+                                            onClick = { onInstallApk(path) },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.secondary,
+                                                contentColor = MaterialTheme.colorScheme.onSecondary
+                                            ),
+                                            modifier = Modifier.testTag("console_install_apk_button")
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Install & Run", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onExportArtifact(path, f.name) },
+                                        modifier = Modifier.testTag("export_artifact_button")
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Export (${ToolchainManager.formatBytes(result.outputArtifactSizeBytes)})",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
                                 }
                             }
                         }
