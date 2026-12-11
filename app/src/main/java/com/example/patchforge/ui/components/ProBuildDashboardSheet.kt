@@ -1,0 +1,475 @@
+package com.example.patchforge.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.patchforge.github.DefaultBuildMode
+import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.plugin.BuildType
+import com.example.patchforge.plugin.local.BuildConsoleState
+import com.example.patchforge.plugin.local.BuildHistoryEntry
+import com.example.patchforge.plugin.toolchain.ToolchainManager
+import com.example.patchforge.release.GradleReleaseInfo
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Stage 5 Pro Build Dashboard:
+ * - Build Details Card (Mode, Repo/Workspace, Branch, Variant, Format, SDKs, Version, Java 17)
+ * - Live Step Progress Bar (`Step X/Y: ...`) + Show Logs + Stop Build
+ * - 1-Tap GitHub Auto-CI Sync & Build or Local Offline Build
+ * - Persistent Build History List with 1-tap Export Artifact
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProBuildDashboardSheet(
+    workspaceName: String,
+    isOnline: Boolean,
+    projectGitHubConfig: ProjectGitHubConfig,
+    selectedBuildType: BuildType,
+    releaseInfo: GradleReleaseInfo?,
+    consoleState: BuildConsoleState,
+    buildHistory: List<BuildHistoryEntry>,
+    onDismiss: () -> Unit,
+    onUpdateProjectGitHubConfig: (ProjectGitHubConfig) -> Unit,
+    onSelectBuildType: (BuildType) -> Unit,
+    onRunLocalBuild: () -> Unit,
+    onRunAutoGitHubCiBuild: () -> Unit,
+    onStopBuild: () -> Unit,
+    onShowLogs: () -> Unit,
+    onOpenPluginStudio: () -> Unit,
+    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
+    val variantLabel = if (selectedBuildType == BuildType.DEBUG_APK) "debug" else "release"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column {
+                        Text(
+                            text = "Pro Build Dashboard",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isOnline) "Hybrid Mode • Online + Offline Ready" else "Offline Mode • Local ARM64 Builder Active",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                FilledTonalButton(
+                    onClick = onShowLogs,
+                    modifier = Modifier.testTag("dashboard_show_logs_button")
+                ) {
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Logs", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            // Build Details Card
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pro_build_details_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Build Details",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Java 17 • ${projectGitHubConfig.defaultBuildMode.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    DetailRow(
+                        "Workspace / Repo",
+                        projectGitHubConfig.repoFullName.ifBlank { workspaceName }
+                    )
+                    DetailRow("Branch • Variant • Format", "${projectGitHubConfig.branch} • $variantLabel • $formatLabel")
+                    DetailRow(
+                        "SDK Targets",
+                        "compileSdk ${projectGitHubConfig.compileSdk} • minSdk ${releaseInfo?.minSdk ?: projectGitHubConfig.minSdk} • targetSdk ${releaseInfo?.targetSdk ?: projectGitHubConfig.targetSdk}"
+                    )
+                    DetailRow(
+                        "App Version",
+                        "${releaseInfo?.versionName ?: "1.0.0"} (code ${releaseInfo?.versionCode ?: 1})"
+                    )
+                }
+            }
+
+            // Format / Build Type Selector + Auto-Create Private Repo Toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BuildType.entries.forEach { bt ->
+                    FilterChip(
+                        selected = selectedBuildType == bt,
+                        onClick = {
+                            onSelectBuildType(bt)
+                            onUpdateProjectGitHubConfig(
+                                projectGitHubConfig.copy(
+                                    format = if (bt == BuildType.RELEASE_AAB) "aab" else "apk",
+                                    variant = if (bt == BuildType.DEBUG_APK) "debug" else "release"
+                                )
+                            )
+                        },
+                        label = { Text(bt.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("dashboard_build_type_${bt.name}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Create Private GitHub Repo & Workflow",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Generates .github/workflows/patchforge-android-build.yml and syncs files before dispatch.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = projectGitHubConfig.autoCreatePrivateRepo,
+                    onCheckedChange = { checked ->
+                        onUpdateProjectGitHubConfig(projectGitHubConfig.copy(autoCreatePrivateRepo = checked))
+                    }
+                )
+            }
+
+            // Live Step Progress Card
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (consoleState.isRunning) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_step_progress_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val stepFraction = if (consoleState.stepTotal > 0) {
+                        (consoleState.stepCurrent.toFloat() / consoleState.stepTotal.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (consoleState.isRunning) {
+                                "Step ${consoleState.stepCurrent}/${consoleState.stepTotal}: ${consoleState.currentStage}"
+                            } else {
+                                consoleState.currentStage
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (consoleState.isRunning) {
+                            Text(
+                                text = "${(stepFraction * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+
+                    LinearProgressIndicator(
+                        progress = { if (consoleState.isRunning || consoleState.lastResult?.success == true) stepFraction else 0f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = if (consoleState.lastResult?.success == false && !consoleState.isRunning) {
+                            MaterialTheme.colorScheme.error
+                        } else MaterialTheme.colorScheme.secondary
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (consoleState.isRunning) {
+                            Button(
+                                onClick = onStopBuild,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dashboard_stop_build_button")
+                            ) {
+                                Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Stop Build")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    onUpdateProjectGitHubConfig(projectGitHubConfig.copy(defaultBuildMode = DefaultBuildMode.GITHUB))
+                                    onRunAutoGitHubCiBuild()
+                                },
+                                enabled = isOnline,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dashboard_github_auto_build_button")
+                            ) {
+                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isOnline) "1-Tap GitHub CI" else "Offline")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    onUpdateProjectGitHubConfig(projectGitHubConfig.copy(defaultBuildMode = DefaultBuildMode.LOCAL))
+                                    onRunLocalBuild()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dashboard_local_build_button")
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Local Offline")
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        FilledTonalButton(onClick = onShowLogs) {
+                            Text("Show Logs (${consoleState.logs.size})", style = MaterialTheme.typography.labelSmall)
+                        }
+                        FilledTonalButton(onClick = onOpenPluginStudio) {
+                            Text("Toolchains & PAT Setup", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Build History List
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Build History (${buildHistory.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            if (buildHistory.isEmpty()) {
+                Text(
+                    text = "No builds recorded for this workspace yet. Run Local Offline or 1-Tap GitHub CI above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                buildHistory.take(10).forEach { entry ->
+                    BuildHistoryRowCard(
+                        entry = entry,
+                        onExportArtifact = onExportArtifact
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun BuildHistoryRowCard(
+    entry: BuildHistoryEntry,
+    onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit
+) {
+    val timeLabel = SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(entry.timestampMs))
+    val artifactFile = entry.artifactPath?.let { File(it) }?.takeIf { it.exists() }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (entry.success) Icons.Default.CheckCircle else Icons.Default.Error,
+                    contentDescription = null,
+                    tint = if (entry.success) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        text = "${entry.mode} • ${entry.variant} .${entry.format}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$timeLabel • ${entry.summary}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (artifactFile != null) {
+                FilledTonalButton(
+                    onClick = { onExportArtifact(artifactFile.absolutePath, artifactFile.name) },
+                    modifier = Modifier.testTag("history_export_${entry.id}")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = ToolchainManager.formatBytes(entry.artifactSizeBytes),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,9 +1,13 @@
 package com.example.patchforge.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,15 +48,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
+import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.ui.components.AiPatcherSheet
+import com.example.patchforge.ui.components.AppIconGeneratorSheet
+import com.example.patchforge.ui.components.BuildConsoleSheet
+import com.example.patchforge.ui.components.FeatureStoreSheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
 import com.example.patchforge.ui.components.PluginManagerSheet
+import com.example.patchforge.ui.components.ProBuildDashboardSheet
 import com.example.patchforge.ui.components.ProjectExplorerDrawer
+import com.example.patchforge.ui.components.ProjectWizardSheet
 import com.example.patchforge.ui.components.QuickSymbolBar
 import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
+import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
 import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.ui.state.PatchForgeViewModel
 import kotlinx.coroutines.delay
@@ -70,6 +82,9 @@ fun PatchForgeIdeScreen(
     val clipboardManager = LocalClipboardManager.current
 
     var pendingKeystoreAlias by remember { mutableStateOf("upload") }
+    var pendingToolchainSlot by remember { mutableStateOf<ToolchainSlot?>(null) }
+    var pendingArtifactExportPath by remember { mutableStateOf<String?>(null) }
+    var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
 
     // Auto-dismiss status banner after 3.5 seconds
     LaunchedEffect(state.statusBannerMessage) {
@@ -77,6 +92,35 @@ fun PatchForgeIdeScreen(
             delay(3500L)
             viewModel.dismissStatusBanner()
         }
+    }
+
+    // Android 13+ POST_NOTIFICATIONS permission launcher for Foreground Build notifications
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val creds = pendingLocalBuildPasswords
+        pendingLocalBuildPasswords = null
+        if (!granted) {
+            viewModel.showMessage("Notification permission denied — build progress stays visible in Build Console.")
+        }
+        if (creds != null) {
+            viewModel.startLocalOfflineBuild(creds.first, creds.second)
+        }
+    }
+
+    fun launchLocalBuildWithNotificationCheck(storePassword: String?, keyPassword: String?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingLocalBuildPasswords = storePassword to keyPassword
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        viewModel.startLocalOfflineBuild(storePassword, keyPassword)
     }
 
     // SAF ActivityResultLaunchers (Zero broad storage permissions required)
@@ -116,6 +160,37 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    val importToolchainLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val slot = pendingToolchainSlot
+        pendingToolchainSlot = null
+        if (uri != null && slot != null) {
+            val name = queryDisplayName(context, uri) ?: "${slot.id}.tar.xz"
+            viewModel.importToolchainFromArchive(slot, uri, name)
+        }
+    }
+
+    val exportArtifactLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri: Uri? ->
+        val path = pendingArtifactExportPath
+        pendingArtifactExportPath = null
+        if (destUri != null && path != null) {
+            viewModel.exportBuildArtifactToUri(path, destUri)
+        }
+    }
+
+    // Zero-permission Android Photo Picker for App Icon Generator (Play Policy compliant)
+    val pickIconImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "icon_source.png"
+            viewModel.loadIconSourceBitmap(uri, name)
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen, // Avoid horizontal swipe conflict with code editor scrolling
@@ -123,9 +198,9 @@ fun PatchForgeIdeScreen(
             ProjectExplorerDrawer(
                 activeProject = state.activeProject,
                 projects = state.projects,
-                fileTree = state.fileTree,
-                expandedFolders = state.expandedFolders,
+                flatFileNodes = state.flatFileNodes,
                 activeTabPath = state.activeTabPath,
+                isOnline = state.isOnline,
                 onSelectProject = { proj ->
                     viewModel.loadProject(proj, openDefaultFile = true)
                     scope.launch { drawerState.close() }
@@ -137,6 +212,14 @@ fun PatchForgeIdeScreen(
                 onImportFolder = {
                     scope.launch { drawerState.close() }
                     importFolderLauncher.launch(null)
+                },
+                onImportFromGitHub = { repoUrl, branch ->
+                    scope.launch { drawerState.close() }
+                    viewModel.importProjectFromGitHub(repoUrl, branch)
+                },
+                onOpenProjectWizard = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD)
                 },
                 onToggleFolder = viewModel::toggleFolderExpanded,
                 onOpenFile = { path ->
@@ -158,6 +241,8 @@ fun PatchForgeIdeScreen(
             IdeTopBarAndTabs(
                 projectName = state.activeProject?.name ?: "PatchForge IDE",
                 isNativeEngine = state.isUsingNativeEngine,
+                isOnline = state.isOnline,
+                isActiveTabLayoutXml = state.isActiveTabLayoutXml,
                 openTabs = state.openTabs,
                 activeTabPath = state.activeTabPath,
                 canUndo = state.canUndo,
@@ -168,6 +253,11 @@ fun PatchForgeIdeScreen(
                 onRedo = viewModel::performAtomicRedo,
                 onSaveActive = viewModel::saveActiveFile,
                 onOpenAiPatcher = { viewModel.openSheet(ActiveModalSheet.AI_PATCHER) },
+                onOpenXmlPreview = viewModel::openXmlLayoutPreview,
+                onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
+                onOpenProjectWizard = { viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD) },
+                onOpenIconGenerator = { viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR) },
+                onOpenFeatureStore = { viewModel.openSheet(ActiveModalSheet.FEATURE_STORE) },
                 onOpenReleaseHelper = { viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER) },
                 onExportZip = {
                     val base = state.activeProject?.id ?: "patchforge_project"
@@ -179,6 +269,8 @@ fun PatchForgeIdeScreen(
                 onImportFolder = { importFolderLauncher.launch(null) },
                 onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
                 onOpenPlugins = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
+                onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
+                isBuildRunning = state.buildConsole.isRunning,
                 onSelectTab = viewModel::selectTab,
                 onCloseTab = viewModel::closeTab
             )
@@ -202,6 +294,8 @@ fun PatchForgeIdeScreen(
                             language = activeTab.language,
                             content = activeTab.content,
                             contentVersionToken = activeTab.versionToken,
+                            largeFileFastMode = state.largeFileFastMode,
+                            wordWrapEnabled = state.wordWrapEnabled,
                             commands = viewModel.editorCommands,
                             onContentChanged = viewModel::onEditorContentEdited,
                             onCursorChanged = viewModel::onCursorChanged,
@@ -256,8 +350,18 @@ fun PatchForgeIdeScreen(
                 cursorLine = state.cursorLine,
                 cursorColumn = state.cursorColumn,
                 totalLines = state.totalLines,
-                engineLabel = if (state.isUsingNativeEngine) "C++17 NDK" else "JVM Core",
+                engineLabel = if (state.isUsingNativeEngine) "⚡ C++17" else "JVM",
+                largeFileFastMode = state.largeFileFastMode,
+                wordWrapEnabled = state.wordWrapEnabled,
+                isBuildRunning = state.buildConsole.isRunning,
+                hasBuildLogs = state.buildConsole.logs.isNotEmpty(),
+                isActiveTabLayoutXml = state.isActiveTabLayoutXml,
                 onInsertSymbol = viewModel::insertSymbol,
+                onToggleFastMode = viewModel::toggleLargeFileFastMode,
+                onToggleWordWrap = viewModel::toggleWordWrap,
+                onOpenXmlPreview = viewModel::openXmlLayoutPreview,
+                onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
+                onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
                 onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) }
             )
         }
@@ -274,6 +378,7 @@ fun PatchForgeIdeScreen(
                 overlapWarnings = state.overlapWarnings,
                 flexibleIndentEnabled = state.flexibleIndentEnabled,
                 bilingualOdiaEnabled = state.bilingualOdiaEnabled,
+                isNativeCppEngineActive = state.isUsingNativeEngine,
                 allWorkspacePaths = state.allRelativeFilePaths,
                 onDismiss = viewModel::dismissSheet,
                 onRawInputChanged = viewModel::updateRawAiInput,
@@ -333,7 +438,107 @@ fun PatchForgeIdeScreen(
         }
         ActiveModalSheet.PLUGIN_MANAGER -> {
             PluginManagerSheet(
-                plugins = state.plugins,
+                isOnline = state.isOnline,
+                toolchainStatuses = state.toolchainStatuses,
+                resolvedReleases = state.resolvedToolchainReleases,
+                isCheckingReleases = state.isCheckingToolchainReleases,
+                selectedBuildType = state.selectedBuildType,
+                localOfflineMode = state.localBuildOfflineMode,
+                hasKeystoreConfigured = state.keystoreMetadata != null,
+                githubConfig = state.githubConfig,
+                isBuildRunning = state.buildConsole.isRunning,
+                onDismiss = viewModel::dismissSheet,
+                onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
+                onSelectBuildType = viewModel::setSelectedBuildType,
+                onToggleOfflineMode = viewModel::setLocalOfflineMode,
+                onCheckLatestReleases = viewModel::checkLatestOpenSourceToolchainReleases,
+                onDownloadToolchainOnline = { slot, url -> viewModel.downloadToolchainOnline(slot, url) },
+                onImportToolchainOffline = { slot ->
+                    pendingToolchainSlot = slot
+                    importToolchainLauncher.launch(arrayOf("*/*"))
+                },
+                onVerifyToolchain = viewModel::verifyToolchain,
+                onDeleteToolchain = viewModel::deleteToolchain,
+                onStartLocalBuild = { storePw, keyPw ->
+                    launchLocalBuildWithNotificationCheck(storePw, keyPw)
+                },
+                onSaveGitHubConfig = viewModel::saveGitHubConfig,
+                onClearGitHubToken = viewModel::clearGitHubToken,
+                onStartGitHubBuild = viewModel::startGitHubCloudBuild
+            )
+        }
+        ActiveModalSheet.BUILD_CONSOLE -> {
+            BuildConsoleSheet(
+                consoleState = state.buildConsole,
+                onDismiss = viewModel::dismissSheet,
+                onCancelBuild = viewModel::cancelActiveBuild,
+                onClearLogs = viewModel::clearBuildLogs,
+                onJumpToError = viewModel::openErrorLocation,
+                onExportArtifact = { artifactPath, suggestedName ->
+                    pendingArtifactExportPath = artifactPath
+                    exportArtifactLauncher.launch(suggestedName)
+                }
+            )
+        }
+        ActiveModalSheet.PRO_BUILD_DASHBOARD -> {
+            ProBuildDashboardSheet(
+                workspaceName = state.activeProject?.name ?: "PatchForge Workspace",
+                isOnline = state.isOnline,
+                projectGitHubConfig = state.projectGitHubConfig,
+                selectedBuildType = state.selectedBuildType,
+                releaseInfo = state.releaseInfo,
+                consoleState = state.buildConsole,
+                buildHistory = state.buildHistory,
+                onDismiss = viewModel::dismissSheet,
+                onUpdateProjectGitHubConfig = viewModel::updateProjectGitHubConfig,
+                onSelectBuildType = viewModel::setSelectedBuildType,
+                onRunLocalBuild = { launchLocalBuildWithNotificationCheck(null, null) },
+                onRunAutoGitHubCiBuild = viewModel::startAutoGitHubCiBuild,
+                onStopBuild = viewModel::cancelActiveBuild,
+                onShowLogs = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
+                onOpenPluginStudio = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
+                onExportArtifact = { artifactPath, suggestedName ->
+                    pendingArtifactExportPath = artifactPath
+                    exportArtifactLauncher.launch(suggestedName)
+                }
+            )
+        }
+        ActiveModalSheet.PROJECT_WIZARD -> {
+            ProjectWizardSheet(
+                onDismiss = viewModel::dismissSheet,
+                onCreateProject = viewModel::createProjectFromWizard
+            )
+        }
+        ActiveModalSheet.APP_ICON_GENERATOR -> {
+            AppIconGeneratorSheet(
+                selectedBitmap = state.selectedIconBitmap,
+                selectedFileName = state.selectedIconFileName,
+                isGenerating = state.isGeneratingIcons,
+                onDismiss = viewModel::dismissSheet,
+                onPickImage = {
+                    pickIconImageLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onGenerateIcons = viewModel::generateProjectAdaptiveIcons
+            )
+        }
+        ActiveModalSheet.FEATURE_STORE -> {
+            FeatureStoreSheet(
+                isOnline = state.isOnline,
+                resolvedMavenVersions = state.resolvedMavenVersions,
+                isRefreshingVersions = state.isRefreshingMavenVersions,
+                onDismiss = viewModel::dismissSheet,
+                onRefreshLatestVersions = viewModel::refreshMavenLatestVersions,
+                onInjectDependency = viewModel::injectStoreDependency,
+                onInjectPermission = viewModel::injectStorePermission,
+                onInsertSnippet = viewModel::insertStoreSnippet
+            )
+        }
+        ActiveModalSheet.XML_LAYOUT_PREVIEW -> {
+            XmlLayoutPreviewSheet(
+                fileName = state.activeTab?.fileName ?: "layout.xml",
+                parseResult = state.xmlPreviewResult,
                 onDismiss = viewModel::dismissSheet
             )
         }

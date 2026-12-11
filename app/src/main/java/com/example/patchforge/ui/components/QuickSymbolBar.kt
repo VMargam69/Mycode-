@@ -54,7 +54,17 @@ fun QuickSymbolBar(
     cursorColumn: Int,
     totalLines: Int,
     engineLabel: String,
+    largeFileFastMode: Boolean,
+    wordWrapEnabled: Boolean,
+    isBuildRunning: Boolean,
+    hasBuildLogs: Boolean,
+    isActiveTabLayoutXml: Boolean,
     onInsertSymbol: (String) -> Unit,
+    onToggleFastMode: () -> Unit,
+    onToggleWordWrap: () -> Unit,
+    onOpenXmlPreview: () -> Unit,
+    onOpenProBuildDashboard: () -> Unit,
+    onOpenBuildConsole: () -> Unit,
     onOpenSelectionTools: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -67,43 +77,129 @@ fun QuickSymbolBar(
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // Compact Status Strip (Ln/Col + Engine badge + Line/Split Quick Button)
+        // Compact Status Strip (Ln/Col + Fast Mode / Wrap / Build Console / Line-Split)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Ln $cursorLine, Col $cursorColumn  •  $totalLines lines  •  UTF-8 NFC",
+                text = "Ln $cursorLine:$cursorColumn • ${totalLines}L",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = engineLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Surface(
+                onClick = onToggleFastMode,
+                color = if (largeFileFastMode) MaterialTheme.colorScheme.tertiaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (largeFileFastMode) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.testTag("status_fast_mode_chip")
             ) {
                 Text(
-                    text = engineLabel,
+                    text = if (largeFileFastMode) "Fast:ON" else "Fast",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = if (largeFileFastMode) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                 )
+            }
+            Surface(
+                onClick = onToggleWordWrap,
+                color = if (wordWrapEnabled && !largeFileFastMode) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.testTag("status_word_wrap_chip")
+            ) {
+                Text(
+                    text = if (wordWrapEnabled && !largeFileFastMode) "Wrap:ON" else "Wrap",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (wordWrapEnabled && !largeFileFastMode) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+            if (isActiveTabLayoutXml) {
                 Surface(
-                    onClick = onOpenSelectionTools,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onClick = onOpenXmlPreview,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.testTag("status_line_tools_chip")
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                    modifier = Modifier.testTag("status_preview_xml_chip")
                 ) {
                     Text(
-                        text = "Line / Split",
+                        text = "Preview XML",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
+            }
+            Surface(
+                onClick = onOpenProBuildDashboard,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                modifier = Modifier.testTag("status_build_dashboard_chip")
+            ) {
+                Text(
+                    text = "Build Hub",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+            Surface(
+                onClick = onOpenBuildConsole,
+                color = if (isBuildRunning) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isBuildRunning) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.testTag("status_build_console_chip")
+            ) {
+                Text(
+                    text = when {
+                        isBuildRunning -> "Building…"
+                        hasBuildLogs -> "Console •"
+                        else -> "Console"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isBuildRunning) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+            Surface(
+                onClick = onOpenSelectionTools,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.testTag("status_line_tools_chip")
+            ) {
+                Text(
+                    text = "Line / Split",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
             }
         }
 

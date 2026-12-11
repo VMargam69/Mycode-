@@ -9,8 +9,11 @@ import java.text.Normalizer
  */
 object PatchEngine {
 
-    val isUsingNativeEngine: Boolean
+    val isNativeCppEngineActive: Boolean
         get() = NativePatchEngine.isAvailable
+
+    val isUsingNativeEngine: Boolean
+        get() = isNativeCppEngineActive
 
     /**
      * Full UTF-8 NFC normalization preserving ZWJ (`\u200D`) and ZWNJ (`\u200C`)

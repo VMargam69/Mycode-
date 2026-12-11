@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -57,19 +59,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.patchforge.workspace.FileTreeNode
+import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.WorkspaceProject
 
 @Composable
 fun ProjectExplorerDrawer(
     activeProject: WorkspaceProject?,
     projects: List<WorkspaceProject>,
-    fileTree: List<FileTreeNode>,
-    expandedFolders: Set<String>,
+    flatFileNodes: List<FlatFileNode>,
     activeTabPath: String?,
+    isOnline: Boolean,
     onSelectProject: (WorkspaceProject) -> Unit,
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
+    onImportFromGitHub: (repoUrlOrSlug: String, branch: String?) -> Unit,
+    onOpenProjectWizard: () -> Unit,
     onToggleFolder: (String) -> Unit,
     onOpenFile: (String) -> Unit,
     onCreateFile: (String) -> Unit,
@@ -79,23 +83,12 @@ fun ProjectExplorerDrawer(
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<FileTreeNode?>(null) }
-    var deleteTarget by remember { mutableStateOf<FileTreeNode?>(null) }
+    var showGitHubImportDialog by remember { mutableStateOf(false) }
+    var githubRepoInput by remember { mutableStateOf("") }
+    var githubBranchInput by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<FlatFileNode?>(null) }
+    var deleteTarget by remember { mutableStateOf<FlatFileNode?>(null) }
     var newEntryInput by remember { mutableStateOf("") }
-
-    val flattenedNodes = remember(fileTree, expandedFolders) {
-        buildList {
-            fun walk(nodes: List<FileTreeNode>) {
-                for (n in nodes) {
-                    add(n)
-                    if (n.isDirectory && n.relativePath in expandedFolders) {
-                        walk(n.children)
-                    }
-                }
-            }
-            walk(fileTree)
-        }
-    }
 
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -200,6 +193,47 @@ fun ProjectExplorerDrawer(
                 }
             }
 
+            // Stage 5: Import GitHub URL & New Project Wizard Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = { showGitHubImportDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("drawer_import_github_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (isOnline) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = if (isOnline) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("GitHub URL", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onOpenProjectWizard,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("drawer_new_project_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.tertiary
+                    )
+                ) {
+                    Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("New App", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            }
+
             // Workspace Switcher Pills when multiple workspaces exist
             if (projects.size > 1) {
                 Row(
@@ -245,10 +279,13 @@ fun ProjectExplorerDrawer(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
             ) {
-                items(flattenedNodes, key = { it.relativePath }) { node ->
+                items(
+                    items = flatFileNodes,
+                    key = { it.relativePath },
+                    contentType = { if (it.isDirectory) "dir" else "file" }
+                ) { node ->
                     FileTreeRow(
                         node = node,
-                        isExpanded = node.relativePath in expandedFolders,
                         isSelected = node.relativePath == activeTabPath,
                         onClick = {
                             if (node.isDirectory) onToggleFolder(node.relativePath)
@@ -265,6 +302,61 @@ fun ProjectExplorerDrawer(
                 }
             }
         }
+    }
+
+    if (showGitHubImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showGitHubImportDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Import from GitHub URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!isOnline) {
+                        Text(
+                            text = "Currently offline. Connect to the internet to clone a GitHub repository.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    OutlinedTextField(
+                        value = githubRepoInput,
+                        onValueChange = { githubRepoInput = it },
+                        label = { Text("Repository URL or owner/repo") },
+                        placeholder = { Text("https://github.com/owner/repo") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("github_import_url_input")
+                    )
+                    OutlinedTextField(
+                        value = githubBranchInput,
+                        onValueChange = { githubBranchInput = it },
+                        label = { Text("Branch (optional)") },
+                        placeholder = { Text("main") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("github_import_branch_input")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = isOnline && githubRepoInput.isNotBlank(),
+                    onClick = {
+                        onImportFromGitHub(
+                            githubRepoInput.trim(),
+                            githubBranchInput.trim().ifBlank { null }
+                        )
+                        showGitHubImportDialog = false
+                    },
+                    modifier = Modifier.testTag("github_import_confirm_button")
+                ) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGitHubImportDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showCreateFileDialog) {
@@ -378,8 +470,7 @@ fun ProjectExplorerDrawer(
 
 @Composable
 private fun FileTreeRow(
-    node: FileTreeNode,
-    isExpanded: Boolean,
+    node: FlatFileNode,
     isSelected: Boolean,
     onClick: () -> Unit,
     onRequestRename: () -> Unit,
@@ -403,14 +494,14 @@ private fun FileTreeRow(
     ) {
         if (node.isDirectory) {
             Icon(
-                imageVector = if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                imageVector = if (node.isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector = if (isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
+                imageVector = if (node.isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)

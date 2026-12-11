@@ -21,8 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Extension
@@ -32,6 +35,9 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +81,8 @@ fun languageBadgeColor(language: CodeLanguage): Color = when (language) {
 fun IdeTopBarAndTabs(
     projectName: String,
     isNativeEngine: Boolean,
+    isOnline: Boolean,
+    isActiveTabLayoutXml: Boolean,
     openTabs: List<OpenEditorTab>,
     activeTabPath: String?,
     canUndo: Boolean,
@@ -85,12 +93,19 @@ fun IdeTopBarAndTabs(
     onRedo: () -> Unit,
     onSaveActive: () -> Unit,
     onOpenAiPatcher: () -> Unit,
+    onOpenXmlPreview: () -> Unit,
+    onOpenProBuildDashboard: () -> Unit,
+    onOpenProjectWizard: () -> Unit,
+    onOpenIconGenerator: () -> Unit,
+    onOpenFeatureStore: () -> Unit,
     onOpenReleaseHelper: () -> Unit,
     onExportZip: () -> Unit,
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onOpenSelectionTools: () -> Unit,
     onOpenPlugins: () -> Unit,
+    onOpenBuildConsole: () -> Unit,
+    isBuildRunning: Boolean,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -147,12 +162,50 @@ fun IdeTopBarAndTabs(
                                 else MaterialTheme.colorScheme.primary
                             )
                     )
-                    Text(
+                        Text(
                         text = projectName,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Hybrid Online/Offline Status Pill
+            Surface(
+                color = if (isOnline) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isOnline) MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.testTag("network_status_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isOnline) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.tertiary
+                            )
+                    )
+                    Text(
+                        text = if (isOnline) "Online" else "Offline",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isOnline) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.tertiary
                     )
                 }
             }
@@ -199,6 +252,38 @@ fun IdeTopBarAndTabs(
                         tint = MaterialTheme.colorScheme.secondary
                     )
                 }
+            }
+
+            // Contextual Built-In XML Live Preview button when editing res/layout/*.xml
+            if (isActiveTabLayoutXml) {
+                Surface(
+                    onClick = onOpenXmlPreview,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("top_bar_preview_xml_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Visibility,
+                            contentDescription = "Preview XML Layout",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Preview",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
             }
 
             // AI Patcher primary action pill
@@ -291,6 +376,47 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
+                        text = { Text("Pro Build Dashboard") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenProBuildDashboard()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New Project Wizard") },
+                        leadingIcon = {
+                            Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenProjectWizard()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("App Icon Generator") },
+                        leadingIcon = {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenIconGenerator()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Feature & Snippet Store") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenFeatureStore()
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_selection_tools)) },
                         leadingIcon = {
                             Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
@@ -308,6 +434,16 @@ fun IdeTopBarAndTabs(
                         onClick = {
                             overflowExpanded = false
                             onOpenPlugins()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isBuildRunning) "Build Console (Live)" else "Build Console") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenBuildConsole()
                         }
                     )
                 }

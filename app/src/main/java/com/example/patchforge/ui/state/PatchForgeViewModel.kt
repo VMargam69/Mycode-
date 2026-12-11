@@ -1,55 +1,108 @@
 package com.example.patchforge.ui.state
 
 import android.app.Application
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.patchforge.editor.EditorCommand
+import com.example.patchforge.editor.LARGE_FILE_FAST_MODE_LINE_THRESHOLD
 import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.github.GitHubCiManager
+import com.example.patchforge.github.GitHubRepoImporter
+import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.history.AtomicUndoManager
+import com.example.patchforge.icons.AppIconGenerator
+import com.example.patchforge.network.NetworkStatusMonitor
 import com.example.patchforge.parser.AiResponseParser
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
+import com.example.patchforge.plugin.BuildPluginResult
+import com.example.patchforge.plugin.BuildType
+import com.example.patchforge.plugin.github.GitHubActionsBuildPlugin
+import com.example.patchforge.plugin.github.GitHubActionsConfig
+import com.example.patchforge.plugin.github.SecureTokenStore
+import com.example.patchforge.plugin.local.BuildForegroundService
+import com.example.patchforge.plugin.local.BuildHistoryEntry
+import com.example.patchforge.plugin.local.BuildHistoryStore
+import com.example.patchforge.plugin.local.BuildSessionBus
+import com.example.patchforge.plugin.local.LocalSigningCredentials
+import com.example.patchforge.plugin.toolchain.ToolchainManager
+import com.example.patchforge.plugin.toolchain.ToolchainSlot
+import com.example.patchforge.preview.XmlLayoutPreviewParser
 import com.example.patchforge.release.GradleReleaseHelper
 import com.example.patchforge.release.LocalPreferencesStore
+import com.example.patchforge.store.FeatureCodeSnippet
+import com.example.patchforge.store.FeatureDependency
+import com.example.patchforge.store.FeaturePermission
+import com.example.patchforge.store.FeatureStoreCatalog
+import com.example.patchforge.wizard.ProjectWizardGenerator
+import com.example.patchforge.wizard.ProjectWizardSpec
 import com.example.patchforge.workspace.CodeLanguage
+import com.example.patchforge.workspace.FileTreeFlattener
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.patchforge.workspace.WorkspaceProject
 import com.example.patchforge.workspace.ZipWorkspaceManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import kotlin.math.max
 import kotlin.math.min
 
+@OptIn(FlowPreview::class)
 class PatchForgeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val workspacesRoot: File = File(application.filesDir, "workspaces")
+    private val undoCacheRoot: File = File(application.filesDir, "undo_cache")
+    private val toolchainManager = ToolchainManager(File(application.filesDir, "toolchains"))
+    private val artifactsRoot: File = File(application.filesDir, "artifacts")
+    private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
+    private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
-    private val undoManager = AtomicUndoManager(maxSnapshots = 25)
+    private val githubTokenStore = SecureTokenStore(application)
+    private val undoManager = AtomicUndoManager(maxSnapshots = 25, cacheRootDir = null)
     private val initialAppIds = HashMap<String, String?>()
 
     private val _uiState = MutableStateFlow(
-        PatchForgeUiState(isUsingNativeEngine = PatchEngine.isUsingNativeEngine)
+        PatchForgeUiState(
+            isUsingNativeEngine = PatchEngine.isNativeCppEngineActive,
+            isOnline = networkMonitor.isOnline.value
+        )
     )
     val uiState: StateFlow<PatchForgeUiState> = _uiState.asStateFlow()
 
     private val _editorCommands = MutableSharedFlow<EditorCommand>(extraBufferCapacity = 16)
     val editorCommands: SharedFlow<EditorCommand> = _editorCommands.asSharedFlow()
 
+    // 200ms debounced evaluation trigger so fast typing never blocks Main thread
+    private val chunkEvalRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val toolchainProgressMap = LinkedHashMap<ToolchainSlot, Int>()
+    private var cloudBuildJob: Job? = null
     private var versionCounter: Long = 1L
+    private var lastRecordedResultRef: BuildPluginResult? = null
 
     init {
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+            }
+        }
         viewModelScope.launch {
             prefsStore.keystoreMetadataFlow.collect { meta ->
                 _uiState.update { it.copy(keystoreMetadata = meta) }
@@ -61,7 +114,36 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(bilingualOdiaEnabled = enabled) }
             }
         }
+        viewModelScope.launch {
+            githubTokenStore.configFlow.collect { cfg ->
+                _uiState.update { it.copy(githubConfig = cfg) }
+            }
+        }
+        viewModelScope.launch {
+            BuildSessionBus.state.collect { consoleState ->
+                _uiState.update { it.copy(buildConsole = consoleState) }
+                val res = consoleState.lastResult
+                if (!consoleState.isRunning && res != null && res !== lastRecordedResultRef) {
+                    lastRecordedResultRef = res
+                    recordBuildResultIntoHistory(consoleState.activePluginName, res)
+                }
+            }
+        }
+        viewModelScope.launch {
+            chunkEvalRequests
+                .debounce(200L)
+                .collectLatest {
+                    evaluateAllChunksSuspend()
+                }
+        }
+
+        refreshToolchains()
         initializeWorkspaces()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        networkMonitor.stop()
     }
 
     private fun initializeWorkspaces() {
@@ -114,12 +196,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(isLoading = true) }
             val root = File(project.rootPath)
             val (tree, allPaths, projects) = withContext(Dispatchers.IO) {
+                undoManager.bindWorkspaceCacheDir(File(undoCacheRoot, project.id))
                 val t = ZipWorkspaceManager.scanFileTree(root)
                 val p = ZipWorkspaceManager.listAllRelativeFilePaths(root)
                 val list = scanWorkspaces()
                 Triple(t, p, list)
             }
-            undoManager.clear()
 
             val defaultExpanded = LinkedHashSet<String>()
             for (path in allPaths.take(40)) {
@@ -129,6 +211,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     slash = path.indexOf('/', slash + 1)
                 }
             }
+            val flat = withContext(Dispatchers.Default) {
+                FileTreeFlattener.flatten(tree, defaultExpanded)
+            }
+
+            val (projGhCfg, history) = withContext(Dispatchers.IO) {
+                GitHubCiManager.loadProjectConfig(root) to buildHistoryStore.loadHistory(project.id)
+            }
 
             _uiState.update {
                 it.copy(
@@ -136,6 +225,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     activeProject = project.copy(fileCount = allPaths.size),
                     projects = projects,
                     fileTree = tree,
+                    flatFileNodes = flat,
                     allRelativeFilePaths = allPaths,
                     expandedFolders = defaultExpanded,
                     openTabs = emptyList(),
@@ -146,7 +236,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     canUndo = false,
                     canRedo = false,
                     undoCount = 0,
-                    redoCount = 0
+                    redoCount = 0,
+                    projectGitHubConfig = projGhCfg,
+                    buildHistory = history
                 )
             }
 
@@ -227,17 +319,34 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleFolderExpanded(relativePath: String) {
-        _uiState.update { state ->
-            val next = state.expandedFolders.toMutableSet()
+        viewModelScope.launch {
+            val current = _uiState.value
+            val next = current.expandedFolders.toMutableSet()
             if (!next.add(relativePath)) next.remove(relativePath)
-            state.copy(expandedFolders = next)
+            val flat = withContext(Dispatchers.Default) {
+                FileTreeFlattener.flatten(current.fileTree, next)
+            }
+            _uiState.update { it.copy(expandedFolders = next, flatFileNodes = flat) }
         }
     }
 
-    fun openFile(relativePath: String) {
+    fun openFile(relativePath: String, jumpToLineAfterOpen: Int? = null) {
         val existing = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
         if (existing != null) {
-            _uiState.update { it.copy(activeTabPath = relativePath) }
+            val lineCount = max(1, existing.content.count { it == '\n' } + 1)
+            _uiState.update {
+                it.copy(
+                    activeTabPath = relativePath,
+                    totalLines = lineCount,
+                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+                )
+            }
+            if (jumpToLineAfterOpen != null) {
+                viewModelScope.launch {
+                    delay(60L)
+                    jumpToLine(jumpToLineAfterOpen)
+                }
+            }
             return
         }
         val project = _uiState.value.activeProject ?: return
@@ -247,6 +356,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     .getOrNull()
             } ?: return@launch
             val fileName = relativePath.substringAfterLast('/')
+            val lineCount = max(1, content.count { it == '\n' } + 1)
             val tab = OpenEditorTab(
                 relativePath = relativePath,
                 fileName = fileName,
@@ -259,18 +369,41 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 state.copy(
                     openTabs = state.openTabs + tab,
                     activeTabPath = relativePath,
-                    totalLines = max(1, content.count { it == '\n' } + 1)
+                    totalLines = lineCount,
+                    largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
                 )
+            }
+            if (jumpToLineAfterOpen != null) {
+                delay(120L)
+                jumpToLine(jumpToLineAfterOpen)
             }
         }
     }
 
+    fun openErrorLocation(rawFilePath: String, line1Based: Int) {
+        val allPaths = _uiState.value.allRelativeFilePaths
+        val clean = rawFilePath.replace('\\', '/').trimStart('/')
+        val resolved = allPaths.firstOrNull { it.equals(clean, ignoreCase = true) }
+            ?: allPaths.firstOrNull { it.endsWith("/$clean", ignoreCase = true) }
+            ?: allPaths.firstOrNull { it.substringAfterLast('/').equals(clean.substringAfterLast('/'), ignoreCase = true) }
+
+        if (resolved == null) {
+            showMessage("File not found in workspace: $clean")
+            return
+        }
+        dismissSheet()
+        openFile(resolved, jumpToLineAfterOpen = line1Based)
+        showMessage("Jumped to ${resolved.substringAfterLast('/')}:$line1Based")
+    }
+
     fun selectTab(relativePath: String) {
         val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath } ?: return
+        val lines = max(1, tab.content.count { ch -> ch == '\n' } + 1)
         _uiState.update {
             it.copy(
                 activeTabPath = relativePath,
-                totalLines = max(1, tab.content.count { ch -> ch == '\n' } + 1)
+                totalLines = lines,
+                largeFileFastMode = lines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
             )
         }
     }
@@ -295,12 +428,29 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             state.copy(openTabs = updatedTabs)
         }
+        if (_uiState.value.chunks.isNotEmpty()) {
+            scheduleDebouncedChunkEvaluation()
+        }
     }
 
     fun onCursorChanged(line1Based: Int, col1Based: Int, totalLines: Int) {
-        _uiState.update {
-            it.copy(cursorLine = line1Based, cursorColumn = col1Based, totalLines = totalLines)
+        _uiState.update { state ->
+            val autoFast = if (totalLines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD) true else state.largeFileFastMode
+            state.copy(
+                cursorLine = line1Based,
+                cursorColumn = col1Based,
+                totalLines = totalLines,
+                largeFileFastMode = autoFast
+            )
         }
+    }
+
+    fun toggleLargeFileFastMode() {
+        _uiState.update { it.copy(largeFileFastMode = !it.largeFileFastMode) }
+    }
+
+    fun toggleWordWrap() {
+        _uiState.update { it.copy(wordWrapEnabled = !it.wordWrapEnabled) }
     }
 
     fun saveActiveFile() {
@@ -458,19 +608,24 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun refreshFileTree() {
         val project = _uiState.value.activeProject ?: return
         val root = File(project.rootPath)
-        val (tree, paths) = withContext(Dispatchers.IO) {
-            ZipWorkspaceManager.scanFileTree(root) to ZipWorkspaceManager.listAllRelativeFilePaths(root)
+        val expanded = _uiState.value.expandedFolders
+        val (tree, paths, flat) = withContext(Dispatchers.IO) {
+            val t = ZipWorkspaceManager.scanFileTree(root)
+            val p = ZipWorkspaceManager.listAllRelativeFilePaths(root)
+            val f = FileTreeFlattener.flatten(t, expanded)
+            Triple(t, p, f)
         }
         _uiState.update {
             it.copy(
                 fileTree = tree,
+                flatFileNodes = flat,
                 allRelativeFilePaths = paths,
                 activeProject = it.activeProject?.copy(fileCount = paths.size)
             )
         }
     }
 
-    // === Editor Commands (Quick Symbol Bar & Selection / Split Tools) ===
+    // === Editor Commands ===
 
     fun insertSymbol(symbol: String) {
         _editorCommands.tryEmit(EditorCommand.InsertSymbol(symbol))
@@ -492,10 +647,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openSheet(sheet: ActiveModalSheet) {
         _uiState.update { it.copy(activeSheet = sheet) }
-        if (sheet == ActiveModalSheet.RELEASE_HELPER) {
-            refreshReleaseInfo()
-        } else if (sheet == ActiveModalSheet.AI_PATCHER && _uiState.value.chunks.isNotEmpty()) {
-            evaluateAllChunks()
+        when (sheet) {
+            ActiveModalSheet.RELEASE_HELPER -> refreshReleaseInfo()
+            ActiveModalSheet.AI_PATCHER -> if (_uiState.value.chunks.isNotEmpty()) evaluateAllChunks()
+            ActiveModalSheet.PLUGIN_MANAGER -> refreshToolchains()
+            else -> Unit
         }
     }
 
@@ -511,7 +667,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(statusBannerMessage = msg) }
     }
 
-    // === Global Atomic Multi-File Undo / Redo ===
+    // === Global Atomic Multi-File Undo / Redo (Disk-Backed) ===
 
     fun performAtomicUndo() {
         val project = _uiState.value.activeProject ?: return
@@ -591,7 +747,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // === Stage 2: Multi-File AI Patcher ===
+    // === Stage 2: Multi-File AI Patcher (with 200ms Debounced Diagnostics) ===
 
     fun updateRawAiInput(text: String) {
         _uiState.update { it.copy(rawAiInput = text) }
@@ -603,9 +759,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleBilingualOdia(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsStore.setBilingualOdia(enabled)
-        }
+        viewModelScope.launch { prefsStore.setBilingualOdia(enabled) }
     }
 
     fun parseAiResponse(rawText: String = _uiState.value.rawAiInput) {
@@ -665,7 +819,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
             )
         }
-        evaluateAllChunks()
+        // 200ms debounced background re-evaluation for smooth typing
+        scheduleDebouncedChunkEvaluation()
     }
 
     fun deleteChunk(chunkId: String) {
@@ -707,7 +862,15 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         evaluateAllChunks()
     }
 
+    private fun scheduleDebouncedChunkEvaluation() {
+        chunkEvalRequests.tryEmit(Unit)
+    }
+
     fun evaluateAllChunks() {
+        viewModelScope.launch { evaluateAllChunksSuspend() }
+    }
+
+    private suspend fun evaluateAllChunksSuspend() {
         val state = _uiState.value
         val project = state.activeProject ?: return
         if (state.chunks.isEmpty()) {
@@ -715,70 +878,62 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        viewModelScope.launch {
-            val root = File(project.rootPath)
-            val (evals, overlaps) = withContext(Dispatchers.Default) {
-                val fileCache = HashMap<String, String>()
-                fun loadContent(relPath: String): String? {
-                    fileCache[relPath]?.let { return it }
-                    val open = state.openTabs.firstOrNull { it.relativePath == relPath }
-                    val txt = open?.content ?: runCatching {
-                        ZipWorkspaceManager.readFileUtf8(root, relPath)
-                    }.getOrNull()
-                    if (txt != null) fileCache[relPath] = txt
-                    return txt
-                }
-
-                val map = LinkedHashMap<String, ChunkEvaluation>(state.chunks.size)
-                for (chunk in state.chunks) {
-                    if (chunk.targetFilePath == null && chunk.ambiguousCandidates.isNotEmpty()) {
-                        map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.AMBIGUOUS_FILE)
-                        continue
-                    }
-                    val target = chunk.targetFilePath ?: run {
-                        map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
-                        continue
-                    }
-                    val content = loadContent(target) ?: run {
-                        map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
-                        continue
-                    }
-
-                    val occs = PatchEngine.findOccurrences(content, chunk.findCode, state.flexibleIndentEnabled)
-                    if (occs.isNotEmpty()) {
-                        val status = if (occs.first().isFlexible) {
-                            ChunkMatchStatus.FLEXIBLE
-                        } else {
-                            ChunkMatchStatus.EXACT
-                        }
-                        map[chunk.id] = ChunkEvaluation(chunk.id, status, occurrences = occs)
-                    } else {
-                        // Check if Replace code is already present in the file ("Done")
-                        val alreadyDone = chunk.replaceCode.isNotBlank() &&
-                            PatchEngine.findOccurrences(content, chunk.replaceCode, state.flexibleIndentEnabled).isNotEmpty()
-                        if (alreadyDone) {
-                            map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.DONE)
-                        } else {
-                            val candIdx = state.selectedCandidateIndexByChunk[chunk.id] ?: 0
-                            val diag = PatchEngine.buildMismatchDiagnostic(content, chunk.findCode, candIdx)
-                            val best = diag.candidates.getOrNull(diag.selectedCandidateIndex)
-                            val status = if (best != null) ChunkMatchStatus.FUZZY else ChunkMatchStatus.NOT_FOUND
-                            map[chunk.id] = ChunkEvaluation(
-                                chunkId = chunk.id,
-                                status = status,
-                                bestFuzzy = best,
-                                diagnostic = diag
-                            )
-                        }
-                    }
-                }
-
-                val detectedOverlaps = detectOverlaps(state.chunks, map)
-                map to detectedOverlaps
+        val root = File(project.rootPath)
+        val (evals, overlaps) = withContext(Dispatchers.Default) {
+            val fileCache = HashMap<String, String>()
+            fun loadContent(relPath: String): String? {
+                fileCache[relPath]?.let { return it }
+                val open = state.openTabs.firstOrNull { it.relativePath == relPath }
+                val txt = open?.content ?: runCatching {
+                    ZipWorkspaceManager.readFileUtf8(root, relPath)
+                }.getOrNull()
+                if (txt != null) fileCache[relPath] = txt
+                return txt
             }
 
-            _uiState.update { it.copy(evaluations = evals, overlapWarnings = overlaps) }
+            val map = LinkedHashMap<String, ChunkEvaluation>(state.chunks.size)
+            for (chunk in state.chunks) {
+                if (chunk.targetFilePath == null && chunk.ambiguousCandidates.isNotEmpty()) {
+                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.AMBIGUOUS_FILE)
+                    continue
+                }
+                val target = chunk.targetFilePath ?: run {
+                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
+                    continue
+                }
+                val content = loadContent(target) ?: run {
+                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
+                    continue
+                }
+
+                val occs = PatchEngine.findOccurrences(content, chunk.findCode, state.flexibleIndentEnabled)
+                if (occs.isNotEmpty()) {
+                    val status = if (occs.first().isFlexible) ChunkMatchStatus.FLEXIBLE else ChunkMatchStatus.EXACT
+                    map[chunk.id] = ChunkEvaluation(chunk.id, status, occurrences = occs)
+                } else {
+                    val alreadyDone = chunk.replaceCode.isNotBlank() &&
+                        PatchEngine.findOccurrences(content, chunk.replaceCode, state.flexibleIndentEnabled).isNotEmpty()
+                    if (alreadyDone) {
+                        map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.DONE)
+                    } else {
+                        val candIdx = state.selectedCandidateIndexByChunk[chunk.id] ?: 0
+                        val diag = PatchEngine.buildMismatchDiagnostic(content, chunk.findCode, candIdx)
+                        val best = diag.candidates.getOrNull(diag.selectedCandidateIndex)
+                        val status = if (best != null) ChunkMatchStatus.FUZZY else ChunkMatchStatus.NOT_FOUND
+                        map[chunk.id] = ChunkEvaluation(
+                            chunkId = chunk.id,
+                            status = status,
+                            bestFuzzy = best,
+                            diagnostic = diag
+                        )
+                    }
+                }
+            }
+
+            map to detectOverlaps(state.chunks, map)
         }
+
+        _uiState.update { it.copy(evaluations = evals, overlapWarnings = overlaps) }
     }
 
     private fun detectOverlaps(
@@ -797,11 +952,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     val c2 = fileChunks[j]
                     val e2 = evals[c2.id] ?: continue
                     val occ2 = e2.occurrences.getOrNull(c2.activeOccurrenceIndex) ?: e2.occurrences.firstOrNull() ?: continue
-                    val s1 = occ1.startOffset
-                    val end1 = occ1.startOffset + occ1.length
-                    val s2 = occ2.startOffset
-                    val end2 = occ2.startOffset + occ2.length
-                    if (s1 < end2 && s2 < end1) {
+                    if (occ1.startOffset < occ2.startOffset + occ2.length &&
+                        occ2.startOffset < occ1.startOffset + occ1.length
+                    ) {
                         warnings.add(
                             OverlapWarning(
                                 filePath = filePath,
@@ -829,22 +982,20 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         showMessage("Auto-sorted ${sorted.size} chunk(s) by file & line order")
     }
 
-    // Surgical Diagnostic Actions
     fun diagnosticFixLine(chunkId: String, findLineIndex: Int, replacementFileLine: String) {
         val chunk = _uiState.value.chunks.firstOrNull { it.id == chunkId } ?: return
         val lines = PatchEngine.normalize(chunk.findCode).split('\n').toMutableList()
         if (findLineIndex in lines.indices) {
             lines[findLineIndex] = replacementFileLine
-            updateChunkCode(chunkId, lines.joinToString("\n"), chunk.replaceCode)
+            updateChunkCodeImmediate(chunkId, lines.joinToString("\n"), chunk.replaceCode)
         }
     }
 
     fun diagnosticInsertLine(chunkId: String, insertAtIndex: Int, fileLine: String) {
         val chunk = _uiState.value.chunks.firstOrNull { it.id == chunkId } ?: return
         val lines = PatchEngine.normalize(chunk.findCode).split('\n').toMutableList()
-        val idx = insertAtIndex.coerceIn(0, lines.size)
-        lines.add(idx, fileLine)
-        updateChunkCode(chunkId, lines.joinToString("\n"), chunk.replaceCode)
+        lines.add(insertAtIndex.coerceIn(0, lines.size), fileLine)
+        updateChunkCodeImmediate(chunkId, lines.joinToString("\n"), chunk.replaceCode)
     }
 
     fun diagnosticDeleteLine(chunkId: String, deleteAtIndex: Int) {
@@ -852,8 +1003,19 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val lines = PatchEngine.normalize(chunk.findCode).split('\n').toMutableList()
         if (lines.size > 1 && deleteAtIndex in lines.indices) {
             lines.removeAt(deleteAtIndex)
-            updateChunkCode(chunkId, lines.joinToString("\n"), chunk.replaceCode)
+            updateChunkCodeImmediate(chunkId, lines.joinToString("\n"), chunk.replaceCode)
         }
+    }
+
+    private fun updateChunkCodeImmediate(chunkId: String, newFind: String, newReplace: String) {
+        _uiState.update { state ->
+            state.copy(
+                chunks = state.chunks.map { c ->
+                    if (c.id == chunkId) c.copy(findCode = newFind, replaceCode = newReplace) else c
+                }
+            )
+        }
+        evaluateAllChunks()
     }
 
     fun diagnosticExpandContext(chunkId: String, extraLines: Int = 2) {
@@ -861,8 +1023,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val project = state.activeProject ?: return
         val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
         val target = chunk.targetFilePath ?: return
-        val eval = state.evaluations[chunkId] ?: return
-        val cand = eval.bestFuzzy ?: return
+        val cand = state.evaluations[chunkId]?.bestFuzzy ?: return
 
         viewModelScope.launch {
             val content = withContext(Dispatchers.IO) {
@@ -873,16 +1034,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val newStart = max(0, cand.startLine - 1 - extraLines)
             val newEnd = min(fileLines.lastIndex, cand.endLine - 1 + extraLines)
             val expandedFind = fileLines.subList(newStart, newEnd + 1).joinToString("\n")
-
-            // Mirror added context lines into Replace block symmetrically so applying doesn't delete them!
             val topPad = if (newStart < cand.startLine - 1) {
                 fileLines.subList(newStart, cand.startLine - 1).joinToString("\n") + "\n"
             } else ""
             val botPad = if (newEnd > cand.endLine - 1) {
                 "\n" + fileLines.subList(cand.endLine, newEnd + 1).joinToString("\n")
             } else ""
-            val expandedReplace = topPad + PatchEngine.normalize(chunk.replaceCode) + botPad
-            updateChunkCode(chunkId, expandedFind, expandedReplace)
+            updateChunkCodeImmediate(chunkId, expandedFind, topPad + PatchEngine.normalize(chunk.replaceCode) + botPad)
             showMessage("Expanded context by ±$extraLines lines")
         }
     }
@@ -892,8 +1050,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val project = state.activeProject ?: return
         val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
         val target = chunk.targetFilePath ?: return
-        val eval = state.evaluations[chunkId] ?: return
-        val cand = eval.bestFuzzy ?: return
+        val cand = state.evaluations[chunkId]?.bestFuzzy ?: return
 
         viewModelScope.launch {
             val content = withContext(Dispatchers.IO) {
@@ -918,7 +1075,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 originalFindBlock = chunk.findCode,
                 replaceBlock = topPrefix + chunk.replaceCode + botSuffix
             )
-            updateChunkCode(chunkId, fixRes.fixedFindBlock, alignedReplace)
+            updateChunkCodeImmediate(chunkId, fixRes.fixedFindBlock, alignedReplace)
             showMessage("Auto-fixed chunk #${chunk.index} (L:${fixRes.healedStartLine}-${fixRes.healedEndLine})")
         }
     }
@@ -933,11 +1090,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("No fuzzy chunks need auto-fix")
             return
         }
-        viewModelScope.launch {
-            for (id in fuzzyIds) {
-                autoFixChunk(id)
-            }
-        }
+        viewModelScope.launch { fuzzyIds.forEach { autoFixChunk(it) } }
     }
 
     fun applySingleChunk(chunkId: String) {
@@ -967,9 +1120,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 patched
             }
             reloadOpenTabs(setOf(target))
-            if (_uiState.value.openTabs.none { it.relativePath == target }) {
-                openFile(target)
-            }
+            if (_uiState.value.openTabs.none { it.relativePath == target }) openFile(target)
             _uiState.update {
                 it.copy(
                     canUndo = undoManager.canUndo,
@@ -1005,8 +1156,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         ?: continue
                     val occs = PatchEngine.findOccurrences(currentText, chunk.findCode, state.flexibleIndentEnabled)
                     val occ = occs.getOrNull(chunk.activeOccurrenceIndex) ?: occs.firstOrNull() ?: continue
-                    val nextText = PatchEngine.applyReplacement(currentText, occ, chunk.findCode, chunk.replaceCode)
-                    workingFiles[target] = nextText
+                    workingFiles[target] = PatchEngine.applyReplacement(currentText, occ, chunk.findCode, chunk.replaceCode)
                     applied++
                 }
                 if (workingFiles.isNotEmpty()) {
@@ -1145,6 +1295,592 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             prefsStore.clearKeystore()
             showMessage("Removed local keystore metadata")
+        }
+    }
+
+    // === Stage 4: ARM64 Toolchain Manager, Local Offline Build & GitHub Actions Fallback ===
+
+    fun refreshToolchains() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                toolchainManager.inspectAll(toolchainProgressMap.toMap())
+            }
+            _uiState.update { it.copy(toolchainStatuses = list) }
+        }
+    }
+
+    fun downloadToolchainOnline(slot: ToolchainSlot, url: String = slot.defaultDownloadUrl, expectedSha256: String? = null) {
+        viewModelScope.launch {
+            toolchainProgressMap[slot] = 1
+            refreshToolchains()
+            val result = runCatching {
+                toolchainManager.downloadAndInstallOnline(
+                    slot = slot,
+                    downloadUrl = url.ifBlank { slot.defaultDownloadUrl },
+                    expectedSha256 = expectedSha256?.ifBlank { null }
+                ) { pct, _ ->
+                    toolchainProgressMap[slot] = pct
+                    refreshToolchains()
+                }
+            }
+            toolchainProgressMap.remove(slot)
+            refreshToolchains()
+            result.onSuccess {
+                showMessage("Installed ${slot.title}")
+            }.onFailure { err ->
+                showMessage("Install failed (${slot.id}): ${err.message ?: "Network error"}")
+            }
+        }
+    }
+
+    fun importToolchainFromArchive(slot: ToolchainSlot, uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            toolchainProgressMap[slot] = 50
+            refreshToolchains()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not open archive stream")
+                    stream.use { s ->
+                        toolchainManager.importArchiveStream(slot, displayName, s)
+                    }
+                }
+            }
+            toolchainProgressMap.remove(slot)
+            refreshToolchains()
+            result.onSuccess { count ->
+                showMessage("Imported $count item(s) into ${slot.id}")
+            }.onFailure { err ->
+                showMessage("Import failed: ${err.message ?: "Unsupported archive"}")
+            }
+        }
+    }
+
+    fun verifyToolchain(slot: ToolchainSlot) {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) { toolchainManager.verifySlot(slot) }
+            refreshToolchains()
+            showMessage(report.summary)
+        }
+    }
+
+    fun deleteToolchain(slot: ToolchainSlot) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { toolchainManager.deleteSlot(slot) }
+            refreshToolchains()
+            showMessage("Deleted toolchain ${slot.id}")
+        }
+    }
+
+    fun setSelectedBuildType(buildType: BuildType) {
+        _uiState.update { it.copy(selectedBuildType = buildType) }
+    }
+
+    fun setLocalOfflineMode(enabled: Boolean) {
+        _uiState.update { it.copy(localBuildOfflineMode = enabled) }
+    }
+
+    fun startLocalOfflineBuild(storePassword: String?, keyPassword: String?) {
+        val state = _uiState.value
+        val project = state.activeProject ?: run {
+            showMessage("No active project to build")
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val creds = LocalSigningCredentials(
+                keystorePath = state.keystoreMetadata?.internalPath,
+                keyAlias = state.keystoreMetadata?.keyAlias,
+                storePassword = storePassword?.takeIf { it.isNotBlank() },
+                keyPassword = keyPassword?.takeIf { it.isNotBlank() }
+            )
+            BuildForegroundService.startLocalBuild(
+                context = getApplication(),
+                projectDir = File(project.rootPath),
+                buildType = state.selectedBuildType,
+                offlineMode = state.localBuildOfflineMode,
+                signingCredentials = creds
+            )
+            openSheet(ActiveModalSheet.BUILD_CONSOLE)
+        }
+    }
+
+    fun saveGitHubConfig(repo: String, branch: String, workflowFile: String, pat: String?) {
+        viewModelScope.launch {
+            githubTokenStore.saveConfig(repo, branch, workflowFile, pat)
+            showMessage("Saved GitHub Actions configuration (PAT encrypted)")
+        }
+    }
+
+    fun clearGitHubToken() {
+        viewModelScope.launch {
+            githubTokenStore.clearToken()
+            showMessage("Cleared stored GitHub PAT")
+        }
+    }
+
+    fun startGitHubCloudBuild() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        cloudBuildJob?.cancel()
+
+        val plugin = GitHubActionsBuildPlugin(
+            configProvider = { _uiState.value.githubConfig },
+            tokenProvider = { githubTokenStore.readDecryptedToken() },
+            artifactsOutputDir = artifactsRoot
+        )
+        BuildSessionBus.startSession(
+            pluginName = plugin.name,
+            initialStage = "Dispatching GitHub Actions workflow…"
+        ) {
+            cloudBuildJob?.cancel()
+            BuildSessionBus.appendLog("WARNING: GitHub cloud build cancelled by user.")
+            BuildSessionBus.finishSession(
+                BuildPluginResult(success = false, summaryMessage = "Cloud build cancelled")
+            )
+        }
+        openSheet(ActiveModalSheet.BUILD_CONSOLE)
+
+        cloudBuildJob = viewModelScope.launch {
+            val result = plugin.executeBuild(
+                projectDir = File(project.rootPath),
+                buildType = state.selectedBuildType,
+                onLog = { line ->
+                    BuildSessionBus.appendLog(line, project.rootPath)
+                    if (line.startsWith("> Task ")) {
+                        BuildSessionBus.updateStage(line.removePrefix("> Task ").trim())
+                    }
+                }
+            )
+            BuildSessionBus.finishSession(result)
+        }
+    }
+
+    fun cancelActiveBuild() {
+        BuildSessionBus.requestCancel()
+    }
+
+    fun clearBuildLogs() {
+        BuildSessionBus.clearLogs()
+    }
+
+    fun exportBuildArtifactToUri(artifactPath: String, destUri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val src = File(artifactPath)
+                    require(src.exists() && src.isFile) { "Build artifact no longer exists" }
+                    val out = getApplication<Application>().contentResolver.openOutputStream(destUri, "wt")
+                        ?: throw IllegalStateException("Could not open export destination")
+                    out.use { dst ->
+                        FileInputStream(src).use { input -> input.copyTo(dst) }
+                    }
+                    src.name
+                }
+            }
+            res.onSuccess { name -> showMessage("Exported $name successfully") }
+                .onFailure { err -> showMessage("Artifact export failed: ${err.message ?: "Error"}") }
+        }
+    }
+
+    // === Stage 5: Hybrid Online + Offline Pro Studio Actions ===
+
+    private fun recordBuildResultIntoHistory(pluginName: String, result: BuildPluginResult) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val mode = if (pluginName.contains("GitHub", ignoreCase = true)) "GitHub" else "Local Offline"
+        val bt = state.selectedBuildType
+        val entry = BuildHistoryEntry(
+            id = System.currentTimeMillis(),
+            workspaceId = project.id,
+            timestampMs = System.currentTimeMillis(),
+            mode = mode,
+            variant = if (bt == BuildType.DEBUG_APK) "debug" else "release",
+            format = if (bt == BuildType.RELEASE_AAB) "aab" else "apk",
+            success = result.success,
+            summary = result.summaryMessage,
+            artifactPath = result.outputArtifactPath,
+            artifactSizeBytes = result.outputArtifactSizeBytes,
+            elf16KbAligned = result.elf16KbAligned
+        )
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                buildHistoryStore.recordBuild(entry)
+            }
+            _uiState.update { it.copy(buildHistory = updated) }
+        }
+    }
+
+    fun importProjectFromGitHub(rawUrlOrSlug: String, branch: String?) {
+        if (!_uiState.value.isOnline) {
+            showMessage("Offline mode: connect to the internet to import from GitHub.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, statusBannerMessage = "Downloading GitHub repository…") }
+            val pat = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            val result = runCatching {
+                GitHubRepoImporter.importRepository(
+                    rawRepoInput = rawUrlOrSlug,
+                    branchOverride = branch,
+                    token = pat,
+                    workspacesRoot = workspacesRoot
+                )
+            }
+            result.onSuccess { imported ->
+                // Save default per-project GitHub binding so 1-Tap CI works right away
+                withContext(Dispatchers.IO) {
+                    val cfg = ProjectGitHubConfig(
+                        repoFullName = imported.repoFullName,
+                        branch = imported.branch ?: "main"
+                    )
+                    GitHubCiManager.saveProjectConfig(imported.workspaceDir, cfg)
+                }
+                val allProjects = scanWorkspaces()
+                val target = allProjects.firstOrNull { it.rootPath == imported.workspaceDir.absolutePath }
+                if (target != null) {
+                    loadProject(target, openDefaultFile = true)
+                    showMessage("Imported ${imported.extractedFileCount} files from ${imported.repoFullName}")
+                } else {
+                    _uiState.update { it.copy(isLoading = false) }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoading = false) }
+                showMessage("GitHub import failed: ${err.message ?: "Network error"}")
+            }
+        }
+    }
+
+    fun updateProjectGitHubConfig(config: ProjectGitHubConfig) {
+        val project = _uiState.value.activeProject ?: return
+        _uiState.update { it.copy(projectGitHubConfig = config) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                GitHubCiManager.saveProjectConfig(File(project.rootPath), config)
+            }
+        }
+    }
+
+    fun startAutoGitHubCiBuild() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        if (!state.isOnline) {
+            showMessage("Offline mode: switch to Local Offline ARM64 build or connect to the internet.")
+            return
+        }
+
+        val effectiveRepo = state.projectGitHubConfig.repoFullName
+            .ifBlank { state.githubConfig.repoFullName }
+        val effectiveBranch = state.projectGitHubConfig.branch
+            .ifBlank { state.githubConfig.branch }
+            .ifBlank { "main" }
+
+        if (!effectiveRepo.contains("/")) {
+            showMessage("Set your GitHub repository (owner/repo) and PAT in Toolchains & PAT Setup first.")
+            openSheet(ActiveModalSheet.PLUGIN_MANAGER)
+            return
+        }
+
+        val projCfg = state.projectGitHubConfig.copy(
+            repoFullName = effectiveRepo,
+            branch = effectiveBranch
+        )
+        updateProjectGitHubConfig(projCfg)
+        cloudBuildJob?.cancel()
+
+        val plugin = GitHubActionsBuildPlugin(
+            configProvider = {
+                GitHubActionsConfig(
+                    repoFullName = projCfg.repoFullName,
+                    branch = projCfg.branch,
+                    workflowFile = projCfg.workflowFileName,
+                    hasTokenSaved = _uiState.value.githubConfig.hasTokenSaved
+                )
+            },
+            tokenProvider = { githubTokenStore.readDecryptedToken() },
+            artifactsOutputDir = artifactsRoot
+        )
+
+        BuildSessionBus.startSession(
+            pluginName = "GitHub Auto-CI",
+            initialStage = "Syncing workflow & files to GitHub…"
+        ) {
+            cloudBuildJob?.cancel()
+            BuildSessionBus.appendLog("WARNING: GitHub Auto-CI cancelled by user.")
+            BuildSessionBus.finishSession(
+                BuildPluginResult(success = false, summaryMessage = "GitHub Auto-CI cancelled")
+            )
+        }
+        openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+
+        cloudBuildJob = viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                BuildSessionBus.appendLog("e: GitHub PAT is not configured. Save your encrypted PAT in Toolchains & PAT Setup.")
+                BuildSessionBus.finishSession(
+                    BuildPluginResult(success = false, summaryMessage = "Missing GitHub PAT")
+                )
+                return@launch
+            }
+
+            BuildSessionBus.updateStepProgress(1, 8, "Syncing workspace & workflow YAML")
+            val synced = GitHubCiManager.syncWorkspaceAndWorkflowToGitHub(
+                workspaceDir = File(project.rootPath),
+                config = projCfg,
+                token = token,
+                onLog = { line -> BuildSessionBus.appendLog(line, project.rootPath, listOf(token)) }
+            )
+            if (!synced) {
+                BuildSessionBus.finishSession(
+                    BuildPluginResult(success = false, summaryMessage = "GitHub repository sync failed")
+                )
+                return@launch
+            }
+
+            BuildSessionBus.updateStepProgress(2, 8, "Dispatching patchforge-android-build.yml")
+            val result = plugin.executeBuild(
+                projectDir = File(project.rootPath),
+                buildType = state.selectedBuildType,
+                onLog = { line -> BuildSessionBus.appendLog(line, project.rootPath, listOf(token)) }
+            )
+            BuildSessionBus.finishSession(result)
+        }
+    }
+
+    fun checkLatestOpenSourceToolchainReleases() {
+        if (!_uiState.value.isOnline) {
+            showMessage("Offline mode: connect to check latest GitHub ARM64 toolchain releases.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingToolchainReleases = true) }
+            val pat = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            val releases = toolchainManager.fetchLatestOpenSourceReleases(pat)
+            _uiState.update {
+                it.copy(
+                    isCheckingToolchainReleases = false,
+                    resolvedToolchainReleases = releases
+                )
+            }
+            if (releases.isEmpty()) {
+                showMessage("Could not fetch latest releases (GitHub rate-limit or network error)")
+            } else {
+                showMessage("Resolved ${releases.size} latest ARM64 toolchain release(s) from GitHub")
+            }
+        }
+    }
+
+    fun createProjectFromWizard(spec: ProjectWizardSpec) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ProjectWizardGenerator.generateProject(spec, workspacesRoot)
+                }
+            }
+            result.onSuccess { generated ->
+                dismissSheet()
+                val allProjects = scanWorkspaces()
+                val created = allProjects.firstOrNull { it.rootPath == generated.workspaceDir.absolutePath }
+                if (created != null) {
+                    loadProject(created, openDefaultFile = false)
+                    openFile(generated.mainActivityRelativePath)
+                    showMessage("Created '${spec.appName}' (${generated.createdFiles.size} files)")
+                } else {
+                    _uiState.update { it.copy(isLoading = false) }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoading = false) }
+                showMessage("Wizard error: ${err.message ?: "Invalid configuration"}")
+            }
+        }
+    }
+
+    fun loadIconSourceBitmap(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }
+                }.getOrNull()
+            }
+            if (bmp != null) {
+                _uiState.update {
+                    it.copy(
+                        selectedIconBitmap = bmp,
+                        selectedIconFileName = displayName
+                    )
+                }
+            } else {
+                showMessage("Could not decode selected image")
+            }
+        }
+    }
+
+    fun generateProjectAdaptiveIcons(backgroundHex: String, foregroundScale: Float) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val bmp = state.selectedIconBitmap ?: run {
+            showMessage("Pick a source image first")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingIcons = true) }
+            val res = runCatching {
+                AppIconGenerator.generateAdaptiveIcons(
+                    sourceBitmap = bmp,
+                    workspaceDir = File(project.rootPath),
+                    backgroundHex = backgroundHex,
+                    foregroundScale = foregroundScale
+                )
+            }
+            _uiState.update { it.copy(isGeneratingIcons = false) }
+            res.onSuccess { report ->
+                refreshFileTree()
+                dismissSheet()
+                showMessage("Generated ${report.generatedRelativePaths.size} icon assets (${report.densityCount} densities)")
+            }.onFailure { err ->
+                showMessage("Icon generation failed: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    fun refreshMavenLatestVersions() {
+        if (!_uiState.value.isOnline) {
+            showMessage("Offline mode: using bundled Feature Store dependency versions.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingMavenVersions = true) }
+            val versions = FeatureStoreCatalog.fetchLatestMavenVersions()
+            _uiState.update {
+                it.copy(
+                    isRefreshingMavenVersions = false,
+                    resolvedMavenVersions = versions
+                )
+            }
+            if (versions.isEmpty()) {
+                showMessage("Maven Central unavailable — keeping offline bundled versions")
+            } else {
+                showMessage("Updated ${versions.size} dependency version(s) from Maven Central")
+            }
+        }
+    }
+
+    fun injectStoreDependency(dep: FeatureDependency) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val gradlePath = GradleReleaseHelper.findAppGradlePath(state.allRelativeFilePaths)
+        if (gradlePath == null) {
+            showMessage("No app/build.gradle.kts found in workspace")
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val resolvedVer = state.resolvedMavenVersions[dep.id]
+            val changed = withContext(Dispatchers.IO) {
+                val original = ZipWorkspaceManager.readFileUtf8(root, gradlePath)
+                val updated = FeatureStoreCatalog.injectDependencyIntoGradle(original, dep, resolvedVer)
+                if (updated == original) {
+                    false
+                } else {
+                    undoManager.applyBatch(
+                        label = "Inject ${dep.title}",
+                        mutations = mapOf(gradlePath to updated),
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                    true
+                }
+            }
+            if (!changed) {
+                showMessage("${dep.title} is already present in $gradlePath")
+            } else {
+                reloadOpenTabs(setOf(gradlePath))
+                _uiState.update {
+                    it.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                showMessage("Injected ${dep.title} into $gradlePath (1-tap Undo ready)")
+            }
+        }
+    }
+
+    fun injectStorePermission(permission: FeaturePermission) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val manifestPath = state.allRelativeFilePaths.firstOrNull {
+            it.endsWith("app/src/main/AndroidManifest.xml", ignoreCase = true)
+        } ?: state.allRelativeFilePaths.firstOrNull {
+            it.endsWith("AndroidManifest.xml", ignoreCase = true)
+        }
+        if (manifestPath == null) {
+            showMessage("No AndroidManifest.xml found in workspace")
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val changed = withContext(Dispatchers.IO) {
+                val original = ZipWorkspaceManager.readFileUtf8(root, manifestPath)
+                val updated = FeatureStoreCatalog.injectPermissionIntoManifest(original, permission)
+                if (updated == original) {
+                    false
+                } else {
+                    undoManager.applyBatch(
+                        label = "Add permission ${permission.title}",
+                        mutations = mapOf(manifestPath to updated),
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                    true
+                }
+            }
+            if (!changed) {
+                showMessage("${permission.androidPermission} is already declared")
+            } else {
+                reloadOpenTabs(setOf(manifestPath))
+                _uiState.update {
+                    it.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                showMessage("Added ${permission.title} to AndroidManifest.xml (1-tap Undo ready)")
+            }
+        }
+    }
+
+    fun insertStoreSnippet(snippet: FeatureCodeSnippet) {
+        dismissSheet()
+        insertSymbol("\n" + snippet.code + "\n")
+        showMessage("Inserted snippet: ${snippet.title}")
+    }
+
+    fun openXmlLayoutPreview() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val activeTab = state.activeTab ?: return
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.Default) {
+                val resources = XmlLayoutPreviewParser.loadProjectResources(File(project.rootPath))
+                XmlLayoutPreviewParser.parse(activeTab.content, resources)
+            }
+            _uiState.update {
+                it.copy(
+                    xmlPreviewResult = parsed,
+                    activeSheet = ActiveModalSheet.XML_LAYOUT_PREVIEW
+                )
+            }
         }
     }
 

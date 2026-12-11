@@ -25,9 +25,22 @@ object NativePatchEngine {
         flexibleIndent: Boolean
     ): String
 
+    private external fun nativeFindOccurrencesUtf8(
+        contentUtf8: ByteArray,
+        findBlockUtf8: ByteArray,
+        flexibleIndent: Boolean
+    ): String
+
     private external fun nativeFindFuzzyCandidates(
         content: String,
         findBlock: String,
+        minSimilarity: Double,
+        maxResults: Int
+    ): String
+
+    private external fun nativeFindFuzzyCandidatesUtf8(
+        contentUtf8: ByteArray,
+        findBlockUtf8: ByteArray,
         minSimilarity: Double,
         maxResults: Int
     ): String
@@ -53,7 +66,15 @@ object NativePatchEngine {
         findBlock: String,
         flexibleIndent: Boolean
     ): List<MatchOccurrence> {
-        val raw = nativeFindOccurrences(content, findBlock, flexibleIndent)
+        val raw = if (content.length >= 16_384) {
+            nativeFindOccurrencesUtf8(
+                content.toByteArray(Charsets.UTF_8),
+                findBlock.toByteArray(Charsets.UTF_8),
+                flexibleIndent
+            )
+        } else {
+            nativeFindOccurrences(content, findBlock, flexibleIndent)
+        }
         val arr = JSONArray(raw)
         val out = ArrayList<MatchOccurrence>(arr.length())
         for (i in 0 until arr.length()) {
@@ -77,7 +98,16 @@ object NativePatchEngine {
         minSimilarity: Double = 0.65,
         maxResults: Int = 3
     ): List<FuzzyCandidate> {
-        val raw = nativeFindFuzzyCandidates(content, findBlock, minSimilarity, maxResults)
+        val raw = if (content.length >= 16_384) {
+            nativeFindFuzzyCandidatesUtf8(
+                content.toByteArray(Charsets.UTF_8),
+                findBlock.toByteArray(Charsets.UTF_8),
+                minSimilarity,
+                maxResults
+            )
+        } else {
+            nativeFindFuzzyCandidates(content, findBlock, minSimilarity, maxResults)
+        }
         val arr = JSONArray(raw)
         val out = ArrayList<FuzzyCandidate>(arr.length())
         for (i in 0 until arr.length()) {

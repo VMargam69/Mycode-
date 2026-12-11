@@ -67,6 +67,7 @@ fun AiPatcherSheet(
     overlapWarnings: List<OverlapWarning>,
     flexibleIndentEnabled: Boolean,
     bilingualOdiaEnabled: Boolean,
+    isNativeCppEngineActive: Boolean,
     allWorkspacePaths: List<String>,
     onDismiss: () -> Unit,
     onRawInputChanged: (String) -> Unit,
@@ -113,17 +114,46 @@ fun AiPatcherSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = if (bilingualOdiaEnabled) "Multi-File AI Patcher • ଅଟୋ ପ୍ୟାଚର୍" else "Multi-File AI Patcher",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "6-Layer Scanner • C++17 Diff Engine • 100% Offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = if (isNativeCppEngineActive) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isNativeCppEngineActive) MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier.testTag("ai_patcher_engine_badge")
+                        ) {
+                            Text(
+                                text = if (isNativeCppEngineActive) "⚡ C++17 Native" else "JVM Fallback",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isNativeCppEngineActive) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "6-Layer Scanner • Offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(

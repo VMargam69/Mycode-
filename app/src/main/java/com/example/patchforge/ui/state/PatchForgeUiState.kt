@@ -1,15 +1,27 @@
 package com.example.patchforge.ui.state
 
+import android.graphics.Bitmap
+import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
 import com.example.patchforge.plugin.BuildPlugin
 import com.example.patchforge.plugin.BuildPluginRegistry
+import com.example.patchforge.plugin.BuildType
+import com.example.patchforge.plugin.github.GitHubActionsConfig
+import com.example.patchforge.plugin.local.BuildConsoleState
+import com.example.patchforge.plugin.local.BuildHistoryEntry
+import com.example.patchforge.plugin.toolchain.ResolvedToolchainRelease
+import com.example.patchforge.plugin.toolchain.ToolchainSlot
+import com.example.patchforge.plugin.toolchain.ToolchainStatus
+import com.example.patchforge.preview.XmlLayoutPreviewParser
+import com.example.patchforge.preview.XmlPreviewParseResult
 import com.example.patchforge.release.GradleReleaseInfo
 import com.example.patchforge.release.KeystoreMetadata
 import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.workspace.FileTreeNode
+import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.patchforge.workspace.WorkspaceProject
 
@@ -18,14 +30,22 @@ enum class ActiveModalSheet {
     AI_PATCHER,
     SELECTION_TOOLS,
     RELEASE_HELPER,
-    PLUGIN_MANAGER
+    PLUGIN_MANAGER,
+    BUILD_CONSOLE,
+    PRO_BUILD_DASHBOARD,
+    PROJECT_WIZARD,
+    APP_ICON_GENERATOR,
+    FEATURE_STORE,
+    XML_LAYOUT_PREVIEW
 }
 
 data class PatchForgeUiState(
     val isLoading: Boolean = true,
+    val isOnline: Boolean = false,
     val activeProject: WorkspaceProject? = null,
     val projects: List<WorkspaceProject> = emptyList(),
     val fileTree: List<FileTreeNode> = emptyList(),
+    val flatFileNodes: List<FlatFileNode> = emptyList(),
     val allRelativeFilePaths: List<String> = emptyList(),
     val expandedFolders: Set<String> = emptySet(),
     val openTabs: List<OpenEditorTab> = emptyList(),
@@ -33,6 +53,8 @@ data class PatchForgeUiState(
     val cursorLine: Int = 1,
     val cursorColumn: Int = 1,
     val totalLines: Int = 1,
+    val largeFileFastMode: Boolean = false,
+    val wordWrapEnabled: Boolean = false,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val undoCount: Int = 0,
@@ -56,11 +78,33 @@ data class PatchForgeUiState(
     val releaseGuardrails: List<ReleaseGuardrailCheck> = emptyList(),
     val versionBumpPreview: VersionBumpPreview? = null,
     val keystoreMetadata: KeystoreMetadata? = null,
-    val plugins: List<BuildPlugin> = BuildPluginRegistry.registeredPlugins
+    val plugins: List<BuildPlugin> = BuildPluginRegistry.registeredPlugins,
+
+    // Stage 4: Local Offline Toolchain + Build Console + GitHub Fallback
+    val toolchainStatuses: List<ToolchainStatus> = emptyList(),
+    val selectedBuildType: BuildType = BuildType.DEBUG_APK,
+    val localBuildOfflineMode: Boolean = false,
+    val githubConfig: GitHubActionsConfig = GitHubActionsConfig(),
+    val buildConsole: BuildConsoleState = BuildConsoleState(),
+
+    // Stage 5: Hybrid Pro Studio (GitHub Auto-CI, History, Releases, Store, Icons, XML Preview)
+    val projectGitHubConfig: ProjectGitHubConfig = ProjectGitHubConfig(),
+    val buildHistory: List<BuildHistoryEntry> = emptyList(),
+    val resolvedToolchainReleases: Map<ToolchainSlot, ResolvedToolchainRelease> = emptyMap(),
+    val isCheckingToolchainReleases: Boolean = false,
+    val resolvedMavenVersions: Map<String, String> = emptyMap(),
+    val isRefreshingMavenVersions: Boolean = false,
+    val selectedIconBitmap: Bitmap? = null,
+    val selectedIconFileName: String? = null,
+    val isGeneratingIcons: Boolean = false,
+    val xmlPreviewResult: XmlPreviewParseResult = XmlPreviewParseResult()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
 
     val selectedChunk: PatchChunk?
         get() = chunks.firstOrNull { it.id == selectedChunkId } ?: chunks.firstOrNull()
+
+    val isActiveTabLayoutXml: Boolean
+        get() = XmlLayoutPreviewParser.isLayoutXmlPath(activeTabPath)
 }

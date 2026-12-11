@@ -1,23 +1,47 @@
 package com.example.patchforge.history
 
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
 /**
- * Atomic multi-file batch undo/redo history manager (bounded to [maxSnapshots]).
- * Every single-file or multi-file patch batch is captured as one atomic snapshot so a single
- * Undo restores ALL files modified in that batch.
+ * Metadata and (optionally in-memory) contents for an atomic multi-file snapshot.
+ * When [AtomicUndoManager] is initialized with a [cacheRootDir], full file payloads are stored
+ * as GZIP-compressed files under `filesDir/undo_cache/<workspaceId>/<snapshotId>/`, keeping only
+ * lightweight metadata in RAM for zero GC stutter and zero OOM on 50+ file batch patches.
  */
 data class AtomicSnapshot(
     val id: Long,
     val label: String,
     val timestampMs: Long,
-    val beforeContents: Map<String, String?>, // null => file did not exist
-    val afterContents: Map<String, String?>
+    val beforeContents: Map<String, String?>, // empty when disk-backed
+    val afterContents: Map<String, String?>,  // empty when disk-backed
+    val affectedPaths: Set<String> = beforeContents.keys + afterContents.keys,
+    val isDiskBacked: Boolean = false
+)
+
+private data class DiskEntryRecord(
+    val relativePath: String,
+    val beforeFileName: String?, // null => file did not exist before
+    val afterFileName: String?   // null => file deleted after
+)
+
+private data class StoredSnapshot(
+    val publicMeta: AtomicSnapshot,
+    val diskDir: File?,
+    val diskRecords: List<DiskEntryRecord>
 )
 
 class AtomicUndoManager(
-    private val maxSnapshots: Int = 25
+    private val maxSnapshots: Int = 25,
+    private var cacheRootDir: File? = null
 ) {
-    private val undoStack = ArrayDeque<AtomicSnapshot>()
-    private val redoStack = ArrayDeque<AtomicSnapshot>()
+    private val undoStack = ArrayDeque<StoredSnapshot>()
+    private val redoStack = ArrayDeque<StoredSnapshot>()
     private var nextId: Long = 1L
 
     val canUndo: Boolean
@@ -33,19 +57,35 @@ class AtomicUndoManager(
         get() = redoStack.size
 
     val lastUndoLabel: String?
-        get() = undoStack.lastOrNull()?.label
+        get() = undoStack.lastOrNull()?.publicMeta?.label
 
     val lastRedoLabel: String?
-        get() = redoStack.lastOrNull()?.label
+        get() = redoStack.lastOrNull()?.publicMeta?.label
+
+    val isDiskBackedEnabled: Boolean
+        get() = cacheRootDir != null
+
+    /**
+     * Switches the disk cache directory (e.g., when switching workspaces) and clears active stacks.
+     */
+    fun bindWorkspaceCacheDir(newCacheDir: File?) {
+        clear()
+        cacheRootDir = newCacheDir
+        newCacheDir?.mkdirs()
+    }
 
     fun clear() {
-        undoStack.clear()
-        redoStack.clear()
+        while (undoStack.isNotEmpty()) {
+            cleanupDiskSnapshot(undoStack.removeFirst())
+        }
+        while (redoStack.isNotEmpty()) {
+            cleanupDiskSnapshot(redoStack.removeFirst())
+        }
     }
 
     /**
      * Applies [mutations] (`relativePath -> newContent`) atomically while recording a single
-     * rollback snapshot containing every touched file's prior content.
+     * rollback snapshot (disk-backed GZIP when [cacheRootDir] is configured, else in-memory).
      */
     fun applyBatch(
         label: String,
@@ -66,7 +106,6 @@ class AtomicUndoManager(
         }
         if (after.isEmpty()) return null
 
-        // Write all mutations; roll back already-written files if an I/O exception occurs mid-batch
         val written = ArrayList<String>(after.size)
         try {
             for ((path, newContent) in after) {
@@ -85,20 +124,62 @@ class AtomicUndoManager(
             throw e
         }
 
-        val snapshot = AtomicSnapshot(
-            id = nextId++,
-            label = label,
-            timestampMs = System.currentTimeMillis(),
-            beforeContents = before,
-            afterContents = after
-        )
+        val snapId = nextId++
+        val timestamp = System.currentTimeMillis()
+        val diskRoot = cacheRootDir
 
-        undoStack.addLast(snapshot)
-        while (undoStack.size > maxSnapshots) {
-            undoStack.removeFirst()
+        val stored = if (diskRoot != null) {
+            diskRoot.mkdirs()
+            val snapDir = File(diskRoot, "snap_${snapId}_$timestamp").apply { mkdirs() }
+            val records = ArrayList<DiskEntryRecord>(after.size)
+            var fileIdx = 0
+            for (path in after.keys) {
+                val bText = before[path]
+                val aText = after[path]
+                val bName = if (bText != null) {
+                    val name = "b_$fileIdx.gz"
+                    writeGzipUtf8(File(snapDir, name), bText)
+                    name
+                } else null
+                val aName = if (aText != null) {
+                    val name = "a_$fileIdx.gz"
+                    writeGzipUtf8(File(snapDir, name), aText)
+                    name
+                } else null
+                records.add(DiskEntryRecord(path, bName, aName))
+                fileIdx++
+            }
+            val meta = AtomicSnapshot(
+                id = snapId,
+                label = label,
+                timestampMs = timestamp,
+                beforeContents = emptyMap(),
+                afterContents = emptyMap(),
+                affectedPaths = after.keys.toSet(),
+                isDiskBacked = true
+            )
+            StoredSnapshot(meta, snapDir, records)
+        } else {
+            val meta = AtomicSnapshot(
+                id = snapId,
+                label = label,
+                timestampMs = timestamp,
+                beforeContents = before,
+                afterContents = after,
+                affectedPaths = after.keys.toSet(),
+                isDiskBacked = false
+            )
+            StoredSnapshot(meta, null, emptyList())
         }
-        redoStack.clear()
-        return snapshot
+
+        undoStack.addLast(stored)
+        while (undoStack.size > maxSnapshots) {
+            cleanupDiskSnapshot(undoStack.removeFirst())
+        }
+        while (redoStack.isNotEmpty()) {
+            cleanupDiskSnapshot(redoStack.removeFirst())
+        }
+        return stored.publicMeta
     }
 
     /**
@@ -109,41 +190,83 @@ class AtomicUndoManager(
         writeFileAtomic: (relativePath: String, content: String) -> Unit,
         deleteFile: (relativePath: String) -> Unit
     ): Set<String> {
-        val snapshot = undoStack.removeLastOrNull() ?: return emptySet()
-        for ((path, prevContent) in snapshot.beforeContents) {
-            if (prevContent == null) {
-                deleteFile(path)
-            } else {
-                writeFileAtomic(path, prevContent)
+        val stored = undoStack.removeLastOrNull() ?: return emptySet()
+        if (stored.diskDir != null) {
+            for (rec in stored.diskRecords) {
+                if (rec.beforeFileName == null) {
+                    deleteFile(rec.relativePath)
+                } else {
+                    val restored = readGzipUtf8(File(stored.diskDir, rec.beforeFileName))
+                    writeFileAtomic(rec.relativePath, restored)
+                }
+            }
+        } else {
+            for ((path, prevContent) in stored.publicMeta.beforeContents) {
+                if (prevContent == null) deleteFile(path) else writeFileAtomic(path, prevContent)
             }
         }
-        redoStack.addLast(snapshot)
+        redoStack.addLast(stored)
         while (redoStack.size > maxSnapshots) {
-            redoStack.removeFirst()
+            cleanupDiskSnapshot(redoStack.removeFirst())
         }
-        return snapshot.beforeContents.keys
+        return stored.publicMeta.affectedPaths
     }
 
     /**
      * Re-applies the most recently undone atomic batch across all affected files.
-     * Returns the set of relative file paths updated.
      */
     fun redo(
         writeFileAtomic: (relativePath: String, content: String) -> Unit,
         deleteFile: (relativePath: String) -> Unit
     ): Set<String> {
-        val snapshot = redoStack.removeLastOrNull() ?: return emptySet()
-        for ((path, nextContent) in snapshot.afterContents) {
-            if (nextContent == null) {
-                deleteFile(path)
-            } else {
-                writeFileAtomic(path, nextContent)
+        val stored = redoStack.removeLastOrNull() ?: return emptySet()
+        if (stored.diskDir != null) {
+            for (rec in stored.diskRecords) {
+                if (rec.afterFileName == null) {
+                    deleteFile(rec.relativePath)
+                } else {
+                    val nextText = readGzipUtf8(File(stored.diskDir, rec.afterFileName))
+                    writeFileAtomic(rec.relativePath, nextText)
+                }
+            }
+        } else {
+            for ((path, nextContent) in stored.publicMeta.afterContents) {
+                if (nextContent == null) deleteFile(path) else writeFileAtomic(path, nextContent)
             }
         }
-        undoStack.addLast(snapshot)
+        undoStack.addLast(stored)
         while (undoStack.size > maxSnapshots) {
-            undoStack.removeFirst()
+            cleanupDiskSnapshot(undoStack.removeFirst())
         }
-        return snapshot.afterContents.keys
+        return stored.publicMeta.affectedPaths
+    }
+
+    private fun cleanupDiskSnapshot(stored: StoredSnapshot) {
+        stored.diskDir?.let { dir ->
+            if (dir.exists()) runCatching { dir.deleteRecursively() }
+        }
+    }
+
+    private fun writeGzipUtf8(file: File, content: String) {
+        FileOutputStream(file).use { fos ->
+            GZIPOutputStream(fos).use { gzos ->
+                gzos.write(content.toByteArray(StandardCharsets.UTF_8))
+            }
+        }
+    }
+
+    private fun readGzipUtf8(file: File): String {
+        FileInputStream(file).use { fis ->
+            GZIPInputStream(fis).use { gzis ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var read = gzis.read(buf)
+                while (read != -1) {
+                    out.write(buf, 0, read)
+                    read = gzis.read(buf)
+                }
+                return out.toString(StandardCharsets.UTF_8.name())
+            }
+        }
     }
 }

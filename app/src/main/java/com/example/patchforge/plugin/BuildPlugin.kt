@@ -2,14 +2,17 @@ package com.example.patchforge.plugin
 
 import java.io.File
 
-enum class BuildType {
-    DEBUG_APK,
-    RELEASE_AAB
+enum class BuildType(val label: String, val gradleTask: String) {
+    DEBUG_APK("Debug APK", ":app:assembleDebug"),
+    RELEASE_APK("Release APK", ":app:assembleRelease"),
+    RELEASE_AAB("Release AAB", ":app:bundleRelease")
 }
 
 data class BuildPluginResult(
     val success: Boolean,
     val outputArtifactPath: String? = null,
+    val outputArtifactSizeBytes: Long = 0L,
+    val elf16KbAligned: Boolean? = null,
     val summaryMessage: String
 )
 
@@ -31,22 +34,35 @@ interface BuildPlugin {
 }
 
 /**
- * Registry holding the two Phase 1 scaffold slots prepared for Stage 4 installation.
+ * Static plugin metadata descriptors used before runtime plugin instances are bound.
  */
 object BuildPluginRegistry {
 
+    const val LOCAL_OFFLINE_ID = "local_offline_aab_builder"
+    const val GITHUB_ACTIONS_ID = "github_actions_cloud_builder"
+
     val registeredPlugins: List<BuildPlugin> = listOf(
-        LocalOfflineAabBuilderSlot(),
-        GitHubActionsCloudBuilderSlot()
+        PlaceholderBuildPlugin(
+            id = LOCAL_OFFLINE_ID,
+            name = "Local Offline AAB Builder (Proot Alpine + ARM64 NDK/SDK)",
+            description = "Compiles full Gradle + Kotlin + C++17 NDK bundles 100% on-device using modular ARM64 toolchains.",
+            badge = "STAGE 4 • OFFLINE"
+        ),
+        PlaceholderBuildPlugin(
+            id = GITHUB_ACTIONS_ID,
+            name = "GitHub Actions Cloud Builder (Fallback)",
+            description = "Triggers remote GitHub Actions workflows via PAT and downloads finished .aab/.apk artifacts.",
+            badge = "STAGE 4 • CLOUD"
+        )
     )
 }
 
-private class LocalOfflineAabBuilderSlot : BuildPlugin {
-    override val id: String = "local_offline_aab_builder"
-    override val name: String = "Local Offline AAB Builder (Proot Alpine + ARM64 NDK/SDK)"
-    override val description: String =
-        "Compiles full Gradle + Kotlin + C++17 NDK bundles 100% on-device using an isolated ARM64 toolchain."
-    override val badge: String = "STAGE 4 • OFFLINE"
+private class PlaceholderBuildPlugin(
+    override val id: String,
+    override val name: String,
+    override val description: String,
+    override val badge: String
+) : BuildPlugin {
     override val isInstalled: Boolean = false
 
     override suspend fun executeBuild(
@@ -54,31 +70,7 @@ private class LocalOfflineAabBuilderSlot : BuildPlugin {
         buildType: BuildType,
         onLog: (String) -> Unit
     ): BuildPluginResult {
-        onLog("Plugin '$name' is ready for Stage 4 installation.")
-        return BuildPluginResult(
-            success = false,
-            summaryMessage = "Ready for Stage 4 Installation"
-        )
-    }
-}
-
-private class GitHubActionsCloudBuilderSlot : BuildPlugin {
-    override val id: String = "github_actions_cloud_builder"
-    override val name: String = "GitHub Actions Cloud Builder (Fallback)"
-    override val description: String =
-        "Optional remote workflow trigger for signed APK/AAB builds when local compilation is not installed."
-    override val badge: String = "STAGE 4 • FALLBACK"
-    override val isInstalled: Boolean = false
-
-    override suspend fun executeBuild(
-        projectDir: File,
-        buildType: BuildType,
-        onLog: (String) -> Unit
-    ): BuildPluginResult {
-        onLog("Plugin '$name' is ready for Stage 4 installation.")
-        return BuildPluginResult(
-            success = false,
-            summaryMessage = "Ready for Stage 4 Installation"
-        )
+        onLog("Configure '$name' in Plugin Manager to run builds.")
+        return BuildPluginResult(success = false, summaryMessage = "Plugin not configured")
     }
 }

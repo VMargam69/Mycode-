@@ -1,17 +1,68 @@
 #include <jni.h>
+#include <cstdio>
 #include <sstream>
 #include <string>
 #include "patchforge_engine.hpp"
 
 namespace {
 
+// Zero-leak RAII wrapper for JNI GetStringChars (direct UTF-16 code units — exact Kotlin index parity)
 std::u16string jstringToU16(JNIEnv* env, jstring jstr) {
     if (jstr == nullptr) return u"";
     const jsize len = env->GetStringLength(jstr);
     const jchar* chars = env->GetStringChars(jstr, nullptr);
+    if (chars == nullptr) return u"";
     std::u16string result(reinterpret_cast<const char16_t*>(chars), static_cast<size_t>(len));
     env->ReleaseStringChars(jstr, chars);
     return result;
+}
+
+// Fast-path UTF-8 jbyteArray -> UTF-16 decoder with zero JNI local ref allocations in loops
+std::u16string utf8BytesToU16(JNIEnv* env, jbyteArray bytes) {
+    if (bytes == nullptr) return u"";
+    const jsize len = env->GetArrayLength(bytes);
+    if (len <= 0) return u"";
+    jbyte* raw = env->GetByteArrayElements(bytes, nullptr);
+    if (raw == nullptr) return u"";
+
+    const auto* data = reinterpret_cast<const uint8_t*>(raw);
+    const size_t n = static_cast<size_t>(len);
+    std::u16string out;
+    out.reserve(n);
+
+    size_t i = 0;
+    while (i < n) {
+        const uint8_t b0 = data[i];
+        if (b0 < 0x80) {
+            out.push_back(static_cast<char16_t>(b0));
+            ++i;
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < n) {
+            const uint32_t cp = ((b0 & 0x1Fu) << 6) | (data[i + 1] & 0x3Fu);
+            out.push_back(static_cast<char16_t>(cp));
+            i += 2;
+        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < n) {
+            const uint32_t cp = ((b0 & 0x0Fu) << 12) |
+                                ((data[i + 1] & 0x3Fu) << 6) |
+                                (data[i + 2] & 0x3Fu);
+            out.push_back(static_cast<char16_t>(cp));
+            i += 3;
+        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < n) {
+            const uint32_t cp = ((b0 & 0x07u) << 18) |
+                                ((data[i + 1] & 0x3Fu) << 12) |
+                                ((data[i + 2] & 0x3Fu) << 6) |
+                                (data[i + 3] & 0x3Fu);
+            const uint32_t sub = cp - 0x10000u;
+            out.push_back(static_cast<char16_t>(0xD800u + (sub >> 10)));
+            out.push_back(static_cast<char16_t>(0xDC00u + (sub & 0x3FFu)));
+            i += 4;
+        } else {
+            out.push_back(0xFFFD);
+            ++i;
+        }
+    }
+
+    env->ReleaseByteArrayElements(bytes, raw, JNI_ABORT);
+    return out;
 }
 
 jstring u16ToJstring(JNIEnv* env, const std::u16string& str) {
@@ -50,6 +101,44 @@ void appendJsonString(std::u16string& out, const std::u16string& value) {
     out.push_back(u'"');
 }
 
+std::u16string serializeOccurrences(const std::vector<patchforge::Occurrence>& occs) {
+    std::u16string json;
+    json.push_back(u'[');
+    for (size_t i = 0; i < occs.size(); ++i) {
+        if (i > 0) json.push_back(u',');
+        const auto& o = occs[i];
+        std::ostringstream oss;
+        oss << "{\"s\":" << o.startOffset
+            << ",\"l\":" << o.length
+            << ",\"sl\":" << o.startLine
+            << ",\"el\":" << o.endLine
+            << ",\"f\":" << (o.isFlexible ? "true" : "false")
+            << "}";
+        appendAscii(json, oss.str());
+    }
+    json.push_back(u']');
+    return json;
+}
+
+std::u16string serializeFuzzyCandidates(const std::vector<patchforge::FuzzyCandidate>& cands) {
+    std::u16string json;
+    json.push_back(u'[');
+    for (size_t i = 0; i < cands.size(); ++i) {
+        if (i > 0) json.push_back(u',');
+        const auto& c = cands[i];
+        std::ostringstream oss;
+        oss << "{\"sl\":" << c.startLine
+            << ",\"el\":" << c.endLine
+            << ",\"s\":" << c.startOffset
+            << ",\"l\":" << c.length
+            << ",\"p\":" << c.similarityPercent
+            << "}";
+        appendAscii(json, oss.str());
+    }
+    json.push_back(u']');
+    return json;
+}
+
 } // namespace
 
 extern "C" {
@@ -77,23 +166,23 @@ Java_com_example_patchforge_engine_NativePatchEngine_nativeFindOccurrences(
         jstringToU16(env, findBlock),
         flexibleIndent == JNI_TRUE
     );
+    return u16ToJstring(env, serializeOccurrences(occs));
+}
 
-    std::u16string json;
-    json.push_back(u'[');
-    for (size_t i = 0; i < occs.size(); ++i) {
-        if (i > 0) json.push_back(u',');
-        const auto& o = occs[i];
-        std::ostringstream oss;
-        oss << "{\"s\":" << o.startOffset
-            << ",\"l\":" << o.length
-            << ",\"sl\":" << o.startLine
-            << ",\"el\":" << o.endLine
-            << ",\"f\":" << (o.isFlexible ? "true" : "false")
-            << "}";
-        appendAscii(json, oss.str());
-    }
-    json.push_back(u']');
-    return u16ToJstring(env, json);
+JNIEXPORT jstring JNICALL
+Java_com_example_patchforge_engine_NativePatchEngine_nativeFindOccurrencesUtf8(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jbyteArray contentUtf8,
+    jbyteArray findBlockUtf8,
+    jboolean flexibleIndent
+) {
+    const auto occs = patchforge::findOccurrences(
+        utf8BytesToU16(env, contentUtf8),
+        utf8BytesToU16(env, findBlockUtf8),
+        flexibleIndent == JNI_TRUE
+    );
+    return u16ToJstring(env, serializeOccurrences(occs));
 }
 
 JNIEXPORT jstring JNICALL
@@ -111,23 +200,25 @@ Java_com_example_patchforge_engine_NativePatchEngine_nativeFindFuzzyCandidates(
         static_cast<double>(minSimilarity),
         static_cast<int32_t>(maxResults)
     );
+    return u16ToJstring(env, serializeFuzzyCandidates(cands));
+}
 
-    std::u16string json;
-    json.push_back(u'[');
-    for (size_t i = 0; i < cands.size(); ++i) {
-        if (i > 0) json.push_back(u',');
-        const auto& c = cands[i];
-        std::ostringstream oss;
-        oss << "{\"sl\":" << c.startLine
-            << ",\"el\":" << c.endLine
-            << ",\"s\":" << c.startOffset
-            << ",\"l\":" << c.length
-            << ",\"p\":" << c.similarityPercent
-            << "}";
-        appendAscii(json, oss.str());
-    }
-    json.push_back(u']');
-    return u16ToJstring(env, json);
+JNIEXPORT jstring JNICALL
+Java_com_example_patchforge_engine_NativePatchEngine_nativeFindFuzzyCandidatesUtf8(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jbyteArray contentUtf8,
+    jbyteArray findBlockUtf8,
+    jdouble minSimilarity,
+    jint maxResults
+) {
+    const auto cands = patchforge::findFuzzyCandidates(
+        utf8BytesToU16(env, contentUtf8),
+        utf8BytesToU16(env, findBlockUtf8),
+        static_cast<double>(minSimilarity),
+        static_cast<int32_t>(maxResults)
+    );
+    return u16ToJstring(env, serializeFuzzyCandidates(cands));
 }
 
 JNIEXPORT jstring JNICALL

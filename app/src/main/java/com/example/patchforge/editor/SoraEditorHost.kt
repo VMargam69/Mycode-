@@ -4,7 +4,9 @@ import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -29,10 +31,15 @@ sealed interface EditorCommand {
     ) : EditorCommand
 }
 
+const val LARGE_FILE_FAST_MODE_LINE_THRESHOLD = 5_000
+
 /**
- * Clean Compose host for native Sora [CodeEditor].
- * - Calls `editor.release()` inside [DisposableEffect] to guarantee zero memory leaks.
- * - Uses JetBrains Mono typeface, line numbers, pinch-to-zoom, and PatchForge dark color scheme.
+ * Lag-free Compose host for native Sora [CodeEditor].
+ * - Stabilizes all callbacks via [rememberUpdatedState] to eliminate stale closures & extra recompositions.
+ * - Avoids redundant `AndroidView` `update` invalidations when text reference has not changed.
+ * - Auto-enables Large File Fast Mode (disables expensive soft word-wrap) for files > 5,000 lines,
+ *   with manual override toggle support.
+ * - Properly calls `editor.release()` inside [DisposableEffect].
  */
 @Composable
 fun SoraEditorHost(
@@ -40,6 +47,8 @@ fun SoraEditorHost(
     language: CodeLanguage,
     content: String,
     contentVersionToken: Long,
+    largeFileFastMode: Boolean,
+    wordWrapEnabled: Boolean,
     commands: SharedFlow<EditorCommand>,
     onContentChanged: (String) -> Unit,
     onCursorChanged: (line1Based: Int, col1Based: Int, totalLines: Int) -> Unit,
@@ -50,9 +59,12 @@ fun SoraEditorHost(
         ResourcesCompat.getFont(context, R.font.jetbrains_mono)
     }
 
+    val latestOnContentChanged by rememberUpdatedState(onContentChanged)
+    val latestOnCursorChanged by rememberUpdatedState(onCursorChanged)
+
     val editorRef = remember { arrayOfNulls<CodeEditor>(1) }
     val isProgrammaticSync = remember { booleanArrayOf(false) }
-    val lastSyncedState = remember { arrayOf<Any?>(null, -1L) }
+    val lastSyncedState = remember { arrayOf<Any?>(null, -1L, null) }
 
     val codeEditor = remember(context) {
         CodeEditor(context).apply {
@@ -67,16 +79,17 @@ fun SoraEditorHost(
             }
             setTextSize(13.5f)
             isLineNumberEnabled = true
-            isScalable = true // Pinch-to-zoom enabled
+            isScalable = true
             isWordwrap = false
             tabWidth = 4
             props.useICULibToSelectWords = false
             subscribeAlways(ContentChangeEvent::class.java) {
                 if (!isProgrammaticSync[0]) {
                     val updated = text.toString()
-                    onContentChanged(updated)
+                    lastSyncedState[2] = updated
+                    latestOnContentChanged(updated)
                     val cursor = cursor
-                    onCursorChanged(cursor.leftLine + 1, cursor.leftColumn + 1, lineCount)
+                    latestOnCursorChanged(cursor.leftLine + 1, cursor.leftColumn + 1, lineCount)
                 }
             }
         }
@@ -90,24 +103,34 @@ fun SoraEditorHost(
         }
     }
 
+    // Apply Large File Fast Mode / Word Wrap without recreating the view
+    LaunchedEffect(largeFileFastMode, wordWrapEnabled) {
+        val effectiveWrap = wordWrapEnabled && !largeFileFastMode
+        if (codeEditor.isWordwrap != effectiveWrap) {
+            codeEditor.isWordwrap = effectiveWrap
+        }
+    }
+
     // Switch language highlighter cleanly when active file language changes
     LaunchedEffect(language) {
         codeEditor.setEditorLanguage(PatchForgeLanguage(language))
     }
 
-    // Sync content into Sora Editor only when switching files or external atomic patch/undo occurs
+    // Sync content into Sora Editor strictly when file switches or external atomic patch/undo occurs
     LaunchedEffect(filePath, contentVersionToken) {
         val prevPath = lastSyncedState[0] as? String
         val prevVersion = lastSyncedState[1] as? Long ?: -1L
+        val prevTextRef = lastSyncedState[2] as? String
         if (prevPath != filePath || prevVersion != contentVersionToken) {
             isProgrammaticSync[0] = true
             try {
-                if (codeEditor.text.toString() != content) {
+                if (prevTextRef !== content && codeEditor.text.toString() != content) {
                     codeEditor.setText(content)
                 }
                 lastSyncedState[0] = filePath
                 lastSyncedState[1] = contentVersionToken
-                onCursorChanged(
+                lastSyncedState[2] = content
+                latestOnCursorChanged(
                     codeEditor.cursor.leftLine + 1,
                     codeEditor.cursor.leftColumn + 1,
                     max(1, codeEditor.lineCount)
@@ -132,7 +155,7 @@ fun SoraEditorHost(
                     val targetIdx = (cmd.line1Based - 1).coerceIn(0, total - 1)
                     editor.setSelection(targetIdx, 0)
                     editor.ensurePositionVisible(targetIdx, 0)
-                    onCursorChanged(targetIdx + 1, 1, total)
+                    latestOnCursorChanged(targetIdx + 1, 1, total)
                 }
                 is EditorCommand.SelectLineRange -> {
                     selectLinesInEditor(editor, cmd.fromLine1Based, cmd.toLine1Based)
