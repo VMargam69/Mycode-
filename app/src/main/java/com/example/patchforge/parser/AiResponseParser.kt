@@ -1,0 +1,503 @@
+package com.example.patchforge.parser
+
+import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.workspace.CodeLanguage
+
+/**
+ * 6-Layer Sequential Scanner for extracting single-file and multi-file Find/Replace patch chunks
+ * from raw Gemini / ChatGPT responses.
+ *
+ * Extraction layers:
+ * 1. Unified diff blocks (`--- a/...`, `+++ b/...`, `@@ ... @@`) inside or outside code fences.
+ * 2. Explicit `### Chunk N` sections with Find/Replace headers and balanced code fences.
+ * 3. Explicit Find/Replace header pairs (`Original Code (Find)` / `Updated Code (Replace)`, `Before`/`After`, etc.).
+ * 4. Single fenced block with internal divider (`// Replace`, `=======` conflict markers).
+ * 5. Sequential paired fenced code blocks (`` ``` `` or `~~~`) with strict fence-length balancing.
+ * 6. Raw unfenced unified diff fallback.
+ */
+object AiResponseParser {
+
+    private data class CodeFence(
+        val startLine: Int,
+        val endLine: Int,
+        val langHint: String,
+        val content: String,
+        val headerContext: String
+    )
+
+    private val FILE_PATH_PATTERNS = listOf(
+        Regex("""(?i)(?:^|\s)(?:#{1,6}\s*)?(?:file|path|target)\s*[:\-]\s*[`*"']?([A-Za-z0-9_.\-/\\]+\.[A-Za-z0-9_]+)[`*"']?"""),
+        Regex("""^\s*#{1,6}\s*[`*"']?([A-Za-z0-9_.\-/\\]+/[A-Za-z0-9_.\-]+\.[A-Za-z0-9_]+)[`*"']?\s*$"""),
+        Regex("""^\s*\*\*`([^`\n]+\.[A-Za-z0-9_]+)`\*\*\s*$"""),
+        Regex("""^\s*`([A-Za-z0-9_.\-/\\]+/[A-Za-z0-9_.\-]+\.[A-Za-z0-9_]+)`\s*$"""),
+        Regex("""(?i)^\s*//\s*file\s*:\s*([A-Za-z0-9_.\-/\\]+\.[A-Za-z0-9_]+)\s*$"""),
+        Regex("""^\s*\+\+\+\s+(?:b/)?([^\s\t\n]+)\s*$"""),
+        Regex("""^\s*---\s+(?:a/)?([^\s\t\n]+)\s*$""")
+    )
+
+    private val CHUNK_HEADER_REGEX = Regex("""(?i)^\s*#{1,6}\s*chunk\s*(\d+)?\s*[:\-]?\s*(.*)$""")
+    private val FIND_HEADER_REGEX = Regex(
+        """(?i)^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:original(?:\s+code)?(?:\s*\(find\))?|find(?:\s+code)?|before|search(?:\s+code)?|old\s+code)(?:\*\*)?\s*:?\s*$"""
+    )
+    private val REPLACE_HEADER_REGEX = Regex(
+        """(?i)^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:updated(?:\s+code)?(?:\s*\(replace\))?|replace(?:\s+with|\s+code)?|after|new\s+code)(?:\*\*)?\s*:?\s*$"""
+    )
+    private val INTERNAL_DIVIDER_REGEX = Regex(
+        """(?i)^\s*(?://|#|--|/\*)\s*(?:---\s*)?(?:replace(?:\s+with)?|updated(?:\s+code)?|after)\s*(?:---\s*)?(?:\*/)?\s*$"""
+    )
+    private val UNIFIED_HUNK_REGEX = Regex("""^@@\s*-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s*@@.*$""")
+
+    fun parse(
+        rawResponse: String,
+        workspaceFilePaths: List<String>,
+        activeFilePath: String?
+    ): List<PatchChunk> {
+        val normalized = PatchEngine.normalize(rawResponse)
+        if (normalized.isBlank()) return emptyList()
+
+        val lines = normalized.split('\n')
+        val fences = extractBalancedFences(lines)
+        val chunks = ArrayList<PatchChunk>()
+        val consumedFenceIndices = HashSet<Int>()
+
+        // Layer 1: Unified diff inside code fences
+        for ((idx, fence) in fences.withIndex()) {
+            if (isUnifiedDiff(fence.langHint, fence.content)) {
+                val parsedDiffChunks = parseUnifiedDiff(
+                    diffText = fence.content,
+                    precedingContext = fence.headerContext,
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = activeFilePath,
+                    startIndex = chunks.size + 1
+                )
+                if (parsedDiffChunks.isNotEmpty()) {
+                    chunks.addAll(parsedDiffChunks)
+                    consumedFenceIndices.add(idx)
+                }
+            }
+        }
+
+        // Layer 2 & 3: Explicit Chunk / Find-Replace header pairs
+        var fi = 0
+        while (fi < fences.size) {
+            if (fi in consumedFenceIndices) {
+                fi++
+                continue
+            }
+            val current = fences[fi]
+            val currentIsFind = hasHeaderMatch(current.headerContext, FIND_HEADER_REGEX)
+            if (currentIsFind && fi + 1 < fences.size && (fi + 1) !in consumedFenceIndices) {
+                val next = fences[fi + 1]
+                val nextIsReplace = hasHeaderMatch(next.headerContext, REPLACE_HEADER_REGEX)
+                if (nextIsReplace || !hasHeaderMatch(next.headerContext, FIND_HEADER_REGEX)) {
+                    val combinedCtx = "${current.headerContext}\n${next.headerContext}"
+                    val resolution = resolveTargetPath(
+                        contextText = combinedCtx,
+                        fallbackCode = current.content,
+                        workspaceFilePaths = workspaceFilePaths,
+                        activeFilePath = activeFilePath
+                    )
+                    val title = extractChunkTitle(current.headerContext)
+                        ?: "Chunk ${chunks.size + 1}"
+                    chunks.add(
+                        buildChunk(
+                            index = chunks.size + 1,
+                            title = title,
+                            resolution = resolution,
+                            langHint = current.langHint.ifBlank { next.langHint },
+                            findCode = current.content,
+                            replaceCode = next.content
+                        )
+                    )
+                    consumedFenceIndices.add(fi)
+                    consumedFenceIndices.add(fi + 1)
+                    fi += 2
+                    continue
+                }
+            }
+            fi++
+        }
+
+        // Layer 4: Single fenced block with internal divider (// Replace or <<<<<<< SEARCH / ======= / >>>>>>> REPLACE)
+        for ((idx, fence) in fences.withIndex()) {
+            if (idx in consumedFenceIndices) continue
+            val split = splitSingleBlockWithDivider(fence.content)
+            if (split != null) {
+                val resolution = resolveTargetPath(
+                    contextText = fence.headerContext,
+                    fallbackCode = split.first,
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = activeFilePath
+                )
+                val title = extractChunkTitle(fence.headerContext) ?: "Chunk ${chunks.size + 1}"
+                chunks.add(
+                    buildChunk(
+                        index = chunks.size + 1,
+                        title = title,
+                        resolution = resolution,
+                        langHint = fence.langHint,
+                        findCode = split.first,
+                        replaceCode = split.second
+                    )
+                )
+                consumedFenceIndices.add(idx)
+            }
+        }
+
+        // Layer 5: Sequential paired fenced code blocks (zero chatter leak thanks to balanced fences)
+        val remainingIndices = fences.indices.filter { it !in consumedFenceIndices }
+        var ri = 0
+        while (ri + 1 < remainingIndices.size) {
+            val f1 = fences[remainingIndices[ri]]
+            val f2 = fences[remainingIndices[ri + 1]]
+            val resolution = resolveTargetPath(
+                contextText = "${f1.headerContext}\n${f2.headerContext}",
+                fallbackCode = f1.content,
+                workspaceFilePaths = workspaceFilePaths,
+                activeFilePath = activeFilePath
+            )
+            val title = extractChunkTitle(f1.headerContext) ?: "Chunk ${chunks.size + 1}"
+            chunks.add(
+                buildChunk(
+                    index = chunks.size + 1,
+                    title = title,
+                    resolution = resolution,
+                    langHint = f1.langHint.ifBlank { f2.langHint },
+                    findCode = f1.content,
+                    replaceCode = f2.content
+                )
+            )
+            consumedFenceIndices.add(remainingIndices[ri])
+            consumedFenceIndices.add(remainingIndices[ri + 1])
+            ri += 2
+        }
+
+        // Layer 6: Raw unfenced unified diff fallback if no fenced chunks were extracted
+        if (chunks.isEmpty() && lines.any { UNIFIED_HUNK_REGEX.matches(it) }) {
+            chunks.addAll(
+                parseUnifiedDiff(
+                    diffText = normalized,
+                    precedingContext = "",
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = activeFilePath,
+                    startIndex = 1
+                )
+            )
+        }
+
+        return chunks.mapIndexed { idx, c -> c.copy(index = idx + 1, id = "chunk_${idx + 1}_${c.findCode.hashCode()}") }
+    }
+
+    /**
+     * Extracts fenced code blocks using strict fence-character (` or ~) and fence-length matching,
+     * so nested triple-backticks inside a 4-backtick outer fence never prematurely close the block.
+     */
+    private fun extractBalancedFences(lines: List<String>): List<CodeFence> {
+        val result = ArrayList<CodeFence>()
+        var inFence = false
+        var fenceChar = '`'
+        var fenceLen = 0
+        var fenceStart = -1
+        var langHint = ""
+        val bodyLines = ArrayList<String>()
+        var lastFenceEnd = -1
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            val trimmed = line.trimStart()
+
+            if (!inFence) {
+                val open = parseFenceOpener(trimmed)
+                if (open != null) {
+                    inFence = true
+                    fenceChar = open.first
+                    fenceLen = open.second
+                    langHint = open.third
+                    fenceStart = i
+                    bodyLines.clear()
+                }
+            } else {
+                if (isFenceCloser(trimmed, fenceChar, fenceLen)) {
+                    val ctxStart = maxOf(lastFenceEnd + 1, fenceStart - 12)
+                    val ctx = if (ctxStart < fenceStart) {
+                        lines.subList(ctxStart, fenceStart).joinToString("\n")
+                    } else {
+                        ""
+                    }
+                    result.add(
+                        CodeFence(
+                            startLine = fenceStart,
+                            endLine = i,
+                            langHint = langHint,
+                            content = bodyLines.joinToString("\n"),
+                            headerContext = ctx
+                        )
+                    )
+                    inFence = false
+                    lastFenceEnd = i
+                } else {
+                    bodyLines.add(line)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseFenceOpener(trimmed: String): Triple<Char, Int, String>? {
+        if (trimmed.length < 3) return null
+        val ch = trimmed[0]
+        if (ch != '`' && ch != '~') return null
+        var count = 0
+        while (count < trimmed.length && trimmed[count] == ch) count++
+        if (count < 3) return null
+        val info = trimmed.substring(count).trim()
+        // Per CommonMark, backtick info strings cannot contain backticks
+        if (ch == '`' && info.contains('`')) return null
+        val lang = info.split(' ', '\t').firstOrNull().orEmpty().lowercase()
+        return Triple(ch, count, lang)
+    }
+
+    private fun isFenceCloser(trimmed: String, fenceChar: Char, minLen: Int): Boolean {
+        if (trimmed.length < minLen || trimmed[0] != fenceChar) return false
+        var count = 0
+        while (count < trimmed.length && trimmed[count] == fenceChar) count++
+        return count >= minLen && trimmed.substring(count).isBlank()
+    }
+
+    private fun isUnifiedDiff(langHint: String, content: String): Boolean {
+        if (langHint == "diff" || langHint == "patch") return true
+        return content.lines().any { UNIFIED_HUNK_REGEX.matches(it) }
+    }
+
+    private fun parseUnifiedDiff(
+        diffText: String,
+        precedingContext: String,
+        workspaceFilePaths: List<String>,
+        activeFilePath: String?,
+        startIndex: Int
+    ): List<PatchChunk> {
+        val out = ArrayList<PatchChunk>()
+        val lines = diffText.split('\n')
+        var currentFileContext = precedingContext
+        var inHunk = false
+        val findLines = ArrayList<String>()
+        val replaceLines = ArrayList<String>()
+
+        fun flushHunk() {
+            if (!inHunk) return
+            if (findLines.isNotEmpty() || replaceLines.isNotEmpty()) {
+                val findStr = findLines.joinToString("\n")
+                val replStr = replaceLines.joinToString("\n")
+                val resolution = resolveTargetPath(
+                    contextText = currentFileContext,
+                    fallbackCode = findStr,
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = activeFilePath
+                )
+                out.add(
+                    buildChunk(
+                        index = startIndex + out.size,
+                        title = "Diff Hunk ${out.size + 1}",
+                        resolution = resolution,
+                        langHint = "",
+                        findCode = findStr,
+                        replaceCode = replStr
+                    )
+                )
+            }
+            findLines.clear()
+            replaceLines.clear()
+            inHunk = false
+        }
+
+        for (line in lines) {
+            when {
+                line.startsWith("--- ") || line.startsWith("+++ ") -> {
+                    flushHunk()
+                    currentFileContext = "$currentFileContext\n$line"
+                }
+                UNIFIED_HUNK_REGEX.matches(line) -> {
+                    flushHunk()
+                    inHunk = true
+                }
+                inHunk -> {
+                    when {
+                        line.startsWith("-") && !line.startsWith("---") -> {
+                            findLines.add(line.substring(1))
+                        }
+                        line.startsWith("+") && !line.startsWith("+++") -> {
+                            replaceLines.add(line.substring(1))
+                        }
+                        line.startsWith(" ") -> {
+                            val ctx = line.substring(1)
+                            findLines.add(ctx)
+                            replaceLines.add(ctx)
+                        }
+                        line == "\\ No newline at end of file" -> {
+                            // ignore diff metadata marker
+                        }
+                        line.isEmpty() -> {
+                            findLines.add("")
+                            replaceLines.add("")
+                        }
+                    }
+                }
+            }
+        }
+        flushHunk()
+        return out
+    }
+
+    private fun splitSingleBlockWithDivider(content: String): Pair<String, String>? {
+        val lines = content.split('\n')
+        // 1. Check conflict-marker style: <<<<<<< SEARCH / ======= / >>>>>>> REPLACE
+        val startIdx = lines.indexOfFirst { it.trim().startsWith("<<<<<<<") }
+        val midIdx = lines.indexOfFirst { it.trim().startsWith("=======") }
+        val endIdx = lines.indexOfFirst { it.trim().startsWith(">>>>>>>") }
+        if (startIdx >= 0 && midIdx > startIdx && endIdx > midIdx) {
+            val findPart = lines.subList(startIdx + 1, midIdx).joinToString("\n")
+            val replPart = lines.subList(midIdx + 1, endIdx).joinToString("\n")
+            return findPart to replPart
+        }
+
+        // 2. Check internal // Replace divider
+        val divIdx = lines.indexOfFirst { INTERNAL_DIVIDER_REGEX.matches(it) }
+        if (divIdx in 1 until lines.lastIndex) {
+            val findLines = lines.subList(0, divIdx).dropWhile {
+                val t = it.trim().lowercase()
+                t == "// find" || t == "// original" || t == "# find"
+            }
+            val replLines = lines.subList(divIdx + 1, lines.size)
+            return findLines.joinToString("\n") to replLines.joinToString("\n")
+        }
+        return null
+    }
+
+    private data class PathResolution(
+        val resolvedPath: String?,
+        val rawMentioned: String?,
+        val ambiguousCandidates: List<String> = emptyList()
+    )
+
+    private fun resolveTargetPath(
+        contextText: String,
+        fallbackCode: String,
+        workspaceFilePaths: List<String>,
+        activeFilePath: String?
+    ): PathResolution {
+        val mentioned = extractMentionedFilePath(contextText)
+            ?: extractMentionedFilePath(fallbackCode.lines().take(2).joinToString("\n"))
+
+        if (mentioned.isNullOrBlank()) {
+            return PathResolution(resolvedPath = activeFilePath, rawMentioned = null)
+        }
+
+        val clean = mentioned.replace('\\', '/').trimStart('/').removePrefix("a/").removePrefix("b/")
+        // 1. Exact relative path match
+        workspaceFilePaths.firstOrNull { it.equals(clean, ignoreCase = true) }?.let {
+            return PathResolution(resolvedPath = it, rawMentioned = clean)
+        }
+        // 2. Suffix path match (e.g. src/main/MainActivity.kt -> app/src/main/MainActivity.kt)
+        val suffixMatches = workspaceFilePaths.filter {
+            it.endsWith("/$clean", ignoreCase = true)
+        }
+        if (suffixMatches.size == 1) {
+            return PathResolution(resolvedPath = suffixMatches[0], rawMentioned = clean)
+        }
+        // 3. Basename fallback match
+        val baseName = clean.substringAfterLast('/')
+        val baseMatches = workspaceFilePaths.filter {
+            it.substringAfterLast('/').equals(baseName, ignoreCase = true)
+        }
+        return when {
+            baseMatches.size == 1 -> PathResolution(resolvedPath = baseMatches[0], rawMentioned = clean)
+            baseMatches.size > 1 -> PathResolution(
+                resolvedPath = null,
+                rawMentioned = clean,
+                ambiguousCandidates = baseMatches
+            )
+            else -> PathResolution(resolvedPath = activeFilePath, rawMentioned = clean)
+        }
+    }
+
+    private fun extractMentionedFilePath(text: String): String? {
+        val lines = text.split('\n').asReversed()
+        for (line in lines) {
+            for (regex in FILE_PATH_PATTERNS) {
+                val m = regex.find(line)
+                if (m != null) {
+                    val candidate = m.groupValues[1].trim()
+                    if (candidate.isNotBlank() && candidate != "/dev/null") {
+                        return candidate
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractChunkTitle(contextText: String): String? {
+        for (line in contextText.split('\n').asReversed()) {
+            val m = CHUNK_HEADER_REGEX.find(line)
+            if (m != null) {
+                val num = m.groupValues[1]
+                val desc = m.groupValues[2].trim()
+                return when {
+                    num.isNotBlank() && desc.isNotBlank() -> "Chunk $num: $desc"
+                    num.isNotBlank() -> "Chunk $num"
+                    desc.isNotBlank() -> desc
+                    else -> null
+                }
+            }
+        }
+        return null
+    }
+
+    private fun hasHeaderMatch(contextText: String, regex: Regex): Boolean {
+        return contextText.split('\n').any { regex.matches(it) }
+    }
+
+    private fun buildChunk(
+        index: Int,
+        title: String,
+        resolution: PathResolution,
+        langHint: String,
+        findCode: String,
+        replaceCode: String
+    ): PatchChunk {
+        val lang = when {
+            resolution.resolvedPath != null -> CodeLanguage.fromFileName(resolution.resolvedPath)
+            resolution.rawMentioned != null -> CodeLanguage.fromFileName(resolution.rawMentioned)
+            langHint.isNotBlank() -> languageFromHint(langHint)
+            else -> CodeLanguage.PLAIN
+        }
+        return PatchChunk(
+            id = "chunk_${index}_${findCode.hashCode()}",
+            index = index,
+            title = title,
+            targetFilePath = resolution.resolvedPath,
+            rawMentionedPath = resolution.rawMentioned,
+            ambiguousCandidates = resolution.ambiguousCandidates,
+            language = lang,
+            findCode = findCode,
+            replaceCode = replaceCode
+        )
+    }
+
+    private fun languageFromHint(hint: String): CodeLanguage {
+        return when (hint.lowercase()) {
+            "kt", "kotlin" -> CodeLanguage.KOTLIN
+            "java" -> CodeLanguage.JAVA
+            "c", "h", "cpp", "cc", "cxx", "hpp", "c++" -> CodeLanguage.CPP
+            "xml" -> CodeLanguage.XML
+            "gradle", "groovy" -> CodeLanguage.GRADLE
+            "toml" -> CodeLanguage.TOML
+            "json" -> CodeLanguage.JSON
+            "html", "htm" -> CodeLanguage.HTML
+            "css" -> CodeLanguage.CSS
+            "js", "javascript", "ts", "typescript" -> CodeLanguage.JS
+            "cmake" -> CodeLanguage.CMAKE
+            else -> CodeLanguage.PLAIN
+        }
+    }
+}

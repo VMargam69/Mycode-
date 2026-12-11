@@ -1,0 +1,416 @@
+package com.example.patchforge.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.patchforge.engine.DiffOp
+import com.example.patchforge.engine.LineDiagnosticRow
+import com.example.patchforge.engine.MismatchDiagnostic
+import com.example.patchforge.engine.TriageBadge
+import com.example.ui.theme.DiffFileHighlight
+import com.example.ui.theme.DiffFileLineBg
+import com.example.ui.theme.DiffFindHighlight
+import com.example.ui.theme.DiffFindLineBg
+import com.example.ui.theme.JetBrainsMonoFamily
+
+/**
+ * Smart Mismatch Diagnostic Card with bilingual Odia + English hybrid labels:
+ * - Top fuzzy candidate selector chips (`#1 Line X (Y%)`)
+ * - Triage Badges (`Unbalanced Brackets`, `Ghost Chars`, `Case Mismatch`, `Indentation Only`)
+ * - Red `FILE` vs Amber `FIND` character-level LCS diff view
+ * - One-tap actions: Fix Line, Insert Line, Delete Line, Expand Context (+2), Auto-Fix Entire Find Block
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MismatchDiagnosticCard(
+    diagnostic: MismatchDiagnostic,
+    bilingualOdia: Boolean,
+    onSelectCandidate: (Int) -> Unit,
+    onFixLine: (findLineIndex: Int, fileLine: String) -> Unit,
+    onInsertLine: (insertIndex: Int, fileLine: String) -> Unit,
+    onDeleteLine: (deleteIndex: Int) -> Unit,
+    onExpandContext: () -> Unit,
+    onAutoFixEntireBlock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("mismatch_diagnostic_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (bilingualOdia) {
+                    "Smart Mismatch Diagnostic • ଅମେଳ ବିଶ୍ଳେଷଣ"
+                } else {
+                    "Smart Mismatch Diagnostic"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+
+            // Top Fuzzy Candidates Selector
+            if (diagnostic.candidates.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    diagnostic.candidates.forEachIndexed { idx, cand ->
+                        val selected = idx == diagnostic.selectedCandidateIndex
+                        Surface(
+                            onClick = { onSelectCandidate(idx) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) MaterialTheme.colorScheme.tertiaryContainer
+                            else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.testTag("fuzzy_candidate_chip_${idx + 1}")
+                        ) {
+                            Text(
+                                text = "#${idx + 1} Line ${cand.startLine} (${cand.similarityPercent}%)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = if (bilingualOdia) {
+                        "କୌଣସି ନିକଟତମ ମ୍ୟାଚ୍ (≥65%) ମିଳିଲା ନାହିଁ • No fuzzy candidate ≥65% found"
+                    } else {
+                        "No fuzzy candidate ≥65% found in target file"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            // Triage Badges
+            if (diagnostic.badges.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (badge in diagnostic.badges) {
+                        val (label, bg, fg) = when (badge) {
+                            TriageBadge.UNBALANCED_BRACKETS -> Triple(
+                                if (bilingualOdia) "Unbalanced Brackets • ଅସନ୍ତୁଳିତ ବ୍ରାକେଟ୍" else "Unbalanced Brackets",
+                                MaterialTheme.colorScheme.errorContainer,
+                                MaterialTheme.colorScheme.error
+                            )
+                            TriageBadge.GHOST_CHARS -> Triple(
+                                if (bilingualOdia) "Ghost Chars • ଅଦୃଶ୍ୟ ଅକ୍ଷର" else "Ghost Chars",
+                                MaterialTheme.colorScheme.tertiaryContainer,
+                                MaterialTheme.colorScheme.tertiary
+                            )
+                            TriageBadge.CASE_MISMATCH -> Triple(
+                                if (bilingualOdia) "Case Mismatch • କେସ୍ ଅମେଳ" else "Case Mismatch",
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.primary
+                            )
+                            TriageBadge.INDENTATION_ONLY -> Triple(
+                                if (bilingualOdia) "Indentation Only • କେବଳ ଇଣ୍ଡେଣ୍ଟ" else "Indentation Only",
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Surface(
+                            color = bg,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mismatched Lines with Character-Level LCS Diff + Per-Line Surgical Actions
+            val mismatchedRows = diagnostic.lineRows.filter { it.fileLine != it.findLine }
+            if (mismatchedRows.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (row in mismatchedRows.take(6)) {
+                        DiffLineDiagnosticBlock(
+                            row = row,
+                            bilingualOdia = bilingualOdia,
+                            onFixLine = { onFixLine(row.findLineIndex, row.fileLine) },
+                            onInsertLine = { onInsertLine(row.findLineIndex, row.fileLine) },
+                            onDeleteLine = { onDeleteLine(row.findLineIndex) }
+                        )
+                    }
+                }
+            }
+
+            // Block-level One-Tap Recovery Actions
+            if (diagnostic.candidates.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onExpandContext,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("diag_expand_context_button"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.UnfoldMore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (bilingualOdia) "Context +2" else "Expand (+2)",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Button(
+                        onClick = onAutoFixEntireBlock,
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .testTag("diag_autofix_block_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        )
+                    ) {
+                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (bilingualOdia) "Auto-Fix Find • ଠିକ୍ କର" else "Auto-Fix Find Block",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiffLineDiagnosticBlock(
+    row: LineDiagnosticRow,
+    bilingualOdia: Boolean,
+    onFixLine: () -> Unit,
+    onInsertLine: () -> Unit,
+    onDeleteLine: () -> Unit
+) {
+    val fileAnnotated = buildAnnotatedString {
+        for (seg in row.diff.segments) {
+            when (seg.op) {
+                DiffOp.EQ -> append(seg.text)
+                DiffOp.DEL -> withStyle(SpanStyle(background = DiffFileHighlight)) { append(seg.text) }
+                DiffOp.INS -> Unit
+            }
+        }
+    }
+    val findAnnotated = buildAnnotatedString {
+        for (seg in row.diff.segments) {
+            when (seg.op) {
+                DiffOp.EQ -> append(seg.text)
+                DiffOp.INS -> withStyle(SpanStyle(background = DiffFindHighlight)) { append(seg.text) }
+                DiffOp.DEL -> Unit
+            }
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "L${row.fileLineNumber} • Col ${row.diff.firstDiffColumn + 1}" +
+                        if (row.diff.leadingWhitespaceDelta != 0) " • Indent Δ${row.diff.leadingWhitespaceDelta}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Red FILE line
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DiffFileLineBg, RoundedCornerShape(6.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "FILE ",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = fileAnnotated,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            // Amber FIND line
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DiffFindLineBg, RoundedCornerShape(6.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "FIND ",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+                Text(
+                    text = findAnnotated,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            // Per-line one-tap surgical buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    onClick = onFixLine,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.testTag("diag_fix_line_${row.findLineIndex}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Build,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (bilingualOdia) "Fix Line • ଠିକ୍" else "Fix Line",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onInsertLine,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.testTag("diag_insert_line_${row.findLineIndex}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (bilingualOdia) "Insert • ଯୋଡ଼" else "Insert Line",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onDeleteLine,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.testTag("diag_delete_line_${row.findLineIndex}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (bilingualOdia) "Delete • ହଟାଅ" else "Delete Line",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

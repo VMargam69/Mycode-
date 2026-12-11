@@ -1,0 +1,6 @@
+{
+  "name": "PatchForge IDE",
+  "description": "Offline Native Android Code Studio & C++17 Multi-File AI Patcher",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

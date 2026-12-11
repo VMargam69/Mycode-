@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">PatchForge IDE</string>
+    <string name="workspace_default_name">Starter Project</string>
+    <string name="action_import_zip">Import ZIP</string>
+    <string name="action_import_folder">Import Folder</string>
+    <string name="action_export_zip">Export ZIP</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_ai_patcher">AI Patcher</string>
+    <string name="action_release_helper">Release Helper</string>
+    <string name="action_plugins">Plugins</string>
+    <string name="action_selection_tools">Line &amp; Split Tools</string>
+    <string name="drawer_explorer_title">Project Explorer</string>
+    <string name="cd_open_drawer">Open Project Explorer</string>
+    <string name="cd_undo">Atomic Undo</string>
+    <string name="cd_redo">Atomic Redo</string>
+    <string name="cd_ai_patcher">Open AI Patcher</string>
+    <string name="cd_release_helper">Open Play Store Release Helper</string>
+    <string name="cd_export_zip">Export Project as ZIP</string>
+    <string name="cd_selection_tools">Open Selection and Split Tools</string>
+    <string name="cd_plugins">Open Plugin Manager</string>
+    <string name="cd_close_tab">Close Tab</string>
+    <string name="cd_create_file">New File</string>
+    <string name="cd_create_folder">New Folder</string>
+    <string name="cd_more_options">More Options</string>
+</resources>
