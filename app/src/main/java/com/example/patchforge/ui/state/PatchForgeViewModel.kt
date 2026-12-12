@@ -18,10 +18,36 @@ import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
 import com.example.patchforge.editor.TabManagerLogic
 import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.extplugins.ExternalGrammarLoader
+import com.example.patchforge.extplugins.ExternalGrammarSpec
+import com.example.patchforge.extplugins.ExternalPluginInstaller
+import com.example.patchforge.extplugins.ExternalPluginRegistryClient
+import com.example.patchforge.extplugins.ExternalPluginType
+import com.example.patchforge.extplugins.ExternalSnippetItem
+import com.example.patchforge.extplugins.ExternalSnippetLoader
+import com.example.patchforge.extplugins.ExternalThemeLoader
+import com.example.patchforge.extplugins.ExternalThemeTokens
+import com.example.patchforge.extplugins.InstalledExternalPlugin
+import com.example.patchforge.extplugins.RegistryPluginEntry
 import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.GitHubCiManager
 import com.example.patchforge.github.GitHubRepoImporter
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.github.live.GitHubAuthManager
+import com.example.patchforge.github.live.GitHubAuthMethod
+import com.example.patchforge.github.live.GitHubCommitResult
+import com.example.patchforge.github.live.GitHubContentEntry
+import com.example.patchforge.github.live.GitHubDestructiveMode
+import com.example.patchforge.github.live.GitHubDeviceFlowSession
+import com.example.patchforge.github.live.GitHubDevicePollResult
+import com.example.patchforge.github.live.GitHubGistManager
+import com.example.patchforge.github.live.GitHubLiveCache
+import com.example.patchforge.github.live.GitHubLiveContentsClient
+import com.example.patchforge.github.live.GitHubRepoItem
+import com.example.patchforge.github.live.GitHubWorkspaceTab
+import com.example.patchforge.github.live.PendingRemoteCommitPrompt
+import com.example.patchforge.github.live.PendingRemoteConflictPrompt
+import com.example.patchforge.github.live.RemoteTabOrigin
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ErrorDiagnosticsFormatter
 import com.example.patchforge.guide.ErrorSourceType
@@ -115,6 +141,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val undoCacheRoot: File = File(application.filesDir, "undo_cache")
     private val toolchainManager = ToolchainManager(File(application.filesDir, "toolchains"))
     private val workflowPackManager = WorkflowPackManager(File(application.filesDir, "workflow_packs"))
+    private val externalPluginInstaller = ExternalPluginInstaller(File(application.filesDir, "plugins"))
+    private val externalRegistryCacheFile = File(application.filesDir, "plugins/.registry_cache.json")
     private val artifactsRoot: File = File(application.filesDir, "artifacts")
     private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
     private val networkMonitor = NetworkStatusMonitor(application)
@@ -137,6 +165,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     // 200ms debounced evaluation trigger so fast typing never blocks Main thread
     private val chunkEvalRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     private val toolchainProgressMap = LinkedHashMap<ToolchainSlot, Int>()
+    private val githubLiveCache = GitHubLiveCache()
+    private var deviceFlowJob: Job? = null
     private var cloudBuildJob: Job? = null
     private var projectSearchJob: Job? = null
     private var logcatJob: Job? = null
@@ -180,6 +210,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            githubTokenStore.liveAuthPrefsFlow.collect { livePrefs ->
+                _uiState.update { s ->
+                    s.copy(githubLiveState = s.githubLiveState.copy(prefs = livePrefs))
+                }
+            }
+        }
+        viewModelScope.launch {
             BuildSessionBus.state.collect { consoleState ->
                 _uiState.update { it.copy(buildConsole = consoleState) }
                 val res = consoleState.lastResult
@@ -203,13 +240,32 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
         }
 
+        viewModelScope.launch {
+            prefsStore.externalPluginRegistryUrlFlow.collect { savedUrl ->
+                val effectiveUrl = savedUrl ?: ExternalPluginRegistryClient.DEFAULT_REGISTRY_URL
+                _uiState.update { s ->
+                    s.copy(externalPluginStoreState = s.externalPluginStoreState.copy(registryUrl = effectiveUrl))
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.activeExternalThemeIdFlow.collect { themeId ->
+                _uiState.update { s ->
+                    s.copy(externalPluginStoreState = s.externalPluginStoreState.copy(activeThemePluginId = themeId))
+                }
+                refreshInstalledExternalPlugins()
+            }
+        }
+
         refreshToolchains()
         refreshWorkflowPacks()
+        refreshInstalledExternalPlugins()
         initializeWorkspaces()
     }
 
     override fun onCleared() {
         super.onCleared()
+        deviceFlowJob?.cancel()
         stopLogcatStream()
         networkMonitor.stop()
     }
@@ -402,6 +458,17 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun collapseAllFolders() {
+        viewModelScope.launch {
+            val current = _uiState.value
+            val emptySet = emptySet<String>()
+            val flat = withContext(Dispatchers.Default) {
+                FileTreeFlattener.flatten(current.fileTree, emptySet)
+            }
+            _uiState.update { it.copy(expandedFolders = emptySet, flatFileNodes = flat) }
+        }
+    }
+
     fun openFile(relativePath: String, jumpToLineAfterOpen: Int? = null) {
         val existing = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
         if (existing != null) {
@@ -530,8 +597,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun saveActiveFile() {
         val tab = _uiState.value.activeTab ?: return
-        val project = _uiState.value.activeProject ?: return
         if (!tab.isDirty) return
+        if (tab.remoteOrigin != null) {
+            handleSaveRemoteGitHubTab(tab)
+            return
+        }
+        val project = _uiState.value.activeProject ?: return
         viewModelScope.launch {
             val root = File(project.rootPath)
             withContext(Dispatchers.IO) {
@@ -568,7 +639,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun saveAllDirtyTabsInternal() {
         val state = _uiState.value
         val project = state.activeProject ?: return
-        val dirty = state.openTabs.filter { it.isDirty }
+        // Strictly isolate remote GitHub virtual tabs from local workspace disk files
+        val dirty = state.openTabs.filter { it.isDirty && !it.isRemoteGitHubTab }
         if (dirty.isEmpty()) return
         val root = File(project.rootPath)
         withContext(Dispatchers.IO) {
@@ -577,7 +649,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         _uiState.update { s ->
-            s.copy(openTabs = s.openTabs.map { it.copy(savedContent = it.content) })
+            s.copy(
+                openTabs = s.openTabs.map { tab ->
+                    if (!tab.isRemoteGitHubTab) tab.copy(savedContent = tab.content) else tab
+                }
+            )
         }
     }
 
@@ -746,6 +822,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             ActiveModalSheet.SVG_STUDIO -> preloadSvgStudioFromActiveTabIfSvg()
             ActiveModalSheet.SPLASH_STUDIO -> preloadSplashAppIconPreview()
             ActiveModalSheet.BUILD_FEATURES -> refreshBuildFeaturesFromGradle()
+            ActiveModalSheet.GITHUB_LIVE_WORKSPACE -> refreshGitHubLiveWorkspaceOnOpen()
+            ActiveModalSheet.PLUGIN_STORE -> {
+                refreshInstalledExternalPlugins()
+                if (_uiState.value.externalPluginStoreState.explorePlugins.isEmpty()) {
+                    refreshExternalPluginRegistry()
+                }
+            }
             else -> Unit
         }
     }
@@ -2299,8 +2382,26 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             IdeCommandId.OPEN_SVG_STUDIO -> openSheet(ActiveModalSheet.SVG_STUDIO)
             IdeCommandId.OPEN_SPLASH_STUDIO -> openSheet(ActiveModalSheet.SPLASH_STUDIO)
             IdeCommandId.OPEN_BUILD_FEATURES -> openSheet(ActiveModalSheet.BUILD_FEATURES)
+            IdeCommandId.GITHUB_OPEN_WORKSPACE -> openGitHubLiveWorkspace(GitHubWorkspaceTab.REPOS)
+            IdeCommandId.GITHUB_OPEN_REPOSITORY -> openGitHubLiveWorkspace(GitHubWorkspaceTab.REPOS)
+            IdeCommandId.GITHUB_OPEN_GIST -> openGitHubLiveWorkspace(GitHubWorkspaceTab.GISTS)
+            IdeCommandId.GITHUB_DELETE_GIST -> openGitHubLiveWorkspace(
+                tab = GitHubWorkspaceTab.GISTS,
+                destructiveMode = GitHubDestructiveMode.DELETE_GIST
+            )
+            IdeCommandId.GITHUB_DELETE_GIST_FILE -> openGitHubLiveWorkspace(
+                tab = GitHubWorkspaceTab.GISTS,
+                destructiveMode = GitHubDestructiveMode.DELETE_GIST_FILE
+            )
+            IdeCommandId.GITHUB_ACCOUNT -> openGitHubLiveWorkspace(GitHubWorkspaceTab.ACCOUNT)
+            IdeCommandId.GITHUB_CLEAR_CACHE -> {
+                dismissSheet()
+                clearGitHubLiveCache()
+            }
+            IdeCommandId.OPEN_PLUGIN_STORE -> openSheet(ActiveModalSheet.PLUGIN_STORE)
             IdeCommandId.OPEN_PROJECT_SEARCH,
-            IdeCommandId.EXPORT_PROJECT_ZIP -> dismissSheet()
+            IdeCommandId.EXPORT_PROJECT_ZIP,
+            IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
         }
     }
 
@@ -3309,6 +3410,1677 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage("Saved App & Build Features (Java ${config.javaCiVersion}, 1-tap Undo ready)")
             }.onFailure { err ->
                 showMessage(err.message ?: "Invalid Gradle build feature values")
+            }
+        }
+    }
+
+    // === Stage 9: GitHub Live Workspace Plugin (OAuth Device Flow, Direct Repo/Branch Edit & Gists) ===
+
+    fun openGitHubLiveWorkspace(
+        tab: GitHubWorkspaceTab = GitHubWorkspaceTab.REPOS,
+        destructiveMode: GitHubDestructiveMode = GitHubDestructiveMode.NONE
+    ) {
+        val prefs = _uiState.value.githubLiveState.prefs
+        if (!prefs.livePluginEnabled && tab != GitHubWorkspaceTab.ACCOUNT) {
+            _uiState.update { s ->
+                s.copy(
+                    activeSheet = ActiveModalSheet.GITHUB_LIVE_WORKSPACE,
+                    githubLiveState = s.githubLiveState.copy(
+                        activeTab = GitHubWorkspaceTab.ACCOUNT,
+                        destructivePickerMode = GitHubDestructiveMode.NONE,
+                        statusError = "GitHub Live Workspace Plugin is turned off. Re-enable it below."
+                    )
+                )
+            }
+            return
+        }
+        val targetTab = if (!prefs.account.isAuthenticated) GitHubWorkspaceTab.ACCOUNT else tab
+        _uiState.update { s ->
+            s.copy(
+                activeSheet = ActiveModalSheet.GITHUB_LIVE_WORKSPACE,
+                githubLiveState = s.githubLiveState.copy(
+                    activeTab = targetTab,
+                    destructivePickerMode = destructiveMode,
+                    statusError = null
+                )
+            )
+        }
+        if (prefs.account.isAuthenticated) {
+            when (targetTab) {
+                GitHubWorkspaceTab.REPOS -> loadGitHubRepositories(forceRefresh = false)
+                GitHubWorkspaceTab.GISTS -> loadGitHubGists(forceRefresh = false)
+                GitHubWorkspaceTab.ACCOUNT -> Unit
+            }
+        }
+    }
+
+    private fun refreshGitHubLiveWorkspaceOnOpen() {
+        val live = _uiState.value.githubLiveState
+        if (!live.prefs.account.isAuthenticated) {
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(activeTab = GitHubWorkspaceTab.ACCOUNT))
+            }
+            return
+        }
+        when (live.activeTab) {
+            GitHubWorkspaceTab.REPOS -> if (live.repositories.isEmpty()) loadGitHubRepositories(forceRefresh = false)
+            GitHubWorkspaceTab.GISTS -> if (live.gists.isEmpty()) loadGitHubGists(forceRefresh = false)
+            GitHubWorkspaceTab.ACCOUNT -> Unit
+        }
+    }
+
+    fun selectGitHubWorkspaceTab(tab: GitHubWorkspaceTab) {
+        _uiState.update { s ->
+            s.copy(
+                githubLiveState = s.githubLiveState.copy(
+                    activeTab = tab,
+                    destructivePickerMode = GitHubDestructiveMode.NONE,
+                    statusError = null
+                )
+            )
+        }
+        val live = _uiState.value.githubLiveState
+        if (!live.prefs.account.isAuthenticated) return
+        when (tab) {
+            GitHubWorkspaceTab.REPOS -> if (live.repositories.isEmpty()) loadGitHubRepositories(forceRefresh = false)
+            GitHubWorkspaceTab.GISTS -> if (live.gists.isEmpty()) loadGitHubGists(forceRefresh = false)
+            GitHubWorkspaceTab.ACCOUNT -> Unit
+        }
+    }
+
+    fun refreshCurrentGitHubWorkspaceTab() {
+        val live = _uiState.value.githubLiveState
+        when (live.activeTab) {
+            GitHubWorkspaceTab.REPOS -> {
+                val repo = live.selectedRepo
+                if (repo != null && live.selectedBranch.isNotBlank()) {
+                    loadGitHubDirectory(live.currentDirPath, forceRefresh = true)
+                } else {
+                    loadGitHubRepositories(forceRefresh = true)
+                }
+            }
+            GitHubWorkspaceTab.GISTS -> loadGitHubGists(forceRefresh = true)
+            GitHubWorkspaceTab.ACCOUNT -> reconnectGitHubAccount()
+        }
+    }
+
+    fun startGitHubDeviceFlow(clientId: String) {
+        val cleanClientId = clientId.trim()
+        if (cleanClientId.isEmpty()) {
+            setGitHubLiveError("Enter your GitHub OAuth App Client ID first.")
+            return
+        }
+        if (!_uiState.value.isOnline) {
+            setGitHubLiveError("Currently offline. Connect to the internet to start GitHub Device Flow.")
+            return
+        }
+        deviceFlowJob?.cancel()
+        deviceFlowJob = viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null))
+            }
+            withContext(Dispatchers.IO) {
+                githubTokenStore.saveOAuthClientId(cleanClientId)
+            }
+            val codeResult = withContext(Dispatchers.IO) {
+                GitHubAuthManager.requestDeviceCode(cleanClientId)
+            }
+            val codeResp = codeResult.getOrElse { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            deviceFlowSession = null,
+                            statusError = err.message ?: "Could not start Device Flow."
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            var remainingSec = codeResp.expiresInSeconds
+            var pollIntervalSec = codeResp.intervalSeconds.coerceAtLeast(5)
+            var secUntilNextPoll = pollIntervalSec
+
+            _uiState.update { s ->
+                s.copy(
+                    githubLiveState = s.githubLiveState.copy(
+                        isBusy = false,
+                        statusError = null,
+                        deviceFlowSession = GitHubDeviceFlowSession(
+                            userCode = codeResp.userCode,
+                            verificationUri = codeResp.verificationUri,
+                            remainingSeconds = remainingSec,
+                            statusMessage = "Waiting for authorization…",
+                            isPolling = true
+                        )
+                    )
+                )
+            }
+
+            while (remainingSec > 0) {
+                delay(1000L)
+                remainingSec -= 1
+                secUntilNextPoll -= 1
+
+                _uiState.update { s ->
+                    val current = s.githubLiveState.deviceFlowSession ?: return@update s
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            deviceFlowSession = current.copy(remainingSeconds = remainingSec)
+                        )
+                    )
+                }
+
+                if (secUntilNextPoll > 0) continue
+
+                val pollResult = withContext(Dispatchers.IO) {
+                    GitHubAuthManager.pollDeviceAccessTokenOnce(
+                        clientId = cleanClientId,
+                        deviceCode = codeResp.deviceCode,
+                        currentIntervalSeconds = pollIntervalSec
+                    )
+                }
+
+                when (pollResult) {
+                    is GitHubDevicePollResult.Pending -> {
+                        pollIntervalSec = pollResult.nextIntervalSeconds
+                        secUntilNextPoll = pollIntervalSec
+                    }
+                    is GitHubDevicePollResult.SlowDown -> {
+                        pollIntervalSec = pollResult.nextIntervalSeconds
+                        secUntilNextPoll = pollIntervalSec
+                        _uiState.update { s ->
+                            val cur = s.githubLiveState.deviceFlowSession ?: return@update s
+                            s.copy(
+                                githubLiveState = s.githubLiveState.copy(
+                                    deviceFlowSession = cur.copy(
+                                        statusMessage = "Waiting for authorization (polling every ${pollIntervalSec}s)…"
+                                    )
+                                )
+                            )
+                        }
+                    }
+                    is GitHubDevicePollResult.OfflineOrNetworkError -> {
+                        secUntilNextPoll = pollIntervalSec
+                        _uiState.update { s ->
+                            val cur = s.githubLiveState.deviceFlowSession ?: return@update s
+                            s.copy(
+                                githubLiveState = s.githubLiveState.copy(
+                                    deviceFlowSession = cur.copy(statusMessage = pollResult.message)
+                                )
+                            )
+                        }
+                    }
+                    GitHubDevicePollResult.Expired -> {
+                        _uiState.update { s ->
+                            s.copy(
+                                githubLiveState = s.githubLiveState.copy(
+                                    deviceFlowSession = null,
+                                    statusError = "Device code expired. Tap 'Sign in with GitHub' to get a fresh code."
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                    GitHubDevicePollResult.AccessDenied -> {
+                        _uiState.update { s ->
+                            s.copy(
+                                githubLiveState = s.githubLiveState.copy(
+                                    deviceFlowSession = null,
+                                    statusError = "GitHub authorization was canceled in the browser."
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                    is GitHubDevicePollResult.Error -> {
+                        _uiState.update { s ->
+                            s.copy(
+                                githubLiveState = s.githubLiveState.copy(
+                                    deviceFlowSession = null,
+                                    statusError = pollResult.message
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                    is GitHubDevicePollResult.Authorized -> {
+                        val userRes = withContext(Dispatchers.IO) {
+                            GitHubAuthManager.validateTokenAndFetchUser(
+                                token = pollResult.accessToken,
+                                authMethod = GitHubAuthMethod.DEVICE_FLOW
+                            )
+                        }
+                        userRes.onSuccess { profile ->
+                            withContext(Dispatchers.IO) {
+                                githubTokenStore.saveAuthenticatedAccount(pollResult.accessToken, profile)
+                            }
+                            githubLiveCache.clearAll()
+                            _uiState.update { s ->
+                                s.copy(
+                                    githubLiveState = s.githubLiveState.copy(
+                                        deviceFlowSession = null,
+                                        activeTab = GitHubWorkspaceTab.REPOS,
+                                        statusError = null
+                                    )
+                                )
+                            }
+                            showMessage("Signed in to GitHub as @${profile.username}")
+                            loadGitHubRepositories(forceRefresh = true)
+                        }.onFailure { err ->
+                            _uiState.update { s ->
+                                s.copy(
+                                    githubLiveState = s.githubLiveState.copy(
+                                        deviceFlowSession = null,
+                                        statusError = err.message ?: "Could not fetch GitHub profile."
+                                    )
+                                )
+                            }
+                        }
+                        return@launch
+                    }
+                }
+            }
+
+            _uiState.update { s ->
+                s.copy(
+                    githubLiveState = s.githubLiveState.copy(
+                        deviceFlowSession = null,
+                        statusError = "Device code expired. Start sign-in again to request a new code."
+                    )
+                )
+            }
+        }
+    }
+
+    fun cancelGitHubDeviceFlow() {
+        deviceFlowJob?.cancel()
+        deviceFlowJob = null
+        _uiState.update { s ->
+            s.copy(githubLiveState = s.githubLiveState.copy(deviceFlowSession = null, isBusy = false))
+        }
+    }
+
+    fun signInGitHubWithPat(pat: String) {
+        val cleanPat = pat.trim()
+        if (cleanPat.isEmpty()) {
+            setGitHubLiveError("Paste a valid GitHub Personal Access Token first.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null))
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubAuthManager.validateTokenAndFetchUser(cleanPat, GitHubAuthMethod.PAT)
+            }
+            result.onSuccess { profile ->
+                withContext(Dispatchers.IO) {
+                    githubTokenStore.saveAuthenticatedAccount(cleanPat, profile)
+                }
+                githubLiveCache.clearAll()
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            deviceFlowSession = null,
+                            activeTab = GitHubWorkspaceTab.REPOS,
+                            statusError = null
+                        )
+                    )
+                }
+                showMessage("Signed in to GitHub as @${profile.username} (encrypted)")
+                loadGitHubRepositories(forceRefresh = true)
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            statusError = err.message ?: "PAT validation failed."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun reconnectGitHubAccount() {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                setGitHubLiveError("No saved GitHub token found. Sign in below.")
+                return@launch
+            }
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null))
+            }
+            val method = _uiState.value.githubLiveState.prefs.account.authMethod
+                .takeIf { it != GitHubAuthMethod.NONE } ?: GitHubAuthMethod.PAT
+            val res = withContext(Dispatchers.IO) {
+                GitHubAuthManager.validateTokenAndFetchUser(token, method)
+            }
+            res.onSuccess { profile ->
+                withContext(Dispatchers.IO) {
+                    githubTokenStore.saveAuthenticatedAccount(token, profile)
+                }
+                _uiState.update { s ->
+                    s.copy(githubLiveState = s.githubLiveState.copy(isBusy = false, statusError = null))
+                }
+                showMessage("Reconnected to GitHub as @${profile.username}")
+            }.onFailure { err ->
+                // NEVER wipe saved session on offline / network errors
+                val preserved = GitHubAuthManager.shouldPreserveSavedSessionOnError(err)
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            statusError = if (preserved) {
+                                err.message ?: "Offline — saved GitHub session preserved."
+                            } else {
+                                err.message ?: "GitHub token expired or revoked. Please sign in again."
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutGitHubAccount() {
+        cancelGitHubDeviceFlow()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { githubTokenStore.signOutAccount() }
+            githubLiveCache.clearAll()
+            _uiState.update { s ->
+                s.copy(
+                    githubLiveState = s.githubLiveState.copy(
+                        activeTab = GitHubWorkspaceTab.ACCOUNT,
+                        isBusy = false,
+                        statusError = null,
+                        repositories = emptyList(),
+                        selectedRepo = null,
+                        branches = emptyList(),
+                        selectedBranch = "",
+                        currentDirPath = "",
+                        directoryEntries = emptyList(),
+                        gists = emptyList(),
+                        destructivePickerMode = GitHubDestructiveMode.NONE
+                    )
+                )
+            }
+            showMessage("Signed out of GitHub and cleared encrypted token")
+        }
+    }
+
+    fun clearGitHubLiveCache() {
+        githubLiveCache.clearAll()
+        _uiState.update { s ->
+            s.copy(
+                githubLiveState = s.githubLiveState.copy(
+                    repositories = emptyList(),
+                    branches = emptyList(),
+                    directoryEntries = emptyList(),
+                    gists = emptyList(),
+                    statusError = null
+                )
+            )
+        }
+        showMessage("Cleared GitHub Live Workspace cache")
+        if (_uiState.value.activeSheet == ActiveModalSheet.GITHUB_LIVE_WORKSPACE &&
+            _uiState.value.githubLiveState.prefs.account.isAuthenticated
+        ) {
+            refreshCurrentGitHubWorkspaceTab()
+        }
+    }
+
+    fun setGitHubAskForCommitMessage(ask: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { githubTokenStore.saveAskForCommitMessage(ask) }
+        }
+    }
+
+    fun setGitHubLivePluginEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { githubTokenStore.saveLivePluginEnabled(enabled) }
+        }
+        showMessage(
+            if (enabled) "GitHub Live Workspace Plugin enabled"
+            else "GitHub Live Workspace Plugin disabled"
+        )
+    }
+
+    fun updateGitHubRepoSearch(query: String) {
+        _uiState.update { s ->
+            s.copy(githubLiveState = s.githubLiveState.copy(repoSearchQuery = query))
+        }
+    }
+
+    fun loadGitHubRepositories(forceRefresh: Boolean = false) {
+        if (!forceRefresh) {
+            githubLiveCache.repositories?.let { cached ->
+                _uiState.update { s ->
+                    s.copy(githubLiveState = s.githubLiveState.copy(repositories = cached, isBusy = false, statusError = null))
+                }
+                return
+            }
+        }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                setGitHubLiveError("Sign in to GitHub first to browse repositories.")
+                return@launch
+            }
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null))
+            }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.listUserRepositories(token)
+            }
+            res.onSuccess { repos ->
+                githubLiveCache.repositories = repos
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            repositories = repos,
+                            statusError = null
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to load repositories.")
+            }
+        }
+    }
+
+    fun selectGitHubRepository(repo: GitHubRepoItem) {
+        _uiState.update { s ->
+            s.copy(
+                githubLiveState = s.githubLiveState.copy(
+                    selectedRepo = repo,
+                    selectedBranch = repo.defaultBranch,
+                    currentDirPath = "",
+                    branches = emptyList(),
+                    directoryEntries = emptyList(),
+                    isBusy = true,
+                    statusError = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                setGitHubLiveError("Sign in to GitHub first.")
+                return@launch
+            }
+            val cachedBranches = githubLiveCache.getBranches(repo.fullName)
+            val branches = if (cachedBranches != null) {
+                cachedBranches
+            } else {
+                val brRes = withContext(Dispatchers.IO) {
+                    GitHubLiveContentsClient.listBranches(repo.owner, repo.name, repo.defaultBranch, token)
+                }
+                brRes.getOrElse { err ->
+                    setGitHubLiveError(err.message ?: "Failed to load branches.")
+                    return@launch
+                }.also { githubLiveCache.putBranches(repo.fullName, it) }
+            }
+            val activeBranch = branches.firstOrNull { it.name == repo.defaultBranch }?.name
+                ?: branches.firstOrNull()?.name
+                ?: repo.defaultBranch
+
+            _uiState.update { s ->
+                s.copy(
+                    githubLiveState = s.githubLiveState.copy(
+                        branches = branches,
+                        selectedBranch = activeBranch
+                    )
+                )
+            }
+            loadGitHubDirectory(path = "", forceRefresh = false)
+        }
+    }
+
+    fun backToGitHubRepositories() {
+        _uiState.update { s ->
+            s.copy(
+                githubLiveState = s.githubLiveState.copy(
+                    selectedRepo = null,
+                    branches = emptyList(),
+                    selectedBranch = "",
+                    currentDirPath = "",
+                    directoryEntries = emptyList(),
+                    statusError = null
+                )
+            )
+        }
+    }
+
+    fun selectGitHubBranch(branchName: String) {
+        _uiState.update { s ->
+            s.copy(
+                githubLiveState = s.githubLiveState.copy(
+                    selectedBranch = branchName,
+                    currentDirPath = "",
+                    statusError = null
+                )
+            )
+        }
+        loadGitHubDirectory(path = "", forceRefresh = false)
+    }
+
+    fun createGitHubBranch(newBranchName: String, baseBranchName: String) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val baseSha = live.branches.firstOrNull { it.name == baseBranchName }?.commitSha
+            ?: live.branches.firstOrNull()?.commitSha
+            ?: run {
+                setGitHubLiveError("Could not find base branch commit SHA.")
+                return
+            }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.createBranch(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    newBranchName = newBranchName,
+                    baseBranchSha = baseSha,
+                    token = token
+                )
+            }
+            res.onSuccess { created ->
+                val updated = listOf(created) + _uiState.value.githubLiveState.branches.filterNot { it.name == created.name }
+                githubLiveCache.putBranches(repo.fullName, updated)
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            branches = updated,
+                            selectedBranch = created.name,
+                            currentDirPath = "",
+                            statusError = null
+                        )
+                    )
+                }
+                showMessage("Created branch '${created.name}' from $baseBranchName")
+                loadGitHubDirectory(path = "", forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to create branch.")
+            }
+        }
+    }
+
+    fun loadGitHubDirectory(path: String, forceRefresh: Boolean = false) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        val cleanPath = path.trim().trim('/')
+
+        if (!forceRefresh) {
+            githubLiveCache.getDirectory(repo.owner, repo.name, branch, cleanPath)?.let { cached ->
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            currentDirPath = cleanPath,
+                            directoryEntries = cached,
+                            isBusy = false,
+                            statusError = null
+                        )
+                    )
+                }
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                setGitHubLiveError("Sign in to GitHub first.")
+                return@launch
+            }
+            _uiState.update { s ->
+                s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, currentDirPath = cleanPath, statusError = null))
+            }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.listDirectoryContents(repo.owner, repo.name, cleanPath, branch, token)
+            }
+            res.onSuccess { entries ->
+                githubLiveCache.putDirectory(repo.owner, repo.name, branch, cleanPath, entries)
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            currentDirPath = cleanPath,
+                            directoryEntries = entries,
+                            statusError = null
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to load directory.")
+            }
+        }
+    }
+
+    fun openRemoteGitHubFile(entry: GitHubContentEntry) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.fetchFileContent(repo.owner, repo.name, entry.path, branch, token)
+            }
+            res.onSuccess { fileContent ->
+                val origin = RemoteTabOrigin.GitHubRepoFile(
+                    owner = fileContent.owner,
+                    repo = fileContent.repo,
+                    branch = fileContent.branch,
+                    path = fileContent.path,
+                    sha = fileContent.sha
+                )
+                openVirtualRemoteTab(
+                    origin = origin,
+                    fileName = fileContent.path.substringAfterLast('/'),
+                    content = fileContent.contentText
+                )
+                _uiState.update { s ->
+                    s.copy(
+                        activeSheet = ActiveModalSheet.NONE,
+                        githubLiveState = s.githubLiveState.copy(isBusy = false, statusError = null)
+                    )
+                }
+                showMessage("Opened ${fileContent.path} (${origin.badgeLabel})")
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Could not open remote file.")
+            }
+        }
+    }
+
+    fun createRemoteGitHubFile(fileName: String, initialContent: String) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        val cleanName = fileName.trim().trim('/')
+        if (cleanName.isEmpty()) return
+        val targetPath = if (live.currentDirPath.isBlank()) cleanName else "${live.currentDirPath}/$cleanName"
+
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.commitFileContent(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    path = targetPath,
+                    branch = branch,
+                    contentText = initialContent,
+                    existingSha = null,
+                    commitMessage = "Create $targetPath via PatchForge IDE",
+                    token = token
+                )
+            }
+            when (res) {
+                is GitHubCommitResult.Success -> {
+                    githubLiveCache.invalidateDirectory(repo.owner, repo.name, branch, live.currentDirPath)
+                    showMessage("Created $targetPath on $branch")
+                    loadGitHubDirectory(live.currentDirPath, forceRefresh = true)
+                }
+                is GitHubCommitResult.Conflict -> setGitHubLiveError(res.message)
+                is GitHubCommitResult.Error -> setGitHubLiveError(res.message)
+            }
+        }
+    }
+
+    fun createRemoteGitHubFolder(folderName: String) {
+        val cleanFolder = folderName.trim().trim('/')
+        if (cleanFolder.isEmpty()) return
+        createRemoteGitHubFile("$cleanFolder/.gitkeep", "")
+    }
+
+    fun uploadBinaryFileToGitHub(uri: Uri, fileName: String) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        val cleanName = fileName.trim().ifBlank { "upload.bin" }
+        val targetPath = if (live.currentDirPath.isBlank()) cleanName else "${live.currentDirPath}/$cleanName"
+        val existingSha = live.directoryEntries.firstOrNull { !it.isDirectory && it.path == targetPath }?.sha
+
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                setGitHubLiveError("Could not read selected local file.")
+                return@launch
+            }
+            if (bytes.size > 20 * 1024 * 1024) {
+                setGitHubLiveError("Binary file exceeds 20 MB GitHub Contents API limit.")
+                return@launch
+            }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.uploadBinaryFile(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    path = targetPath,
+                    branch = branch,
+                    bytes = bytes,
+                    existingSha = existingSha,
+                    commitMessage = "Upload $cleanName via PatchForge IDE",
+                    token = token
+                )
+            }
+            when (res) {
+                is GitHubCommitResult.Success -> {
+                    githubLiveCache.invalidateDirectory(repo.owner, repo.name, branch, live.currentDirPath)
+                    showMessage("Uploaded $cleanName (${bytes.size / 1024} KB) to $branch")
+                    loadGitHubDirectory(live.currentDirPath, forceRefresh = true)
+                }
+                is GitHubCommitResult.Conflict -> setGitHubLiveError(res.message)
+                is GitHubCommitResult.Error -> setGitHubLiveError(res.message)
+            }
+        }
+    }
+
+    fun deleteRemoteGitHubFile(entry: GitHubContentEntry) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.deleteRemoteFile(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    path = entry.path,
+                    branch = branch,
+                    sha = entry.sha,
+                    commitMessage = "Delete ${entry.name} via PatchForge IDE",
+                    token = token
+                )
+            }
+            res.onSuccess { msg ->
+                githubLiveCache.invalidateDirectory(repo.owner, repo.name, branch, live.currentDirPath)
+                showMessage(msg)
+                loadGitHubDirectory(live.currentDirPath, forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to delete remote file.")
+            }
+        }
+    }
+
+    fun loadGitHubGists(forceRefresh: Boolean = false) {
+        if (!forceRefresh) {
+            githubLiveCache.gists?.let { cached ->
+                _uiState.update { s ->
+                    s.copy(githubLiveState = s.githubLiveState.copy(gists = cached, isBusy = false, statusError = null))
+                }
+                return
+            }
+        }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                setGitHubLiveError("Sign in to GitHub first to manage Gists.")
+                return@launch
+            }
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) { GitHubGistManager.listGists(token) }
+            res.onSuccess { list ->
+                githubLiveCache.gists = list
+                _uiState.update { s ->
+                    s.copy(githubLiveState = s.githubLiveState.copy(isBusy = false, gists = list, statusError = null))
+                }
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to load Gists.")
+            }
+        }
+    }
+
+    fun openGitHubGistFile(gistId: String, fileName: String) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) { GitHubGistManager.fetchGist(gistId, token) }
+            res.onSuccess { gist ->
+                val targetFile = gist.files.firstOrNull { it.fileName == fileName }
+                if (targetFile == null) {
+                    setGitHubLiveError("File '$fileName' not found in Gist.")
+                    return@onSuccess
+                }
+                val origin = RemoteTabOrigin.GitHubGistFileRef(
+                    gistId = gist.id,
+                    gistDescription = gist.description,
+                    fileName = targetFile.fileName
+                )
+                openVirtualRemoteTab(origin, targetFile.fileName, targetFile.content)
+                _uiState.update { s ->
+                    s.copy(
+                        activeSheet = ActiveModalSheet.NONE,
+                        githubLiveState = s.githubLiveState.copy(isBusy = false, statusError = null)
+                    )
+                }
+                showMessage("Opened Gist file ${targetFile.fileName}")
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Could not open Gist.")
+            }
+        }
+    }
+
+    fun createGitHubGist(description: String, isPublic: Boolean, fileName: String, content: String) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubGistManager.createGist(description, isPublic, fileName, content, token)
+            }
+            res.onSuccess { created ->
+                githubLiveCache.gists = null
+                showMessage("Created ${if (created.isPublic) "Public" else "Secret"} Gist (${created.id.take(8)})")
+                loadGitHubGists(forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to create Gist.")
+            }
+        }
+    }
+
+    fun addFileToGitHubGist(gistId: String, fileName: String, content: String) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubGistManager.updateOrAddGistFile(gistId, fileName, content, null, token)
+            }
+            res.onSuccess {
+                githubLiveCache.gists = null
+                showMessage("Added '$fileName' to Gist")
+                loadGitHubGists(forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to add file to Gist.")
+            }
+        }
+    }
+
+    fun deleteGitHubGist(gistId: String) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubGistManager.deleteGist(gistId = gistId, confirmedGistId = gistId, token = token)
+            }
+            res.onSuccess { msg ->
+                githubLiveCache.gists = null
+                showMessage(msg)
+                loadGitHubGists(forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to delete Gist.")
+            }
+        }
+    }
+
+    fun deleteGitHubGistFile(gistId: String, fileName: String) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubGistManager.deleteGistFile(
+                    gistId = gistId,
+                    fileName = fileName,
+                    confirmedFileName = fileName,
+                    token = token
+                )
+            }
+            res.onSuccess {
+                githubLiveCache.gists = null
+                showMessage("Deleted '$fileName' from Gist")
+                loadGitHubGists(forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to delete Gist file.")
+            }
+        }
+    }
+
+    private fun openVirtualRemoteTab(
+        origin: RemoteTabOrigin,
+        fileName: String,
+        content: String
+    ) {
+        val tabKey = when (origin) {
+            is RemoteTabOrigin.GitHubRepoFile -> origin.virtualTabKey
+            is RemoteTabOrigin.GitHubGistFileRef -> origin.virtualTabKey
+        }
+        val lang = CodeLanguage.fromFileName(fileName)
+        val newTab = OpenEditorTab(
+            relativePath = tabKey,
+            fileName = fileName,
+            language = lang,
+            content = content,
+            savedContent = content,
+            versionToken = nextVersionToken(),
+            remoteOrigin = origin
+        )
+        _uiState.update { s ->
+            val exists = s.openTabs.any { it.relativePath == tabKey }
+            val updatedTabs = if (exists) {
+                s.openTabs.map { if (it.relativePath == tabKey) newTab.copy(isPinned = it.isPinned) else it }
+            } else {
+                s.openTabs + newTab
+            }
+            val lines = content.count { it == '\n' } + 1
+            s.copy(
+                openTabs = updatedTabs,
+                activeTabPath = tabKey,
+                totalLines = lines,
+                cursorLine = 1,
+                cursorColumn = 1,
+                largeFileFastMode = lines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+            )
+        }
+    }
+
+    private fun handleSaveRemoteGitHubTab(tab: OpenEditorTab) {
+        when (val origin = tab.remoteOrigin) {
+            is RemoteTabOrigin.GitHubRepoFile -> {
+                val ask = _uiState.value.githubLiveState.prefs.askForCommitMessage
+                if (ask) {
+                    _uiState.update {
+                        it.copy(
+                            pendingRemoteCommitPrompt = PendingRemoteCommitPrompt(
+                                tabPath = tab.relativePath,
+                                fileName = tab.fileName,
+                                suggestedMessage = "Update ${tab.fileName} via PatchForge IDE"
+                            )
+                        )
+                    }
+                } else {
+                    commitRemoteRepoTab(tab, customMessage = null)
+                }
+            }
+            is RemoteTabOrigin.GitHubGistFileRef -> {
+                saveRemoteGistTab(tab, origin)
+            }
+            null -> Unit
+        }
+    }
+
+    fun confirmRemoteCommitMessage(message: String) {
+        val prompt = _uiState.value.pendingRemoteCommitPrompt ?: return
+        _uiState.update { it.copy(pendingRemoteCommitPrompt = null) }
+        val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == prompt.tabPath } ?: return
+        commitRemoteRepoTab(tab, customMessage = message)
+    }
+
+    fun dismissRemoteCommitPrompt() {
+        _uiState.update { it.copy(pendingRemoteCommitPrompt = null) }
+    }
+
+    private fun commitRemoteRepoTab(tab: OpenEditorTab, customMessage: String?) {
+        val origin = tab.remoteOrigin as? RemoteTabOrigin.GitHubRepoFile ?: return
+        val ask = _uiState.value.githubLiveState.prefs.askForCommitMessage
+        val commitMsg = GitHubLiveContentsClient.buildCommitMessage(tab.fileName, customMessage, ask)
+
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                showMessage("Sign in to GitHub to commit remote changes.")
+                return@launch
+            }
+            showMessage("Committing ${tab.fileName} to ${origin.owner}/${origin.repo}@${origin.branch}…")
+            val result = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.commitFileContent(
+                    owner = origin.owner,
+                    repo = origin.repo,
+                    path = origin.path,
+                    branch = origin.branch,
+                    contentText = tab.content,
+                    existingSha = origin.sha,
+                    commitMessage = commitMsg,
+                    token = token
+                )
+            }
+            when (result) {
+                is GitHubCommitResult.Success -> {
+                    val updatedOrigin = origin.copy(sha = result.newFileSha.ifBlank { origin.sha })
+                    _uiState.update { s ->
+                        s.copy(
+                            openTabs = s.openTabs.map { t ->
+                                if (t.relativePath == tab.relativePath) {
+                                    t.copy(savedContent = tab.content, remoteOrigin = updatedOrigin)
+                                } else t
+                            }
+                        )
+                    }
+                    showMessage("Committed ${tab.fileName} to ${origin.branch} (${result.commitSha.take(7)})")
+                }
+                is GitHubCommitResult.Conflict -> {
+                    _uiState.update {
+                        it.copy(
+                            pendingRemoteConflictPrompt = PendingRemoteConflictPrompt(
+                                tabPath = tab.relativePath,
+                                fileName = tab.fileName,
+                                owner = origin.owner,
+                                repo = origin.repo,
+                                branch = origin.branch,
+                                path = origin.path,
+                                message = result.message
+                            )
+                        )
+                    }
+                }
+                is GitHubCommitResult.Error -> {
+                    showMessage(result.message)
+                }
+            }
+        }
+    }
+
+    fun reloadConflictingRemoteFile() {
+        val conflict = _uiState.value.pendingRemoteConflictPrompt ?: return
+        _uiState.update { it.copy(pendingRemoteConflictPrompt = null) }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.fetchFileContent(
+                    conflict.owner, conflict.repo, conflict.path, conflict.branch, token
+                )
+            }
+            res.onSuccess { latest ->
+                val updatedOrigin = RemoteTabOrigin.GitHubRepoFile(
+                    owner = latest.owner,
+                    repo = latest.repo,
+                    branch = latest.branch,
+                    path = latest.path,
+                    sha = latest.sha
+                )
+                _uiState.update { s ->
+                    s.copy(
+                        openTabs = s.openTabs.map { t ->
+                            if (t.relativePath == conflict.tabPath) {
+                                t.copy(
+                                    content = latest.contentText,
+                                    savedContent = latest.contentText,
+                                    versionToken = nextVersionToken(),
+                                    remoteOrigin = updatedOrigin
+                                )
+                            } else t
+                        }
+                    )
+                }
+                showMessage("Reloaded latest ${conflict.fileName} from GitHub")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to reload latest file from GitHub")
+            }
+        }
+    }
+
+    fun retryConflictingRemoteCommitWithLatestSha() {
+        val conflict = _uiState.value.pendingRemoteConflictPrompt ?: return
+        _uiState.update { it.copy(pendingRemoteConflictPrompt = null) }
+        val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == conflict.tabPath } ?: return
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            val latestRes = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.fetchFileContent(
+                    conflict.owner, conflict.repo, conflict.path, conflict.branch, token
+                )
+            }
+            latestRes.onSuccess { latest ->
+                val refreshedOrigin = RemoteTabOrigin.GitHubRepoFile(
+                    owner = latest.owner,
+                    repo = latest.repo,
+                    branch = latest.branch,
+                    path = latest.path,
+                    sha = latest.sha
+                )
+                val refreshedTab = tab.copy(remoteOrigin = refreshedOrigin)
+                _uiState.update { s ->
+                    s.copy(openTabs = s.openTabs.map { if (it.relativePath == tab.relativePath) refreshedTab else it })
+                }
+                commitRemoteRepoTab(refreshedTab, customMessage = "Update ${tab.fileName} (resolved conflict) via PatchForge IDE")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not fetch latest SHA to retry commit.")
+            }
+        }
+    }
+
+    fun dismissRemoteConflictPrompt() {
+        _uiState.update { it.copy(pendingRemoteConflictPrompt = null) }
+    }
+
+    private fun saveRemoteGistTab(tab: OpenEditorTab, origin: RemoteTabOrigin.GitHubGistFileRef) {
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                showMessage("Sign in to GitHub to save Gist changes.")
+                return@launch
+            }
+            showMessage("Saving Gist file ${tab.fileName}…")
+            val res = withContext(Dispatchers.IO) {
+                GitHubGistManager.updateOrAddGistFile(
+                    gistId = origin.gistId,
+                    fileName = origin.fileName,
+                    content = tab.content,
+                    description = null,
+                    token = token
+                )
+            }
+            res.onSuccess {
+                githubLiveCache.gists = null
+                _uiState.update { s ->
+                    s.copy(
+                        openTabs = s.openTabs.map { t ->
+                            if (t.relativePath == tab.relativePath) t.copy(savedContent = tab.content) else t
+                        }
+                    )
+                }
+                showMessage("Saved Gist file ${tab.fileName}")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to save Gist file")
+            }
+        }
+    }
+
+    private fun setGitHubLiveError(message: String) {
+        _uiState.update { s ->
+            s.copy(githubLiveState = s.githubLiveState.copy(isBusy = false, statusError = message))
+        }
+    }
+
+    // === Stage 10: Acode-Style External Plugin Store & Sandboxed Runtime ===
+
+    fun refreshInstalledExternalPlugins() {
+        viewModelScope.launch {
+            val activeThemeId = _uiState.value.externalPluginStoreState.activeThemePluginId
+            val loaded = withContext(Dispatchers.IO) {
+                val installed = externalPluginInstaller.listInstalledPlugins()
+                var resolvedTheme: ExternalThemeTokens? = null
+                val allSnippets = mutableListOf<ExternalSnippetItem>()
+                val grammarsByExt = LinkedHashMap<String, ExternalGrammarSpec>()
+
+                for (plugin in installed) {
+                    if (!plugin.enabled) continue
+                    when (plugin.pluginType) {
+                        ExternalPluginType.THEME -> {
+                            if (plugin.id == activeThemeId) {
+                                val raw = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
+                                if (raw != null) {
+                                    resolvedTheme = ExternalThemeLoader.parseThemeJson(
+                                        pluginId = plugin.id,
+                                        fallbackName = plugin.manifest.name,
+                                        rawJson = raw
+                                    ).getOrNull()
+                                }
+                            }
+                        }
+                        ExternalPluginType.SNIPPETS -> {
+                            val raw = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
+                            if (raw != null) {
+                                ExternalSnippetLoader.parseSnippetsJson(
+                                    pluginId = plugin.id,
+                                    pluginName = plugin.manifest.name,
+                                    rawJson = raw
+                                ).getOrNull()?.let { allSnippets.addAll(it) }
+                            }
+                        }
+                        ExternalPluginType.GRAMMAR -> {
+                            val raw = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
+                            if (raw != null) {
+                                ExternalGrammarLoader.parseTmLanguageJson(
+                                    pluginId = plugin.id,
+                                    pluginName = plugin.manifest.name,
+                                    rawJson = raw
+                                ).getOrNull()?.let { spec ->
+                                    spec.fileExtensions.forEach { ext -> grammarsByExt[ext] = spec }
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                Triple(installed, resolvedTheme, allSnippets to grammarsByExt)
+            }
+
+            val (installed, themeTokens, snipsAndGrammars) = loaded
+            val (snippets, grammars) = snipsAndGrammars
+            _uiState.update { s ->
+                val effectiveThemeId = if (themeTokens != null) s.externalPluginStoreState.activeThemePluginId else null
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        installedPlugins = installed,
+                        activeThemePluginId = effectiveThemeId,
+                        activeThemeTokens = themeTokens,
+                        externalSnippets = snippets,
+                        externalGrammarsByExt = grammars
+                    )
+                )
+            }
+        }
+    }
+
+    fun refreshExternalPluginRegistry() {
+        val currentUrl = _uiState.value.externalPluginStoreState.registryUrl
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        isRefreshingRegistry = true,
+                        statusError = null
+                    )
+                )
+            }
+            val result = ExternalPluginRegistryClient.fetchCatalog(
+                registryUrl = currentUrl,
+                cacheFile = externalRegistryCacheFile
+            )
+            result.onSuccess { fetch ->
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            isRefreshingRegistry = false,
+                            explorePlugins = fetch.catalog.plugins,
+                            isUsingCachedRegistry = fetch.fromCache,
+                            statusError = fetch.noticeMessage
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            isRefreshingRegistry = false,
+                            statusError = err.message ?: "Could not load external plugin registry."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateExternalPluginRegistryUrl(rawUrl: String) {
+        val cleaned = rawUrl.trim().ifBlank { ExternalPluginRegistryClient.DEFAULT_REGISTRY_URL }
+        val validationErr = ExternalPluginRegistryClient.validateTrustedHttpsUrl(cleaned)
+        if (validationErr != null) {
+            _uiState.update { s ->
+                s.copy(externalPluginStoreState = s.externalPluginStoreState.copy(statusError = validationErr))
+            }
+            showMessage(validationErr)
+            return
+        }
+        viewModelScope.launch {
+            prefsStore.setExternalPluginRegistryUrl(cleaned)
+            _uiState.update { s ->
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        registryUrl = cleaned,
+                        statusError = null
+                    )
+                )
+            }
+            refreshExternalPluginRegistry()
+        }
+    }
+
+    fun installExternalPluginFromRegistry(entry: RegistryPluginEntry) {
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        installingPluginId = entry.id,
+                        installProgressPercent = 5,
+                        statusError = null
+                    )
+                )
+            }
+            val res = externalPluginInstaller.installFromHttpsUrl(
+                downloadUrl = entry.downloadUrl,
+                expectedSha256 = entry.sha256,
+                onProgressPercent = { pct ->
+                    _uiState.update { s ->
+                        s.copy(
+                            externalPluginStoreState = s.externalPluginStoreState.copy(
+                                installProgressPercent = pct
+                            )
+                        )
+                    }
+                }
+            )
+            res.onSuccess { installed ->
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            installingPluginId = null,
+                            installProgressPercent = 0,
+                            statusError = null
+                        )
+                    )
+                }
+                refreshInstalledExternalPlugins()
+                showMessage("Installed plugin: ${installed.manifest.name} v${installed.manifest.version}")
+                recordAlert("External Plugin Installed", installed.manifest.name, ActiveModalSheet.PLUGIN_STORE)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to install ${entry.name}"
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            installingPluginId = null,
+                            installProgressPercent = 0,
+                            statusError = msg
+                        )
+                    )
+                }
+                showMessage(msg)
+            }
+        }
+    }
+
+    fun importExternalPluginZip(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        installingPluginId = "__local__",
+                        statusError = null
+                    )
+                )
+            }
+            val res = withContext(Dispatchers.IO) {
+                val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                    ?: return@withContext Result.failure<InstalledExternalPlugin>(
+                        IllegalStateException("Could not open selected ZIP file.")
+                    )
+                stream.use {
+                    externalPluginInstaller.installFromZipStream(it, sourceLabel = "local:$displayName")
+                }
+            }
+            res.onSuccess { installed ->
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            installingPluginId = null,
+                            statusError = null
+                        )
+                    )
+                }
+                refreshInstalledExternalPlugins()
+                showMessage("Imported offline plugin: ${installed.manifest.name} v${installed.manifest.version}")
+                recordAlert("Offline Plugin Imported", installed.manifest.name, ActiveModalSheet.PLUGIN_STORE)
+            }.onFailure { err ->
+                val msg = err.message ?: "Plugin ZIP import failed."
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            installingPluginId = null,
+                            statusError = msg
+                        )
+                    )
+                }
+                showMessage(msg)
+            }
+        }
+    }
+
+    fun toggleExternalPluginEnabled(pluginId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                externalPluginInstaller.setPluginEnabled(pluginId, enabled)
+            }
+            if (!enabled && _uiState.value.externalPluginStoreState.activeThemePluginId == pluginId) {
+                prefsStore.setActiveExternalThemeId(null)
+            }
+            refreshInstalledExternalPlugins()
+        }
+    }
+
+    fun uninstallExternalPlugin(pluginId: String) {
+        viewModelScope.launch {
+            val wasActiveTheme = _uiState.value.externalPluginStoreState.activeThemePluginId == pluginId
+            withContext(Dispatchers.IO) {
+                externalPluginInstaller.uninstallPlugin(pluginId)
+            }
+            if (wasActiveTheme) {
+                prefsStore.setActiveExternalThemeId(null)
+            }
+            if (_uiState.value.externalPluginStoreState.activeWebToolPlugin?.id == pluginId) {
+                dismissExternalWebToolPlugin()
+            }
+            refreshInstalledExternalPlugins()
+            showMessage("Uninstalled plugin '$pluginId'")
+        }
+    }
+
+    fun applyExternalThemePlugin(pluginId: String) {
+        viewModelScope.launch {
+            val plugin = _uiState.value.externalPluginStoreState.installedPlugins
+                .firstOrNull { it.id == pluginId && it.pluginType == ExternalPluginType.THEME && it.enabled }
+            if (plugin == null) {
+                showMessage("Enable the theme plugin first.")
+                return@launch
+            }
+            val parsed = withContext(Dispatchers.IO) {
+                val raw = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
+                    ?: return@withContext Result.failure<ExternalThemeTokens>(IllegalStateException("Missing ${plugin.manifest.entry}"))
+                ExternalThemeLoader.parseThemeJson(plugin.id, plugin.manifest.name, raw)
+            }
+            parsed.onSuccess { tokens ->
+                prefsStore.setActiveExternalThemeId(plugin.id)
+                _uiState.update { s ->
+                    s.copy(
+                        externalPluginStoreState = s.externalPluginStoreState.copy(
+                            activeThemePluginId = plugin.id,
+                            activeThemeTokens = tokens
+                        )
+                    )
+                }
+                showMessage("Applied editor theme: ${tokens.themeName}")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to parse theme.json")
+            }
+        }
+    }
+
+    fun resetToDefaultDeepObsidianTheme() {
+        viewModelScope.launch {
+            prefsStore.setActiveExternalThemeId(null)
+            _uiState.update { s ->
+                s.copy(
+                    externalPluginStoreState = s.externalPluginStoreState.copy(
+                        activeThemePluginId = null,
+                        activeThemeTokens = null
+                    )
+                )
+            }
+            showMessage("Reset editor theme to Deep Obsidian Default")
+        }
+    }
+
+    fun launchExternalWebToolPlugin(pluginId: String) {
+        val plugin = _uiState.value.externalPluginStoreState.installedPlugins
+            .firstOrNull { it.id == pluginId && it.pluginType == ExternalPluginType.WEB_TOOL && it.enabled }
+        if (plugin == null) {
+            showMessage("Plugin '$pluginId' is not enabled.")
+            return
+        }
+        _uiState.update { s ->
+            s.copy(
+                activeSheet = ActiveModalSheet.NONE,
+                externalPluginStoreState = s.externalPluginStoreState.copy(activeWebToolPlugin = plugin)
+            )
+        }
+    }
+
+    fun dismissExternalWebToolPlugin() {
+        _uiState.update { s ->
+            s.copy(externalPluginStoreState = s.externalPluginStoreState.copy(activeWebToolPlugin = null))
+        }
+    }
+
+    fun applyExternalWorkflowPlugin(plugin: InstalledExternalPlugin) {
+        val project = _uiState.value.activeProject
+        if (project == null) {
+            showMessage("Open a local project before applying a workflow plugin.")
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val yaml = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
+                    ?: return@withContext Result.failure<String>(IllegalStateException("Missing ${plugin.manifest.entry}"))
+                val targetRel = ".github/workflows/${plugin.id.replace('.', '_')}.yml"
+                val root = File(project.rootPath)
+                undoManager.applyBatch(
+                    label = "Apply Workflow Plugin ${plugin.manifest.name}",
+                    mutations = mapOf(targetRel to yaml),
+                    readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                    writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                )
+                Result.success(targetRel)
+            }
+            res.onSuccess { targetRel ->
+                refreshFileTree()
+                _uiState.update { s ->
+                    s.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                showMessage("Applied workflow plugin to $targetRel (Atomic Undo ready)")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to apply workflow plugin.")
+            }
+        }
+    }
+
+    fun insertExternalPluginSnippet(snippet: ExternalSnippetItem) {
+        val activeTab = _uiState.value.activeTab
+        if (activeTab == null) {
+            showMessage("Open a file in Sora Editor to insert a snippet.")
+            return
+        }
+        if (activeTab.isReadOnly) {
+            showMessage("Active tab is Read-Only.")
+            return
+        }
+        val project = _uiState.value.activeProject
+        val updatedContent = if (activeTab.content.isEmpty()) snippet.body else activeTab.content + "\n" + snippet.body
+        if (project != null && activeTab.remoteOrigin == null) {
+            viewModelScope.launch {
+                val root = File(project.rootPath)
+                withContext(Dispatchers.IO) {
+                    undoManager.applyBatch(
+                        label = "Insert Snippet: ${snippet.title}",
+                        mutations = mapOf(activeTab.relativePath to updatedContent),
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        openTabs = s.openTabs.map { t ->
+                            if (t.relativePath == activeTab.relativePath) {
+                                t.copy(
+                                    content = updatedContent,
+                                    savedContent = updatedContent,
+                                    versionToken = nextVersionToken()
+                                )
+                            } else t
+                        },
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                showMessage("Inserted snippet '${snippet.title}' (Atomic Undo ready)")
+            }
+        } else {
+            insertSymbol("\n" + snippet.body)
+            showMessage("Inserted snippet '${snippet.title}'")
+        }
+    }
+
+    /**
+     * Called by sandboxed `web_tool` plugins via `window.PatchForge.replaceActiveFileContent(newText)`
+     * when `editor.write` permission is granted. Preserves Odia/Indic UTF-8 NFC + ZWJ/ZWNJ bytes
+     * and records an Atomic Undo snapshot for local workspace files.
+     */
+    fun replaceActiveTabContentFromPluginBridge(newText: String): Boolean {
+        val state = _uiState.value
+        val activeTab = state.activeTab ?: return false
+        if (activeTab.isReadOnly) return false
+        val project = state.activeProject
+
+        if (project != null && activeTab.remoteOrigin == null) {
+            viewModelScope.launch {
+                val root = File(project.rootPath)
+                withContext(Dispatchers.IO) {
+                    undoManager.applyBatch(
+                        label = "Plugin Edit ${activeTab.fileName}",
+                        mutations = mapOf(activeTab.relativePath to newText),
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        openTabs = s.openTabs.map { t ->
+                            if (t.relativePath == activeTab.relativePath) {
+                                t.copy(
+                                    content = newText,
+                                    savedContent = newText,
+                                    versionToken = nextVersionToken()
+                                )
+                            } else t
+                        },
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+            }
+        } else {
+            _uiState.update { s ->
+                s.copy(
+                    openTabs = s.openTabs.map { t ->
+                        if (t.relativePath == activeTab.relativePath) {
+                            t.copy(content = newText, versionToken = nextVersionToken())
+                        } else t
+                    }
+                )
+            }
+        }
+        return true
+    }
+
+    fun exportSamplePluginZipToUri(destUri: Uri, isThemeSample: Boolean) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = if (isThemeSample) {
+                        externalPluginInstaller.buildSampleDraculaThemePluginZipBytes()
+                    } else {
+                        externalPluginInstaller.buildSampleJsonFormatterPluginZipBytes()
+                    }
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("Could not open destination file for sample plugin ZIP.")
+                }
+            }
+            res.onSuccess {
+                showMessage("Exported sample plugin ZIP — tap '+' in Plugin Store to import offline!")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to export sample plugin ZIP.")
             }
         }
     }

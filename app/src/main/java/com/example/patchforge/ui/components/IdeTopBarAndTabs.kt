@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Extension
@@ -119,6 +120,8 @@ fun IdeTopBarAndTabs(
     onOpenBuildConsole: () -> Unit,
     onOpenAutopilot: () -> Unit,
     onOpenWorkflowPacks: () -> Unit,
+    onOpenGitHubLiveWorkspace: () -> Unit = {},
+    onOpenPluginStore: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -127,7 +130,8 @@ fun IdeTopBarAndTabs(
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
     val activeTab = openTabs.firstOrNull { it.relativePath == activeTabPath }
-    val breadcrumb = activeTab?.relativePath?.substringBeforeLast('/', projectName) ?: projectName
+    val remoteBadge = activeTab?.remoteOrigin?.displayBadge()
+    val breadcrumb = remoteBadge ?: (activeTab?.relativePath?.substringBeforeLast('/', projectName) ?: projectName)
 
     Column(
         modifier = modifier
@@ -135,40 +139,43 @@ fun IdeTopBarAndTabs(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
     ) {
-        // Clean Minimal IDE Header
+        // Ultra-Compact Pro IDE Header (46dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .padding(horizontal = 4.dp),
+                .height(46.dp)
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onOpenDrawer,
-                modifier = Modifier.testTag("open_drawer_button")
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("open_drawer_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Menu,
                     contentDescription = stringResource(R.string.cd_open_drawer),
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            // Active Filename + Relative Breadcrumb + Online/Offline Dot
+            // Active Filename + Compact Relative Breadcrumb + Online/Offline Dot
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .clickable(onClick = onOpenDrawer)
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = 3.dp)
                     .testTag("project_badge")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isOnline) MaterialTheme.colorScheme.secondary
@@ -178,8 +185,8 @@ fun IdeTopBarAndTabs(
                     )
                     Text(
                         text = activeTab?.fileName ?: projectName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -188,7 +195,7 @@ fun IdeTopBarAndTabs(
                     if (activeTab?.isDirty == true) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(5.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.tertiary)
                         )
@@ -198,59 +205,60 @@ fun IdeTopBarAndTabs(
                             imageVector = Icons.Default.Lock,
                             contentDescription = "Read-Only Mode",
                             tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
                 Text(
                     text = if (isOnline) "$breadcrumb • Online" else "$breadcrumb • Offline",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (remoteBadge != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
-
             // Contextual XML Preview shortcut when editing res/layout/*.xml
             if (isActiveTabLayoutXml) {
                 IconButton(
                     onClick = onOpenXmlPreview,
-                    modifier = Modifier.testTag("top_bar_preview_xml_button")
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("top_bar_preview_xml_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Visibility,
                         contentDescription = "Preview XML Layout",
-                        tint = MaterialTheme.colorScheme.secondary
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
 
-            // ⚡ AI Primary Pill
+            // ⚡ AI Primary Compact Pill
             Surface(
                 onClick = onOpenAiPatcher,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
                 modifier = Modifier
-                    .height(34.dp)
+                    .height(30.dp)
                     .testTag("ai_patcher_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 9.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = stringResource(R.string.cd_ai_patcher),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = if (activeChunkCount > 0) "AI ($activeChunkCount)" else "AI",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -260,24 +268,30 @@ fun IdeTopBarAndTabs(
             // 🔍 Quick Open / Command Palette
             IconButton(
                 onClick = { onOpenCommandPalette(false) },
-                modifier = Modifier.testTag("top_bar_command_palette_button")
+                modifier = Modifier
+                    .size(38.dp)
+                    .testTag("top_bar_command_palette_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Quick Open & Command Palette",
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             // ✏️ File & Tab Power Bottom Sheet
             IconButton(
                 onClick = onOpenFileActions,
-                modifier = Modifier.testTag("top_bar_file_actions_button")
+                modifier = Modifier
+                    .size(38.dp)
+                    .testTag("top_bar_file_actions_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "File & Tab Actions",
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -291,7 +305,9 @@ fun IdeTopBarAndTabs(
             Box {
                 IconButton(
                     onClick = { overflowExpanded = true },
-                    modifier = Modifier.testTag("top_bar_more_button")
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("top_bar_more_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
@@ -310,6 +326,22 @@ fun IdeTopBarAndTabs(
                         onClick = {
                             overflowExpanded = false
                             onOpenAutopilot()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("🧩 External Plugin Store") },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenPluginStore()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("☁️ GitHub Live Workspace") },
+                        leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenGitHubLiveWorkspace()
                         }
                     )
                     DropdownMenuItem(
@@ -458,52 +490,56 @@ fun IdeTopBarAndTabs(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // Open Multi-Tab Strip (with Pin badge, Read-Only lock, dirty `*`, and close `×`)
+        // Flush Compact IDE Multi-Tab Strip (with file-type icon, active bottom bar, dirty `*`, and close `×`)
         if (openTabs.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(34.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 for (tab in openTabs) {
                     val isSelected = tab.relativePath == activeTabPath
-                    val badgeColor = languageBadgeColor(tab.language)
-                    Surface(
-                        onClick = { onSelectTab(tab.relativePath) },
-                        color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
+                    Box(
                         modifier = Modifier
                             .height(34.dp)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh
+                                else MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                            .clickable { onSelectTab(tab.relativePath) }
                             .testTag("editor_tab_${tab.fileName}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .padding(start = 10.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (tab.isPinned) {
                                 Icon(
                                     imageVector = Icons.Default.PushPin,
                                     contentDescription = "Pinned tab",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            } else if (tab.isRemoteGitHubTab) {
+                                Icon(
+                                    imageVector = Icons.Default.Cloud,
+                                    contentDescription = "Remote GitHub tab",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            } else {
+                                CompactFileTypeIcon(
+                                    fileName = tab.fileName,
+                                    language = tab.language,
+                                    boxSize = 15.dp
                                 )
                             }
-                            Text(
-                                text = tab.language.badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeColor
-                            )
                             Text(
                                 text = tab.fileName,
                                 style = MaterialTheme.typography.bodySmall,
@@ -515,14 +551,14 @@ fun IdeTopBarAndTabs(
                             if (tab.isDirty) {
                                 Text(
                                     text = "*",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.tertiary
                                 )
                             }
                             if (!tab.isPinned) {
                                 Box(
                                     modifier = Modifier
-                                        .size(26.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .clickable { onCloseTab(tab.relativePath) },
                                     contentAlignment = Alignment.Center
@@ -531,14 +567,35 @@ fun IdeTopBarAndTabs(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = stringResource(R.string.cd_close_tab),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(12.dp)
                                     )
                                 }
                             } else {
                                 Spacer(Modifier.width(4.dp))
                             }
                         }
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .matchParentSize()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
                     }
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

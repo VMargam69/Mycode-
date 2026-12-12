@@ -74,10 +74,13 @@ import com.example.patchforge.ui.components.CommandPaletteSheet
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.FeatureStoreSheet
 import com.example.patchforge.ui.components.FileActionsSheet
+import com.example.patchforge.ui.components.GitHubWorkspaceSheet
 import com.example.patchforge.ui.components.GuideOverlaySheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
+import com.example.patchforge.ui.components.PluginStoreSheet
+import com.example.patchforge.ui.components.PluginWebToolSheet
 import com.example.patchforge.ui.components.ProBuildDashboardSheet
 import com.example.patchforge.ui.components.ProjectExplorerDrawer
 import com.example.patchforge.ui.components.ProjectWizardSheet
@@ -109,6 +112,7 @@ fun PatchForgeIdeScreen(
     var pendingToolchainSlot by remember { mutableStateOf<ToolchainSlot?>(null) }
     var pendingArtifactExportPath by remember { mutableStateOf<String?>(null) }
     var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    var pendingExportThemeSample by remember { mutableStateOf(false) }
     var showQuickCreateFileDialog by remember { mutableStateOf(false) }
     var quickCreateFilePath by remember { mutableStateOf("") }
 
@@ -271,6 +275,33 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    val uploadGitHubBinaryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "upload.bin"
+            viewModel.uploadBinaryFileToGitHub(uri, name)
+        }
+    }
+
+    // Stage 10: External Plugin local .zip import & sample .zip export (zero storage permissions)
+    val importExternalPluginZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "external_plugin.zip"
+            viewModel.importExternalPluginZip(uri, name)
+        }
+    }
+
+    val exportSamplePluginZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { destUri: Uri? ->
+        if (destUri != null) {
+            viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = pendingExportThemeSample)
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen,
@@ -313,6 +344,7 @@ fun PatchForgeIdeScreen(
                     viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD)
                 },
                 onToggleFolder = viewModel::toggleFolderExpanded,
+                onCollapseAllFolders = viewModel::collapseAllFolders,
                 onOpenFile = { path ->
                     viewModel.openFile(path)
                     scope.launch { drawerState.close() }
@@ -338,6 +370,10 @@ fun PatchForgeIdeScreen(
                 onOpenGitHubImportGuide = {
                     scope.launch { drawerState.close() }
                     viewModel.openGuide(GuideScreenId.GITHUB_IMPORT)
+                },
+                onOpenEditorGuide = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openGuide(GuideScreenId.EDITOR)
                 }
             )
         }
@@ -381,6 +417,8 @@ fun PatchForgeIdeScreen(
                 onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
                 onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
                 onOpenWorkflowPacks = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
+                onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() },
+                onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
@@ -404,6 +442,8 @@ fun PatchForgeIdeScreen(
                         }
                     }
                     activeTab != null -> {
+                        val activeExt = activeTab.fileName.substringAfterLast('.', "").lowercase()
+                        val matchedExternalGrammar = state.externalPluginStoreState.externalGrammarsByExt[activeExt]
                         SoraEditorHost(
                             filePath = activeTab.relativePath,
                             language = activeTab.language,
@@ -415,7 +455,9 @@ fun PatchForgeIdeScreen(
                             commands = viewModel.editorCommands,
                             onContentChanged = viewModel::onEditorContentEdited,
                             onCursorChanged = viewModel::onCursorChanged,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            externalTheme = state.externalPluginStoreState.activeThemeTokens,
+                            externalGrammar = matchedExternalGrammar
                         )
                     }
                     else -> {
@@ -644,7 +686,10 @@ fun PatchForgeIdeScreen(
                 },
                 onSaveGitHubConfig = viewModel::saveGitHubConfig,
                 onClearGitHubToken = viewModel::clearGitHubToken,
-                onStartGitHubBuild = viewModel::startGitHubCloudBuild
+                onStartGitHubBuild = viewModel::startGitHubCloudBuild,
+                isGitHubLivePluginEnabled = state.githubLiveState.prefs.livePluginEnabled,
+                onToggleGitHubLivePlugin = viewModel::setGitHubLivePluginEnabled,
+                onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() }
             )
         }
         ActiveModalSheet.BUILD_CONSOLE -> {
@@ -771,6 +816,7 @@ fun PatchForgeIdeScreen(
                 allWorkspacePaths = state.allRelativeFilePaths,
                 recentPaths = state.recentFilePaths,
                 initialCommandMode = state.commandPaletteInitialCommandMode,
+                enabledWebToolPlugins = state.externalPluginStoreState.installedPlugins,
                 onDismiss = viewModel::dismissSheet,
                 onOpenFile = { path ->
                     viewModel.dismissSheet()
@@ -788,9 +834,14 @@ fun PatchForgeIdeScreen(
                             val base = state.activeProject?.id ?: "patchforge_project"
                             exportZipLauncher.launch("${base}_patched.zip")
                         }
+                        IdeCommandId.IMPORT_PLUGIN_ZIP -> {
+                            viewModel.dismissSheet()
+                            importExternalPluginZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        }
                         else -> viewModel.executePaletteCommand(cmdId)
                     }
-                }
+                },
+                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin
             )
         }
         ActiveModalSheet.FILE_ACTIONS -> {
@@ -826,7 +877,9 @@ fun PatchForgeIdeScreen(
                         context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
                     }
                 },
-                onOpenInSvgStudio = { viewModel.openSheet(ActiveModalSheet.SVG_STUDIO) }
+                onOpenInSvgStudio = { viewModel.openSheet(ActiveModalSheet.SVG_STUDIO) },
+                externalSnippets = state.externalPluginStoreState.externalSnippets,
+                onInsertExternalSnippet = viewModel::insertExternalPluginSnippet
             )
         }
         ActiveModalSheet.RUNNING_PROCESSES -> {
@@ -951,7 +1004,144 @@ fun PatchForgeIdeScreen(
                 onSaveFeatures = viewModel::saveBuildFeatures
             )
         }
+        ActiveModalSheet.GITHUB_LIVE_WORKSPACE -> {
+            GitHubWorkspaceSheet(
+                state = state.githubLiveState,
+                isOnline = state.isOnline,
+                onDismiss = viewModel::dismissSheet,
+                onSelectTab = viewModel::selectGitHubWorkspaceTab,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.GITHUB_LIVE_WORKSPACE) },
+                onRefreshCurrent = viewModel::refreshCurrentGitHubWorkspaceTab,
+                onStartDeviceFlow = viewModel::startGitHubDeviceFlow,
+                onCancelDeviceFlow = viewModel::cancelGitHubDeviceFlow,
+                onSignInWithPat = viewModel::signInGitHubWithPat,
+                onReconnect = viewModel::reconnectGitHubAccount,
+                onSignOut = viewModel::signOutGitHubAccount,
+                onClearCache = viewModel::clearGitHubLiveCache,
+                onToggleAskCommitMessage = viewModel::setGitHubAskForCommitMessage,
+                onToggleLivePluginEnabled = viewModel::setGitHubLivePluginEnabled,
+                onShowMessage = viewModel::showMessage,
+                onRepoSearchChanged = viewModel::updateGitHubRepoSearch,
+                onSelectRepo = viewModel::selectGitHubRepository,
+                onBackToRepoList = viewModel::backToGitHubRepositories,
+                onSelectBranch = viewModel::selectGitHubBranch,
+                onCreateBranch = viewModel::createGitHubBranch,
+                onNavigateDir = { dir -> viewModel.loadGitHubDirectory(dir, forceRefresh = false) },
+                onOpenRemoteFile = viewModel::openRemoteGitHubFile,
+                onCreateRemoteFile = viewModel::createRemoteGitHubFile,
+                onCreateRemoteFolder = viewModel::createRemoteGitHubFolder,
+                onRequestUploadBinaryFile = { uploadGitHubBinaryLauncher.launch(arrayOf("*/*")) },
+                onDeleteRemoteFile = viewModel::deleteRemoteGitHubFile,
+                onOpenGistFile = viewModel::openGitHubGistFile,
+                onCreateGist = viewModel::createGitHubGist,
+                onAddFileToGist = viewModel::addFileToGitHubGist,
+                onDeleteGist = viewModel::deleteGitHubGist,
+                onDeleteGistFile = viewModel::deleteGitHubGistFile
+            )
+        }
+        ActiveModalSheet.PLUGIN_STORE -> {
+            PluginStoreSheet(
+                state = state.externalPluginStoreState,
+                onRefreshRegistry = viewModel::refreshExternalPluginRegistry,
+                onUpdateRegistryUrl = viewModel::updateExternalPluginRegistryUrl,
+                onInstallFromRegistry = viewModel::installExternalPluginFromRegistry,
+                onImportLocalZip = {
+                    importExternalPluginZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                },
+                onExportSampleJsonFormatterZip = {
+                    pendingExportThemeSample = false
+                    exportSamplePluginZipLauncher.launch("sample-json-formatter.zip")
+                },
+                onExportSampleDraculaThemeZip = {
+                    pendingExportThemeSample = true
+                    exportSamplePluginZipLauncher.launch("sample-dracula-theme.zip")
+                },
+                onTogglePluginEnabled = viewModel::toggleExternalPluginEnabled,
+                onUninstallPlugin = viewModel::uninstallExternalPlugin,
+                onApplyThemePlugin = viewModel::applyExternalThemePlugin,
+                onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
+                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin,
+                onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
+                onInsertSnippet = viewModel::insertExternalPluginSnippet,
+                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
         ActiveModalSheet.NONE -> Unit
+    }
+
+    // Stage 10: Sandboxed Web Tool External Plugin Runner
+    state.externalPluginStoreState.activeWebToolPlugin?.let { webPlugin ->
+        PluginWebToolSheet(
+            plugin = webPlugin,
+            readActiveFileName = { viewModel.uiState.value.activeTab?.fileName.orEmpty() },
+            readActiveFileContent = { viewModel.uiState.value.activeTab?.content.orEmpty() },
+            writeActiveFileContent = { newText -> viewModel.replaceActiveTabContentFromPluginBridge(newText) },
+            onShowToast = { msg -> viewModel.showMessage(msg) },
+            onCopyToClipboard = { text ->
+                clipboardManager.setText(AnnotatedString(text))
+            },
+            onDismiss = viewModel::dismissExternalWebToolPlugin
+        )
+    }
+
+    // Stage 9: Remote GitHub Commit Message Prompt Dialog
+    state.pendingRemoteCommitPrompt?.let { prompt ->
+        var commitMsgInput by remember(prompt.tabPath) { mutableStateOf(prompt.suggestedMessage) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRemoteCommitPrompt,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Commit ${prompt.fileName} to GitHub") },
+            text = {
+                OutlinedTextField(
+                    value = commitMsgInput,
+                    onValueChange = { commitMsgInput = it },
+                    label = { Text("Commit message") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remote_commit_message_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.confirmRemoteCommitMessage(commitMsgInput) },
+                    modifier = Modifier.testTag("remote_commit_confirm_button")
+                ) { Text("Commit") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissRemoteCommitPrompt) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Stage 9: Remote GitHub 409 Conflict Recovery Dialog (Never silently overwrite)
+    state.pendingRemoteConflictPrompt?.let { conflict ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRemoteConflictPrompt,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("GitHub Conflict (409)") },
+            text = {
+                Text(
+                    "${conflict.message}\n\nReload the latest version from ${conflict.owner}/${conflict.repo}@${conflict.branch}, or retry saving your edits using the latest remote SHA."
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = viewModel::reloadConflictingRemoteFile,
+                        modifier = Modifier.testTag("remote_conflict_reload_button")
+                    ) { Text("Reload Latest") }
+                    Button(
+                        onClick = viewModel::retryConflictingRemoteCommitWithLatestSha,
+                        modifier = Modifier.testTag("remote_conflict_retry_button")
+                    ) { Text("Retry Save") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissRemoteConflictPrompt) { Text("Cancel") }
+            }
+        )
     }
 
     // Contextual Bilingual Step-by-Step Guide Overlay (can open above any active sheet)

@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.patchforge.extplugins.ExternalGrammarSpec
+import com.example.patchforge.extplugins.ExternalThemeTokens
 import com.example.patchforge.workspace.CodeLanguage
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -59,7 +61,9 @@ fun SoraEditorHost(
     commands: SharedFlow<EditorCommand>,
     onContentChanged: (String) -> Unit,
     onCursorChanged: (line1Based: Int, col1Based: Int, totalLines: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalTheme: ExternalThemeTokens? = null,
+    externalGrammar: ExternalGrammarSpec? = null
 ) {
     val context = LocalContext.current
     val jetBrainsMono = remember(context) {
@@ -126,9 +130,15 @@ fun SoraEditorHost(
         }
     }
 
-    // Switch language highlighter cleanly when active file language changes
-    LaunchedEffect(language) {
-        codeEditor.setEditorLanguage(PatchForgeLanguage(language))
+    // Apply external theme plugin live (or reset to Deep Obsidian default when null)
+    LaunchedEffect(externalTheme) {
+        codeEditor.colorScheme = PatchForgeEditorColorScheme(externalTheme)
+        codeEditor.invalidate()
+    }
+
+    // Switch language highlighter cleanly when active file language or external grammar changes
+    LaunchedEffect(language, externalGrammar) {
+        codeEditor.setEditorLanguage(PatchForgeLanguage(language, externalGrammar))
     }
 
     // Sync content into Sora Editor strictly when file switches or external atomic patch/undo occurs

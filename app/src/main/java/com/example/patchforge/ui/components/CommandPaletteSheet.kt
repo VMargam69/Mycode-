@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.search.CommandPaletteMatcher
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.workspace.CodeLanguage
@@ -51,7 +52,8 @@ import com.example.patchforge.workspace.CodeLanguage
 /**
  * Unified Quick-Open File Finder & `>` IDE Command Palette.
  * - Fuzzy matches workspace files with `Recently used` pinned at top.
- * - Typing `>` or tapping the `> Commands` filter chip switches seamlessly to IDE commands.
+ * - Typing `>` or tapping the `> Commands` filter chip switches seamlessly to IDE commands
+ *   and dynamically registered external `Plugin: <Name>` commands.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,9 +61,11 @@ fun CommandPaletteSheet(
     allWorkspacePaths: List<String>,
     recentPaths: List<String>,
     initialCommandMode: Boolean = false,
+    enabledWebToolPlugins: List<InstalledExternalPlugin> = emptyList(),
     onDismiss: () -> Unit,
     onOpenFile: (String) -> Unit,
-    onRunCommand: (IdeCommandId) -> Unit
+    onRunCommand: (IdeCommandId) -> Unit,
+    onLaunchWebToolPlugin: (String) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember(initialCommandMode) {
@@ -71,6 +75,9 @@ fun CommandPaletteSheet(
     val isCmdMode = CommandPaletteMatcher.isCommandMode(query)
     val matchedCommands = remember(query, isCmdMode) {
         if (isCmdMode) CommandPaletteMatcher.matchCommands(query) else emptyList()
+    }
+    val matchedDynamicPlugins = remember(query, isCmdMode, enabledWebToolPlugins) {
+        if (isCmdMode) CommandPaletteMatcher.matchDynamicPluginCommands(query, enabledWebToolPlugins) else emptyList()
     }
     val matchedFiles = remember(query, isCmdMode, allWorkspacePaths, recentPaths) {
         if (!isCmdMode) {
@@ -146,7 +153,7 @@ fun CommandPaletteSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isCmdMode) {
-                    if (matchedCommands.isEmpty()) {
+                    if (matchedCommands.isEmpty() && matchedDynamicPlugins.isEmpty()) {
                         item {
                             Text(
                                 text = "No matching IDE commands.",
@@ -156,6 +163,50 @@ fun CommandPaletteSheet(
                             )
                         }
                     } else {
+                        items(matchedDynamicPlugins, key = { "ext_plugin_${it.pluginId}" }) { dyn ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onDismiss()
+                                        onLaunchWebToolPlugin(dyn.pluginId)
+                                    }
+                                    .testTag("palette_plugin_${dyn.pluginId}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = dyn.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = dyn.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(matchedCommands, key = { it.id.name }) { cmd ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,

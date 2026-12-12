@@ -25,8 +25,25 @@ enum class IdeCommandId {
     OPEN_STEP_BY_STEP_GUIDE,
     OPEN_SVG_STUDIO,
     OPEN_SPLASH_STUDIO,
-    OPEN_BUILD_FEATURES
+    OPEN_BUILD_FEATURES,
+    GITHUB_OPEN_WORKSPACE,
+    GITHUB_OPEN_REPOSITORY,
+    GITHUB_OPEN_GIST,
+    GITHUB_DELETE_GIST,
+    GITHUB_DELETE_GIST_FILE,
+    GITHUB_ACCOUNT,
+    GITHUB_CLEAR_CACHE,
+    OPEN_PLUGIN_STORE,
+    IMPORT_PLUGIN_ZIP
 }
+
+@Immutable
+data class DynamicPluginCommand(
+    val pluginId: String,
+    val title: String,
+    val subtitle: String,
+    val keywords: String
+)
 
 @Immutable
 data class IdePaletteCommand(
@@ -188,8 +205,99 @@ object CommandPaletteMatcher {
             title = "⚙️ App & Build Features (Gradle)",
             subtitle = "Configure applicationId, namespace, Java 11/17/21, ViewBinding, MultiDex & R8",
             keywords = "build features gradle applicationid namespace viewbinding databinding multidex r8 java"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_OPEN_WORKSPACE,
+            title = "GitHub",
+            subtitle = "Open GitHub Live Workspace (Repositories, Gists & Account)",
+            keywords = "github live workspace plugin remote oauth device flow"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_OPEN_REPOSITORY,
+            title = "Open repository",
+            subtitle = "Browse GitHub repositories, branches & edit files directly without cloning",
+            keywords = "github open repository repo branch remote edit commit"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_OPEN_GIST,
+            title = "Open gist",
+            subtitle = "List, view, create, or edit GitHub Gists directly in Sora Editor",
+            keywords = "github open gist snippet remote edit"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_DELETE_GIST,
+            title = "Delete gist",
+            subtitle = "Choose a GitHub Gist to permanently delete (confirmation required)",
+            keywords = "github delete gist remove"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_DELETE_GIST_FILE,
+            title = "Delete gist file",
+            subtitle = "Remove a single file inside a GitHub Gist (confirmation required)",
+            keywords = "github delete gist file remove"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_ACCOUNT,
+            title = "GitHub account",
+            subtitle = "Sign in (Device Flow / PAT), reconnect, switch account, or sign out",
+            keywords = "github account oauth login pat reconnect sign out settings"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_CLEAR_CACHE,
+            title = "Clear GitHub cache",
+            subtitle = "Clear cached GitHub repositories, branches, directories & Gist listings",
+            keywords = "github clear cache refresh sync"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_PLUGIN_STORE,
+            title = "Plugins",
+            subtitle = "Open External Plugin Store (Themes, Web Tools, Snippets, Grammars)",
+            keywords = "plugins store external acode theme snippet grammar web tool"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.IMPORT_PLUGIN_ZIP,
+            title = "Import Plugin ZIP",
+            subtitle = "Install an offline external plugin from a local .zip archive",
+            keywords = "import plugin zip offline local install"
         )
     )
+
+    fun buildDynamicPluginCommands(
+        enabledWebTools: List<com.example.patchforge.extplugins.InstalledExternalPlugin>
+    ): List<DynamicPluginCommand> {
+        return enabledWebTools
+            .filter { it.enabled && it.pluginType == com.example.patchforge.extplugins.ExternalPluginType.WEB_TOOL }
+            .map { plugin ->
+                DynamicPluginCommand(
+                    pluginId = plugin.id,
+                    title = "Plugin: ${plugin.manifest.name}",
+                    subtitle = plugin.manifest.description.ifBlank {
+                        "Launch sandboxed Web Tool v${plugin.manifest.version} (${plugin.id})"
+                    },
+                    keywords = "plugin tool web ${plugin.id} ${plugin.manifest.name} ${plugin.manifest.author}"
+                )
+            }
+    }
+
+    fun matchDynamicPluginCommands(
+        rawQuery: String,
+        enabledWebTools: List<com.example.patchforge.extplugins.InstalledExternalPlugin>
+    ): List<DynamicPluginCommand> {
+        val dynamic = buildDynamicPluginCommands(enabledWebTools)
+        val clean = rawQuery.trimStart().removePrefix(">").trim()
+        if (clean.isEmpty()) return dynamic
+        return dynamic.mapNotNull { cmd ->
+            val titleScore = fuzzyScore(clean, cmd.title)
+            val kwScore = fuzzyScore(clean, cmd.keywords)
+            val subScore = fuzzyScore(clean, cmd.subtitle)
+            val best = maxOf(
+                if (titleScore > 0) titleScore + 40 else 0,
+                kwScore,
+                if (subScore > 0) subScore / 2 else 0
+            )
+            if (best > 0) cmd to best else null
+        }.sortedByDescending { it.second }.map { it.first }
+    }
 
     fun isCommandMode(rawQuery: String): Boolean = rawQuery.trimStart().startsWith(">")
 

@@ -43,9 +43,10 @@
 -dontwarn javax.naming.**
 -dontwarn java.lang.invoke.**
 
-# 5. PatchForge Workspace, CI, Release & Workflow Pack Data Models
+# 5. PatchForge Workspace, CI, Live GitHub, Release & Workflow Pack Data Models
 -keep class com.example.patchforge.workspace.** { *; }
 -keep class com.example.patchforge.github.** { *; }
+-keep class com.example.patchforge.github.live.** { *; }
 -keep class com.example.patchforge.workflows.** { *; }
 -keep class com.example.patchforge.plugin.** { *; }
 -keep class com.example.patchforge.release.** { *; }
@@ -53,8 +54,15 @@
 -keep class com.example.patchforge.guide.** { *; }
 -keep class com.example.patchforge.svg.** { *; }
 -keep class com.example.patchforge.splash.** { *; }
+-keep class com.example.patchforge.extplugins.** { *; }
 
-# 6. Keep Log.e & Log.w intact for Logcat diagnostics and retain stacktrace line info
+# 6. Keep @JavascriptInterface methods for Sandboxed External Web Tool Plugins
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# 7. Keep Log.e & Log.w intact for Logcat diagnostics and retain stacktrace line info
 -keepattributes SourceFile,LineNumberTable
 -keepclassmembers class android.util.Log {
     public static int e(...);

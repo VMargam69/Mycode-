@@ -1,8 +1,10 @@
 package com.example.patchforge.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +23,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.ExpandMore
@@ -45,11 +50,13 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -74,12 +81,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
@@ -87,6 +99,7 @@ import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.WorkspaceProject
 import com.example.ui.theme.JetBrainsMonoFamily
+import java.util.Locale
 
 enum class DrawerRailTab(val label: String, val icon: ImageVector) {
     FILES("Files", Icons.Default.Folder),
@@ -106,12 +119,12 @@ data class IdeAlertItem(
 )
 
 /**
- * Stage 6 5-Tab Vertical Left Activity Rail + Contextual Panel Drawer:
- * 1. Files (Project Explorer + color-coded badges + dirty indicators + Import/GitHub/Wizard)
- * 2. Search (Project-Wide Search & Replace with aA / a-z / .* / globs + Atomic Replace All)
- * 3. AI Patch (Quick C++17 chunk status summary + 1-tap launch)
- * 4. Plugins & Build (Pro Build Dashboard, Toolchains & PAT, Feature Store, Icon Gen, Release, Processes, Logcat)
- * 5. Alerts (Actionable in-app Notification Center with Clear All & tap-to-navigate)
+ * Compact Pro IDE 5-Tab Vertical Left Activity Rail + Ultra-Clean Explorer Drawer:
+ * - Slim `46.dp` left rail with active indicator pill + bottom pinned Help (`?`) & Build Features shortcuts.
+ * - Single-row `44.dp` uppercase project header (`📁 PROJECT-NAME ▾` switcher + `⋮` actions menu)
+ *   freeing ~60% more vertical screen height for the file tree.
+ * - Crisp `36.dp` file tree rows with vertical indent guide lines, smart left-aligned file-type glyphs,
+ *   zero right-side badge/`⋮` clutter, and haptic long-press context menu.
  */
 @Composable
 fun ProjectExplorerDrawer(
@@ -139,6 +152,7 @@ fun ProjectExplorerDrawer(
     onImportFromGitHub: (repoUrlOrSlug: String, branch: String?) -> Unit,
     onOpenProjectWizard: () -> Unit,
     onToggleFolder: (String) -> Unit,
+    onCollapseAllFolders: () -> Unit = {},
     onOpenFile: (String) -> Unit,
     onOpenFileAtLine: (String, Int) -> Unit,
     onCreateFile: (String) -> Unit,
@@ -152,7 +166,8 @@ fun ProjectExplorerDrawer(
     onReplaceAllAcrossFiles: () -> Unit,
     onOpenSheetFromDrawer: (ActiveModalSheet) -> Unit,
     onClearAlerts: () -> Unit,
-    onOpenGitHubImportGuide: () -> Unit = {}
+    onOpenGitHubImportGuide: () -> Unit = {},
+    onOpenEditorGuide: () -> Unit = {}
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -166,7 +181,7 @@ fun ProjectExplorerDrawer(
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier
-            .width(344.dp)
+            .width(326.dp)
             .fillMaxHeight()
     ) {
         Row(
@@ -175,52 +190,100 @@ fun ProjectExplorerDrawer(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Left Vertical 5-Tab Activity Rail
+            // Slim 46dp Vertical Activity Rail (top 5 tabs + bottom pinned utility icons)
             Column(
                 modifier = Modifier
-                    .width(54.dp)
+                    .width(46.dp)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                DrawerRailTab.entries.forEach { tab ->
-                    val selected = selectedRailTab == tab
-                    val showBadge = (tab == DrawerRailTab.ALERTS && alerts.isNotEmpty()) ||
-                        (tab == DrawerRailTab.AI_PATCH && activeChunkCount > 0)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DrawerRailTab.entries.forEach { tab ->
+                        val selected = selectedRailTab == tab
+                        val showBadge = (tab == DrawerRailTab.ALERTS && alerts.isNotEmpty()) ||
+                            (tab == DrawerRailTab.AI_PATCH && activeChunkCount > 0)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                                .clickable { onSelectRailTab(tab) }
+                                .testTag("drawer_rail_${tab.name}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            if (showBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(5.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (tab == DrawerRailTab.ALERTS) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.secondary
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+
+                // Bottom-pinned quick Help & App/Build Settings icons (compact IDE style)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                            .clickable { onSelectRailTab(tab) }
-                            .testTag("drawer_rail_${tab.name}"),
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenEditorGuide)
+                            .testTag("drawer_rail_help_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Step-by-step Guide",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
                         )
-                        if (showBadge) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (tab == DrawerRailTab.ALERTS) MaterialTheme.colorScheme.error
-                                        else MaterialTheme.colorScheme.secondary
-                                    )
-                            )
-                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenSheetFromDrawer(ActiveModalSheet.BUILD_FEATURES) }
+                            .testTag("drawer_rail_settings_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "App & Build Features",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
@@ -234,7 +297,7 @@ fun ProjectExplorerDrawer(
                     .fillMaxHeight()
             ) {
                 when (selectedRailTab) {
-                    DrawerRailTab.FILES -> FilesExplorerPanel(
+                    DrawerRailTab.FILES -> CompactFilesExplorerPanel(
                         activeProject = activeProject,
                         projects = projects,
                         flatFileNodes = flatFileNodes,
@@ -245,15 +308,17 @@ fun ProjectExplorerDrawer(
                         onImportZip = onImportZip,
                         onImportFolder = onImportFolder,
                         onOpenGitHubImport = { showGitHubImportDialog = true },
+                        onOpenGitHubLiveWorkspace = { onOpenSheetFromDrawer(ActiveModalSheet.GITHUB_LIVE_WORKSPACE) },
                         onOpenProjectWizard = onOpenProjectWizard,
                         onToggleFolder = onToggleFolder,
+                        onCollapseAllFolders = onCollapseAllFolders,
                         onOpenFile = onOpenFile,
-                        onRequestNewFile = {
-                            newEntryInput = "app/src/main/java/NewFile.kt"
+                        onRequestNewFile = { prefix ->
+                            newEntryInput = if (prefix.isBlank()) "app/src/main/java/NewFile.kt" else "$prefix/NewFile.kt"
                             showCreateFileDialog = true
                         },
-                        onRequestNewFolder = {
-                            newEntryInput = "app/src/main/java/newpkg"
+                        onRequestNewFolder = { prefix ->
+                            newEntryInput = if (prefix.isBlank()) "app/src/main/java/newpkg" else "$prefix/newpkg"
                             showCreateFolderDialog = true
                         },
                         onRequestRename = { node ->
@@ -472,7 +537,7 @@ fun ProjectExplorerDrawer(
 }
 
 @Composable
-private fun FilesExplorerPanel(
+private fun CompactFilesExplorerPanel(
     activeProject: WorkspaceProject?,
     projects: List<WorkspaceProject>,
     flatFileNodes: List<FlatFileNode>,
@@ -483,194 +548,255 @@ private fun FilesExplorerPanel(
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onOpenGitHubImport: () -> Unit,
+    onOpenGitHubLiveWorkspace: () -> Unit,
     onOpenProjectWizard: () -> Unit,
     onToggleFolder: (String) -> Unit,
+    onCollapseAllFolders: () -> Unit,
     onOpenFile: (String) -> Unit,
-    onRequestNewFile: () -> Unit,
-    onRequestNewFolder: () -> Unit,
+    onRequestNewFile: (folderPrefix: String) -> Unit,
+    onRequestNewFolder: (folderPrefix: String) -> Unit,
     onRequestRename: (FlatFileNode) -> Unit,
     onRequestDelete: (FlatFileNode) -> Unit
 ) {
+    var projectDropdownOpen by remember { mutableStateOf(false) }
+    var actionsMenuOpen by remember { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxHeight()) {
+        // Ultra-Compact Single-Row Project Header: [📁 PROJECT-NAME ▾]  [⋮]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .height(44.dp)
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.drawer_explorer_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${activeProject?.name ?: "No Project"} • ${activeProject?.fileCount ?: 0} files",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row {
-                IconButton(
-                    onClick = onRequestNewFile,
+            Box(modifier = Modifier.weight(1f)) {
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .testTag("drawer_new_file_button")
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { projectDropdownOpen = true }
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .testTag("drawer_project_switcher"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.NoteAdd,
-                        contentDescription = stringResource(R.string.cd_create_file),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Outlined.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
-                }
-                IconButton(
-                    onClick = onRequestNewFolder,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("drawer_new_folder_button")
-                ) {
+                    Text(
+                        text = (activeProject?.name ?: stringResource(R.string.drawer_explorer_title))
+                            .uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     Icon(
-                        imageVector = Icons.Default.CreateNewFolder,
-                        contentDescription = stringResource(R.string.cd_create_folder),
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = "Switch project",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-            }
-        }
 
-        // Import ZIP / Folder Buttons
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilledTonalButton(
-                onClick = onImportZip,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("drawer_import_zip_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("ZIP", style = MaterialTheme.typography.labelMedium)
-            }
-            FilledTonalButton(
-                onClick = onImportFolder,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("drawer_import_folder_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                )
-            ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Folder", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-
-        // GitHub URL & New App Wizard Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilledTonalButton(
-                onClick = onOpenGitHubImport,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("drawer_import_github_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isOnline) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = if (isOnline) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            ) {
-                Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("GitHub", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-            FilledTonalButton(
-                onClick = onOpenProjectWizard,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("drawer_new_project_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.tertiary
-                )
-            ) {
-                Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("New App", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-
-        // Workspace Switcher Pills
-        if (projects.size > 1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                projects.take(3).forEach { proj ->
-                    val active = proj.id == activeProject?.id
-                    Surface(
-                        onClick = { onSelectProject(proj) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Text(
-                            text = proj.name.take(12),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                DropdownMenu(
+                    expanded = projectDropdownOpen,
+                    onDismissRequest = { projectDropdownOpen = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    projects.forEach { proj ->
+                        val isActive = proj.id == activeProject?.id
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = proj.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isActive) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${proj.fileCount} files",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isActive) Icons.Default.Check else Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = if (isActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            onClick = {
+                                projectDropdownOpen = false
+                                onSelectProject(proj)
+                            }
                         )
                     }
+                    if (projects.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Import ZIP") },
+                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
+                        onClick = {
+                            projectDropdownOpen = false
+                            onImportZip()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Import Folder") },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
+                        onClick = {
+                            projectDropdownOpen = false
+                            onImportFolder()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isOnline) "Import from GitHub" else "Import from GitHub (Offline)") },
+                        leadingIcon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
+                        onClick = {
+                            projectDropdownOpen = false
+                            onOpenGitHubImport()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New App Wizard") },
+                        leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(17.dp)) },
+                        onClick = {
+                            projectDropdownOpen = false
+                            onOpenProjectWizard()
+                        }
+                    )
+                }
+            }
+
+            // Header Overflow Menu (⋮) for New File, New Folder, Collapse All, Import & Wizard
+            Box {
+                IconButton(
+                    onClick = { actionsMenuOpen = true },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("drawer_header_more_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Explorer actions",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = actionsMenuOpen,
+                    onDismissRequest = { actionsMenuOpen = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("New File") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_new_file_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onRequestNewFile("")
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New Folder") },
+                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_new_folder_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onRequestNewFolder("")
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Collapse All Folders") },
+                        leadingIcon = { Icon(Icons.Default.UnfoldLess, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_collapse_all_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onCollapseAllFolders()
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
+                        text = { Text("Import ZIP") },
+                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_import_zip_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onImportZip()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Import Folder") },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_import_folder_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onImportFolder()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isOnline) "Import from GitHub" else "Import from GitHub (Offline)") },
+                        leadingIcon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_import_github_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onOpenGitHubImport()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("GitHub Live Workspace") },
+                        leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_open_github_live_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onOpenGitHubLiveWorkspace()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New App Wizard") },
+                        leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(17.dp)) },
+                        modifier = Modifier.testTag("drawer_new_project_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onOpenProjectWizard()
+                        }
+                    )
                 }
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(top = 4.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        // Full-Height Compact File Tree
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(vertical = 2.dp)
         ) {
             items(
                 items = flatFileNodes,
                 key = { it.relativePath },
                 contentType = { if (it.isDirectory) "dir" else "file" }
             ) { node ->
-                FileTreeRow(
+                CompactFileTreeRow(
                     node = node,
                     isSelected = node.relativePath == activeTabPath,
                     isDirty = node.relativePath in dirtyPaths,
@@ -678,10 +804,173 @@ private fun FilesExplorerPanel(
                         if (node.isDirectory) onToggleFolder(node.relativePath)
                         else onOpenFile(node.relativePath)
                     },
+                    onRequestNewFileInFolder = { onRequestNewFile(node.relativePath) },
+                    onRequestNewFolderInFolder = { onRequestNewFolder(node.relativePath) },
                     onRequestRename = { onRequestRename(node) },
                     onRequestDelete = { onRequestDelete(node) }
                 )
             }
+        }
+
+        // Subtle 1-line Compact Status Footer
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Text(
+            text = "${activeProject?.fileCount ?: 0} files • Long-press item for options",
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CompactFileTreeRow(
+    node: FlatFileNode,
+    isSelected: Boolean,
+    isDirty: Boolean,
+    onClick: () -> Unit,
+    onRequestNewFileInFolder: () -> Unit,
+    onRequestNewFolderInFolder: () -> Unit,
+    onRequestRename: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    var contextMenuOpen by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val guideColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val baseStartDp = 12.dp
+    val stepIndentDp = 16.dp
+    val indentDp = stepIndentDp * node.depth
+
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surface
+                )
+                .drawBehind {
+                    if (node.depth > 0) {
+                        val basePx = baseStartDp.toPx()
+                        val stepPx = stepIndentDp.toPx()
+                        val strokePx = 1.dp.toPx()
+                        for (level in 0 until node.depth) {
+                            val x = basePx + (level * stepPx) + 8.dp.toPx()
+                            drawLine(
+                                color = guideColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = strokePx
+                            )
+                        }
+                    }
+                }
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        contextMenuOpen = true
+                    }
+                )
+                .padding(start = baseStartDp + indentDp, end = 10.dp)
+                .testTag("tree_node_${node.name}"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (node.isDirectory) {
+                Icon(
+                    imageVector = if (node.isExpanded) Icons.Outlined.Folder else Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = if (node.isExpanded) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                    modifier = Modifier.size(17.dp)
+                )
+            } else {
+                CompactFileTypeIcon(
+                    fileName = node.name,
+                    language = node.language,
+                    boxSize = 18.dp
+                )
+            }
+
+            Spacer(Modifier.width(9.dp))
+
+            Text(
+                text = node.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 13.5.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            if (isDirty) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiary)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = contextMenuOpen,
+            onDismissRequest = { contextMenuOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            if (node.isDirectory) {
+                DropdownMenuItem(
+                    text = { Text("New File Here") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
+                    onClick = {
+                        contextMenuOpen = false
+                        onRequestNewFileInFolder()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("New Subfolder") },
+                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
+                    onClick = {
+                        contextMenuOpen = false
+                        onRequestNewFolderInFolder()
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(17.dp)) },
+                onClick = {
+                    contextMenuOpen = false
+                    onRequestRename()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    contextMenuOpen = false
+                    onRequestDelete()
+                }
+            )
         }
     }
 }
@@ -715,9 +1004,10 @@ private fun ProjectSearchPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Search in Files",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                text = "SEARCH IN FILES",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
             TextButton(
@@ -726,7 +1016,7 @@ private fun ProjectSearchPanel(
             ) {
                 Icon(Icons.Default.FindReplace, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(if (showReplaceAndGlobs) "Hide Options" else "Replace / Globs", style = MaterialTheme.typography.labelSmall)
+                Text(if (showReplaceAndGlobs) "Hide" else "Replace", style = MaterialTheme.typography.labelSmall)
             }
         }
 
@@ -743,7 +1033,7 @@ private fun ProjectSearchPanel(
         // Toggle chips: aA (Case), a-z (Whole Word), .* (Regex)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilterChip(
@@ -823,17 +1113,17 @@ private fun ProjectSearchPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             items(result.groups, key = { it.relativePath }) { group ->
                 val isCollapsed = collapsedGroups[group.relativePath] == true
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
+                    Column(modifier = Modifier.padding(7.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -844,7 +1134,7 @@ private fun ProjectSearchPanel(
                             Icon(
                                 imageVector = if (isCollapsed) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
@@ -863,13 +1153,13 @@ private fun ProjectSearchPanel(
                             )
                         }
                         if (!isCollapsed) {
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             group.matches.take(25).forEach { m ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { onJumpToMatch(m.relativePath, m.line1Based) }
-                                        .padding(vertical = 3.dp, horizontal = 4.dp),
+                                        .padding(vertical = 2.dp, horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
@@ -904,24 +1194,25 @@ private fun AiPatchRailPanel(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "C++17 Multi-File AI Patcher",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            text = "C++17 AI PATCHER",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
             color = MaterialTheme.colorScheme.onSurface
         )
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     text = if (activeChunkCount > 0) "$activeChunkCount chunk(s) staged" else "Ready to parse AI diffs",
@@ -953,6 +1244,8 @@ private fun PluginsBuildRailPanel(
     onOpenSheet: (ActiveModalSheet) -> Unit
 ) {
     val itemsList = listOf(
+        Triple("🧩 External Plugin Store", "Zero-bloat Themes, Web Tools, Snippets & Grammars", ActiveModalSheet.PLUGIN_STORE to Icons.Default.Extension),
+        Triple("☁️ GitHub Live Workspace", "Direct Repo/Branch Edit, OAuth Device Flow & Gists", ActiveModalSheet.GITHUB_LIVE_WORKSPACE to Icons.Default.Cloud),
         Triple("⚡ 1-Click Autopilot Hub", "Import & Audit, AI Patch, Test APK & Play .aab", ActiveModalSheet.AUTOPILOT_HUB to Icons.Default.Bolt),
         Triple("Pro Build Dashboard", "GitHub Auto-CI, Local ARM64 & APK Install", ActiveModalSheet.PRO_BUILD_DASHBOARD to Icons.Default.Build),
         Triple("Custom Workflow Packs", "GitHub CDN & Local ZIP CI workflows", ActiveModalSheet.WORKFLOW_PACKS to Icons.Default.Extension),
@@ -970,14 +1263,15 @@ private fun PluginsBuildRailPanel(
     LazyColumn(
         modifier = Modifier
             .fillMaxHeight()
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         item {
             Text(
-                text = "Plugins & Build Hub",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                text = "PLUGINS & BUILD HUB",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
@@ -987,21 +1281,21 @@ private fun PluginsBuildRailPanel(
             Surface(
                 onClick = { onOpenSheet(sheet) },
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(9.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rail_tool_${sheet.name}")
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1019,7 +1313,7 @@ private fun AlertsRailPanel(
         modifier = Modifier
             .fillMaxHeight()
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1027,9 +1321,10 @@ private fun AlertsRailPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Alerts (${alerts.size})",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                text = "ALERTS (${alerts.size})",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (alerts.isNotEmpty()) {
@@ -1046,18 +1341,17 @@ private fun AlertsRailPanel(
             Text(
                 text = "All clear. Build notices, patch summaries, and diagnostics appear here.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(8.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 items(alerts, key = { it.id }) { item ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1066,8 +1360,8 @@ private fun AlertsRailPanel(
                             }
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            modifier = Modifier.padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1093,135 +1387,6 @@ private fun AlertsRailPanel(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileTreeRow(
-    node: FlatFileNode,
-    isSelected: Boolean,
-    isDirty: Boolean,
-    onClick: () -> Unit,
-    onRequestRename: () -> Unit,
-    onRequestDelete: () -> Unit
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val indentDp = (node.depth * 12).dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.surface
-            )
-            .clickable(onClick = onClick)
-            .padding(start = 8.dp + indentDp, end = 2.dp)
-            .testTag("tree_node_${node.name}"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (node.isDirectory) {
-            Icon(
-                imageVector = if (node.isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(3.dp))
-            Icon(
-                imageVector = if (node.isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-        } else {
-            Spacer(Modifier.width(18.dp))
-            Icon(
-                imageVector = Icons.Default.Description,
-                contentDescription = null,
-                tint = languageBadgeColor(node.language),
-                modifier = Modifier.size(15.dp)
-            )
-        }
-
-        Spacer(Modifier.width(6.dp))
-
-        Text(
-            text = node.name,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-
-        if (isDirty) {
-            Box(
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary)
-            )
-        }
-
-        if (!node.isDirectory) {
-            Surface(
-                color = languageBadgeColor(node.language).copy(alpha = 0.16f),
-                shape = RoundedCornerShape(4.dp)
-            ) {
-                Text(
-                    text = node.language.badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = languageBadgeColor(node.language),
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                )
-            }
-        }
-
-        Box {
-            IconButton(
-                onClick = { menuOpen = true },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "File options",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
-                    onClick = {
-                        menuOpen = false
-                        onRequestRename()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onRequestDelete()
-                    }
-                )
             }
         }
     }

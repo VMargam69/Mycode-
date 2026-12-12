@@ -86,7 +86,10 @@ fun PluginManagerSheet(
     onStartLocalBuild: (storePassword: String?, keyPassword: String?) -> Unit,
     onSaveGitHubConfig: (repo: String, branch: String, workflow: String, pat: String?) -> Unit,
     onClearGitHubToken: () -> Unit,
-    onStartGitHubBuild: () -> Unit
+    onStartGitHubBuild: () -> Unit,
+    isGitHubLivePluginEnabled: Boolean = true,
+    onToggleGitHubLivePlugin: (Boolean) -> Unit = {},
+    onOpenGitHubLiveWorkspace: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -147,6 +150,54 @@ fun PluginManagerSheet(
                     Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(if (isBuildRunning) "Live" else "Console", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            // Built-in Toggleable Plugin: GitHub Live Workspace (Stage 9)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isGitHubLivePluginEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("plugin_card_github_live")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "GitHub Live Workspace",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "OAuth Device Flow, direct repo/branch file editing & Gists",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isGitHubLivePluginEnabled) {
+                        FilledTonalButton(
+                            onClick = onOpenGitHubLiveWorkspace,
+                            modifier = Modifier.testTag("plugin_open_github_live_button")
+                        ) {
+                            Text("Open", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Switch(
+                        checked = isGitHubLivePluginEnabled,
+                        onCheckedChange = onToggleGitHubLivePlugin,
+                        modifier = Modifier.testTag("plugin_toggle_github_live_switch")
+                    )
                 }
             }
 

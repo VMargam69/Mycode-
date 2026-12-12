@@ -36,6 +36,8 @@ class LocalPreferencesStore(private val context: Context) {
         val BILINGUAL_ODIA = booleanPreferencesKey("bilingual_odia_diagnostics")
         val GUIDE_LANGUAGE = stringPreferencesKey("guide_language_pref")
         val COMPLETED_MILESTONES = stringPreferencesKey("beginner_milestones_csv")
+        val EXTERNAL_PLUGIN_REGISTRY_URL = stringPreferencesKey("external_plugin_registry_url")
+        val ACTIVE_EXTERNAL_THEME_ID = stringPreferencesKey("active_external_theme_plugin_id")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -62,6 +64,30 @@ class LocalPreferencesStore(private val context: Context) {
         raw.split(',')
             .mapNotNull { token -> BeginnerMilestone.entries.firstOrNull { it.name == token.trim() } }
             .toSet()
+    }
+
+    val externalPluginRegistryUrlFlow: Flow<String?> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.EXTERNAL_PLUGIN_REGISTRY_URL]?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    val activeExternalThemeIdFlow: Flow<String?> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_EXTERNAL_THEME_ID]?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun setExternalPluginRegistryUrl(url: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            val cleaned = url.trim()
+            if (cleaned.isEmpty()) prefs.remove(Keys.EXTERNAL_PLUGIN_REGISTRY_URL)
+            else prefs[Keys.EXTERNAL_PLUGIN_REGISTRY_URL] = cleaned
+        }
+    }
+
+    suspend fun setActiveExternalThemeId(pluginId: String?) {
+        context.patchForgeDataStore.edit { prefs ->
+            val cleaned = pluginId?.trim().orEmpty()
+            if (cleaned.isEmpty()) prefs.remove(Keys.ACTIVE_EXTERNAL_THEME_ID)
+            else prefs[Keys.ACTIVE_EXTERNAL_THEME_ID] = cleaned
+        }
     }
 
     suspend fun setBilingualOdia(enabled: Boolean) {

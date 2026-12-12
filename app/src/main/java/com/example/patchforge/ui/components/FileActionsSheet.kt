@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
+import com.example.patchforge.extplugins.ExternalSnippetItem
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.OpenEditorTab
@@ -111,7 +112,9 @@ fun FileActionsSheet(
     onInsertSmartColor: (String) -> Unit,
     onRenameActiveFile: (String) -> Unit,
     onShareActiveFile: () -> Unit,
-    onOpenInSvgStudio: () -> Unit = {}
+    onOpenInSvgStudio: () -> Unit = {},
+    externalSnippets: List<ExternalSnippetItem> = emptyList(),
+    onInsertExternalSnippet: (ExternalSnippetItem) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -372,6 +375,33 @@ fun FileActionsSheet(
                                 onOpenInSvgStudio()
                             }
                         )
+                    }
+                }
+
+                // Stage 10: Enabled External Plugin Snippets (1-Tap Atomic Undo insertion)
+                if (externalSnippets.isNotEmpty()) {
+                    Text(
+                        text = "External Plugin Snippets (${externalSnippets.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        externalSnippets.take(20).forEach { snip ->
+                            PowerToolChip(
+                                icon = Icons.Default.Code,
+                                label = "${snip.title} (${snip.prefix})",
+                                tag = "ext_snippet_chip_${snip.prefix}",
+                                onClick = {
+                                    onInsertExternalSnippet(snip)
+                                    onDismiss()
+                                }
+                            )
+                        }
                     }
                 }
 

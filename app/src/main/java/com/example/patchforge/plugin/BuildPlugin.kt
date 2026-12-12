@@ -40,6 +40,7 @@ object BuildPluginRegistry {
 
     const val LOCAL_OFFLINE_ID = "local_offline_aab_builder"
     const val GITHUB_ACTIONS_ID = "github_actions_cloud_builder"
+    const val GITHUB_LIVE_WORKSPACE_ID = "github_live_workspace"
 
     val registeredPlugins: List<BuildPlugin> = listOf(
         PlaceholderBuildPlugin(
@@ -53,6 +54,12 @@ object BuildPluginRegistry {
             name = "GitHub Actions Cloud Builder (Fallback)",
             description = "Triggers remote GitHub Actions workflows via PAT and downloads finished .aab/.apk artifacts.",
             badge = "STAGE 4 • CLOUD"
+        ),
+        PlaceholderBuildPlugin(
+            id = GITHUB_LIVE_WORKSPACE_ID,
+            name = "GitHub Live Workspace Plugin (Direct Edit & Gists)",
+            description = "Sign in with OAuth Device Flow or PAT to browse repositories, branches, and Gists directly inside Sora Editor.",
+            badge = "STAGE 9 • BUILT-IN"
         )
     )
 }

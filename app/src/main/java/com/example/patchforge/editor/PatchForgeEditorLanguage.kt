@@ -1,6 +1,8 @@
 package com.example.patchforge.editor
 
 import android.graphics.Color
+import com.example.patchforge.extplugins.ExternalGrammarSpec
+import com.example.patchforge.extplugins.ExternalThemeTokens
 import com.example.patchforge.workspace.CodeLanguage
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
@@ -11,63 +13,68 @@ import io.github.rosemoe.sora.lang.styling.TextStyle
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
 /**
- * Custom Dark IDE color scheme matching PatchForge's Obsidian/Cyan/Emerald palette.
+ * Custom Dark IDE color scheme matching PatchForge's Obsidian/Cyan/Emerald palette,
+ * with live override support for Stage 10 external `theme.json` plugins.
  */
-class PatchForgeEditorColorScheme : EditorColorScheme(true) {
+class PatchForgeEditorColorScheme(
+    externalTheme: ExternalThemeTokens? = null
+) : EditorColorScheme(true) {
     init {
         applyDefault()
-        setColor(WHOLE_BACKGROUND, Color.parseColor("#0B0F17"))
-        setColor(LINE_NUMBER_BACKGROUND, Color.parseColor("#0F1420"))
-        setColor(LINE_NUMBER_PANEL, Color.parseColor("#1A2233"))
-        setColor(LINE_NUMBER_PANEL_TEXT, Color.parseColor("#F1F5F9"))
-        setColor(LINE_NUMBER, Color.parseColor("#64748B"))
-        setColor(LINE_NUMBER_CURRENT, Color.parseColor("#818CF8"))
+        setColor(WHOLE_BACKGROUND, externalTheme?.canvas ?: Color.parseColor("#0B0F17"))
+        setColor(LINE_NUMBER_BACKGROUND, externalTheme?.surface ?: Color.parseColor("#0F1420"))
+        setColor(LINE_NUMBER_PANEL, externalTheme?.surface ?: Color.parseColor("#1A2233"))
+        setColor(LINE_NUMBER_PANEL_TEXT, externalTheme?.text ?: Color.parseColor("#F1F5F9"))
+        setColor(LINE_NUMBER, externalTheme?.comment ?: Color.parseColor("#64748B"))
+        setColor(LINE_NUMBER_CURRENT, externalTheme?.keyword ?: Color.parseColor("#818CF8"))
         setColor(LINE_DIVIDER, Color.parseColor("#263248"))
-        setColor(CURRENT_LINE, Color.parseColor("#131926"))
-        setColor(TEXT_NORMAL, Color.parseColor("#F1F5F9"))
-        setColor(SELECTION_INSERT, Color.parseColor("#6366F1"))
-        setColor(SELECTION_HANDLE, Color.parseColor("#6366F1"))
-        setColor(SELECTED_TEXT_BACKGROUND, Color.parseColor("#283066"))
+        setColor(CURRENT_LINE, externalTheme?.lineHighlight ?: Color.parseColor("#131926"))
+        setColor(TEXT_NORMAL, externalTheme?.text ?: Color.parseColor("#F1F5F9"))
+        setColor(SELECTION_INSERT, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
+        setColor(SELECTION_HANDLE, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
+        setColor(SELECTED_TEXT_BACKGROUND, externalTheme?.selection ?: Color.parseColor("#283066"))
         setColor(MATCHED_TEXT_BACKGROUND, Color.parseColor("#3E2806"))
         setColor(SCROLL_BAR_THUMB, Color.parseColor("#2E3B54"))
-        setColor(SCROLL_BAR_THUMB_PRESSED, Color.parseColor("#6366F1"))
-        setColor(SCROLL_BAR_TRACK, Color.parseColor("#0B0F17"))
+        setColor(SCROLL_BAR_THUMB_PRESSED, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
+        setColor(SCROLL_BAR_TRACK, externalTheme?.canvas ?: Color.parseColor("#0B0F17"))
         setColor(BLOCK_LINE, Color.parseColor("#263248"))
-        setColor(BLOCK_LINE_CURRENT, Color.parseColor("#6366F1"))
+        setColor(BLOCK_LINE_CURRENT, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
 
         // Syntax token colors
-        setColor(KEYWORD, Color.parseColor("#C084FC"))           // Soft purple keywords
-        setColor(OPERATOR, Color.parseColor("#38BDF8"))          // Electric cyan operators/punct
-        setColor(LITERAL, Color.parseColor("#34D399"))           // Emerald strings & literals
-        setColor(COMMENT, Color.parseColor("#64748B"))           // Muted slate comments
-        setColor(ANNOTATION, Color.parseColor("#F59E0B"))        // Amber annotations/tags
-        setColor(FUNCTION_NAME, Color.parseColor("#60A5FA"))     // Sky blue identifiers/functions
-        setColor(IDENTIFIER_NAME, Color.parseColor("#E6EDF3"))   // Primary text
-        setColor(IDENTIFIER_VAR, Color.parseColor("#FBBF24"))    // Numbers & constants
-        setColor(ATTRIBUTE_NAME, Color.parseColor("#7DD3FC"))    // XML/HTML attribute names
-        setColor(ATTRIBUTE_VALUE, Color.parseColor("#34D399"))   // XML/HTML attribute values
-        setColor(HTML_TAG, Color.parseColor("#F472B6"))          // XML/HTML tag names
+        setColor(KEYWORD, externalTheme?.keyword ?: Color.parseColor("#C084FC"))
+        setColor(OPERATOR, externalTheme?.operator ?: Color.parseColor("#38BDF8"))
+        setColor(LITERAL, externalTheme?.string ?: Color.parseColor("#34D399"))
+        setColor(COMMENT, externalTheme?.comment ?: Color.parseColor("#64748B"))
+        setColor(ANNOTATION, externalTheme?.number ?: Color.parseColor("#F59E0B"))
+        setColor(FUNCTION_NAME, externalTheme?.functionName ?: Color.parseColor("#60A5FA"))
+        setColor(IDENTIFIER_NAME, externalTheme?.text ?: Color.parseColor("#E6EDF3"))
+        setColor(IDENTIFIER_VAR, externalTheme?.number ?: Color.parseColor("#FBBF24"))
+        setColor(ATTRIBUTE_NAME, externalTheme?.operator ?: Color.parseColor("#7DD3FC"))
+        setColor(ATTRIBUTE_VALUE, externalTheme?.string ?: Color.parseColor("#34D399"))
+        setColor(HTML_TAG, externalTheme?.keyword ?: Color.parseColor("#F472B6"))
     }
 }
 
 /**
- * Fast, 100% offline deterministic Sora Editor language/lexer configuration with zero external assets.
- * Supports Kotlin, Java, C/C++, XML, Gradle, TOML, JSON, HTML, CSS, JS, and CMake.
+ * Fast, 100% offline deterministic Sora Editor language/lexer configuration with zero bundled assets,
+ * plus optional Stage 10 external `.tmLanguage.json` grammar augmentation by file extension.
  */
 class PatchForgeLanguage(
-    private val language: CodeLanguage
+    private val language: CodeLanguage,
+    private val externalGrammar: ExternalGrammarSpec? = null
 ) : EmptyLanguage() {
 
-    private val analyzer = PatchForgeAnalyzeManager(language)
+    private val analyzer = PatchForgeAnalyzeManager(language, externalGrammar)
 
     override fun getAnalyzeManager(): AnalyzeManager = analyzer
 }
 
 private class PatchForgeAnalyzeManager(
-    private val language: CodeLanguage
+    private val language: CodeLanguage,
+    private val externalGrammar: ExternalGrammarSpec? = null
 ) : SimpleAnalyzeManager<Unit>() {
 
-    private val keywords: Set<String> = keywordsFor(language)
+    private val keywords: Set<String> = keywordsFor(language) + (externalGrammar?.keywords.orEmpty())
 
     override fun analyze(text: StringBuilder, delegate: Delegate<Unit>): Styles {
         val styles = Styles()
@@ -78,7 +85,9 @@ private class PatchForgeAnalyzeManager(
         val isMarkup = language == CodeLanguage.XML || language == CodeLanguage.HTML
         val supportsHashComments = language == CodeLanguage.TOML ||
             language == CodeLanguage.CMAKE ||
-            language == CodeLanguage.CPP
+            language == CodeLanguage.CPP ||
+            externalGrammar?.lineComment == "#"
+        val supportsDashComments = externalGrammar?.lineComment == "--"
 
         for (lineIdx in lines.indices) {
             if (delegate.isCancelled) break
@@ -112,8 +121,8 @@ private class PatchForgeAnalyzeManager(
                 val c = line[i]
                 val next = if (i + 1 < n) line[i + 1] else '\u0000'
 
-                // Line comment //
-                if (c == '/' && next == '/') {
+                // Line comment // or --
+                if ((c == '/' && next == '/') || (supportsDashComments && c == '-' && next == '-')) {
                     spans.addIfNeeded(lineIdx, i, TextStyle.makeStyle(EditorColorScheme.COMMENT))
                     break
                 }

@@ -26,7 +26,9 @@ enum class GuideScreenId {
     LOGCAT_VIEWER,
     SVG_STUDIO,
     SPLASH_STUDIO,
-    BUILD_FEATURES
+    BUILD_FEATURES,
+    GITHUB_LIVE_WORKSPACE,
+    EXTERNAL_PLUGIN_STORE
 }
 
 enum class BeginnerMilestone(
@@ -479,6 +481,66 @@ object StepByStepGuideCatalog {
                     "Save Surgically to Gradle",
                     "Save ଦବାଇଲେ app/build.gradle.kts ର ଅନ୍ୟ କୋଡ୍ ନ ଭାଙ୍ଗି କେବଳ ଜରୁରୀ ସେଟିଂସ୍ ଅପଡେଟ୍ ହେବ।",
                     "Tap Save to update Gradle surgically with 1-tap Atomic Undo and sync Java version to CI."
+                )
+            )
+        ),
+        GuideScreenId.GITHUB_LIVE_WORKSPACE to ScreenGuide(
+            screenId = GuideScreenId.GITHUB_LIVE_WORKSPACE,
+            titleOdia = "GitHub ଲାଇଭ୍ ୱାର୍କସ୍ପେସ୍ ଗାଇଡ୍",
+            titleEn = "GitHub Live Workspace Guide",
+            summaryOdia = "ପୂରା ରିପୋ କ୍ଲୋନ୍ ନ କରି ସିଧା GitHub ଫାଇଲ୍, ବ୍ରାଞ୍ଚ୍ ଏବଂ Gists ଏଡିଟ୍ ଓ କମିଟ୍ କରନ୍ତୁ।",
+            summaryEn = "Sign in with OAuth Device Flow or PAT, edit remote repo files & Gists directly, and commit safely.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "Device Flow କିମ୍ବା PAT ଲଗଇନ୍",
+                    "Sign In via Device Flow or PAT",
+                    "GitHub Settings > Developer settings > OAuth Apps > Device Flow ଅନ କରି Client ID ଦିଅନ୍ତୁ, କିମ୍ବା PAT ବ୍ୟବହାର କରନ୍ତୁ।",
+                    "Paste your GitHub OAuth App Client ID (Device Flow enabled) to get an 8-char code, or sign in with a PAT."
+                ),
+                GuideStep(
+                    2,
+                    "ସିଧା ଫାଇଲ୍ ଏଡିଟ୍ ଓ କମିଟ୍",
+                    "Direct File Edit & Safe Commit",
+                    "ଯେକୌଣସି ରିପୋ ଓ ବ୍ରାଞ୍ଚ୍ ଖୋଲି ଫାଇଲ୍ ଏଡିଟ୍ କରନ୍ତୁ। Save ଦବାଇଲେ ସିଧା GitHub ରେ କମିଟ୍ ହେବ।",
+                    "Browse repos, switch or create branches, open any file in Sora Editor, and tap Save to commit directly."
+                ),
+                GuideStep(
+                    3,
+                    "Gists ଓ ସୁରକ୍ଷା ନିୟନ୍ତ୍ରଣ",
+                    "Manage Gists & Account Safety",
+                    "Gists ଟ୍ୟାବ୍‌ରେ ସ୍ନିପେଟ୍ ତିଆରି/ଏଡିଟ୍ କରନ୍ତୁ। ଅଫଲାଇନ୍ ହେଲେ ଆପଣଙ୍କ ଲଗଇନ୍ କେବେ କଟିବ ନାହିଁ।",
+                    "Edit or delete Gists with confirmation dialogs. Offline errors never wipe your encrypted GitHub session."
+                )
+            )
+        ),
+        GuideScreenId.EXTERNAL_PLUGIN_STORE to ScreenGuide(
+            screenId = GuideScreenId.EXTERNAL_PLUGIN_STORE,
+            titleOdia = "ଏକ୍ସଟର୍ଣ୍ଣାଲ୍ ପ୍ଲଗିନ୍ ଷ୍ଟୋର୍ ଗାଇଡ୍",
+            titleEn = "External Plugin Store Guide",
+            summaryOdia = "ଆପ୍ ସାଇଜ୍ ନ ବଢ଼ାଇ GitHub ରେଜିଷ୍ଟ୍ରି କିମ୍ବା ଅଫଲାଇନ୍ .zip ରୁ ଥିମ୍, ସ୍ନିପେଟ୍, ଗ୍ରାମାର୍ ଓ ୱେବ୍ ଟୁଲ୍ ପ୍ଲଗିନ୍ ଯୋଡ଼ନ୍ତୁ।",
+            summaryEn = "Install Themes, Web Tools, Snippets, and Grammars on-demand from a GitHub registry or local .zip with zero APK bloat.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "GitHub ରେଜିଷ୍ଟ୍ରି କିମ୍ବା .zip ରୁ ଇନ୍‌ଷ୍ଟଲ୍",
+                    "Install from Registry or Local .zip",
+                    "Explore ଟ୍ୟାବ୍‌ରେ ୧-ଟ୍ୟାପ୍‌ରେ ପ୍ଲଗିନ୍ ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ କିମ୍ବା '+' ଦବାଇ ଅଫଲାଇନ୍ .zip ଫାଇଲ୍ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
+                    "Tap Download in Explore for 1-tap HTTPS install, or tap '+' to import any local plugin .zip completely offline."
+                ),
+                GuideStep(
+                    2,
+                    "ନିଜର ମାଗଣା GitHub ରେଜିଷ୍ଟ୍ରି ତିଆରି",
+                    "Host Your Own Free GitHub Registry",
+                    "GitHub ରିପୋରେ ଗୋଟିଏ registry.json ଫାଇଲ୍ ରଖି ⋮ > Custom Registry URL ରେ ତାହାର jsDelivr/GitHub HTTPS ଲିଙ୍କ୍ ଦିଅନ୍ତୁ।",
+                    "Publish a registry.json on GitHub, then paste its HTTPS GitHub or jsDelivr link under ⋮ > Custom Registry URL."
+                ),
+                GuideStep(
+                    3,
+                    "ସ୍ୟାଣ୍ଡବକ୍ସ ଅନୁମତି ଓ ସୁରକ୍ଷା",
+                    "Sandbox Permissions & Safety",
+                    "ପ୍ରତ୍ୟେକ ପ୍ଲଗିନ୍‌ର ଅନୁମତି (editor.read/write) ସ୍ପଷ୍ଟ ଭାବେ ଦେଖାଯାଏ। କୌଣସି ପ୍ଲଗିନ୍ ଆପଣଙ୍କ GitHub ଟୋକେନ୍ ଦେଖିପାରିବ ନାହିଁ।",
+                    "Inspect transparent permission badges before launching. Sandboxed plugins cannot access tokens, passwords, or device files."
                 )
             )
         )

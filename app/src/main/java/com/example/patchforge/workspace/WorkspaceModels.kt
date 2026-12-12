@@ -64,8 +64,12 @@ data class OpenEditorTab(
     val savedContent: String,
     val versionToken: Long = 0L,
     val isPinned: Boolean = false,
-    val isReadOnly: Boolean = false
+    val isReadOnly: Boolean = false,
+    val remoteOrigin: com.example.patchforge.github.live.RemoteTabOrigin? = null
 ) {
     val isDirty: Boolean
         get() = content != savedContent
+
+    val isRemoteGitHubTab: Boolean
+        get() = remoteOrigin != null
 }

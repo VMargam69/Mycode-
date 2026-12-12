@@ -4,9 +4,13 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.patchforge.github.live.GitHubAccountProfile
+import com.example.patchforge.github.live.GitHubAuthMethod
+import com.example.patchforge.github.live.GitHubLiveAuthPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,7 +31,7 @@ data class GitHubActionsConfig(
 )
 
 /**
- * Encrypts and persists the GitHub Personal Access Token (PAT) using Android Keystore AES-256-GCM
+ * Encrypts and persists the GitHub OAuth / Personal Access Token (PAT) using Android Keystore AES-256-GCM
  * inside app-private DataStore. Tokens are NEVER logged or stored in plaintext.
  */
 class SecureTokenStore(private val context: Context) {
@@ -37,6 +41,13 @@ class SecureTokenStore(private val context: Context) {
         val BRANCH = stringPreferencesKey("gh_branch")
         val WORKFLOW = stringPreferencesKey("gh_workflow")
         val ENCRYPTED_PAT = stringPreferencesKey("gh_pat_enc")
+        val OAUTH_CLIENT_ID = stringPreferencesKey("gh_oauth_client_id")
+        val AUTH_METHOD = stringPreferencesKey("gh_auth_method")
+        val USERNAME = stringPreferencesKey("gh_username")
+        val DISPLAY_NAME = stringPreferencesKey("gh_display_name")
+        val AVATAR_URL = stringPreferencesKey("gh_avatar_url")
+        val ASK_COMMIT_MSG = booleanPreferencesKey("gh_ask_commit_msg")
+        val LIVE_PLUGIN_ENABLED = booleanPreferencesKey("gh_live_plugin_enabled")
     }
 
     val configFlow: Flow<GitHubActionsConfig> = context.githubSecureDataStore.data.map { prefs ->
@@ -45,6 +56,25 @@ class SecureTokenStore(private val context: Context) {
             branch = prefs[Keys.BRANCH]?.ifBlank { "main" } ?: "main",
             workflowFile = prefs[Keys.WORKFLOW]?.ifBlank { "build-release-aab.yml" } ?: "build-release-aab.yml",
             hasTokenSaved = !prefs[Keys.ENCRYPTED_PAT].isNullOrBlank()
+        )
+    }
+
+    val liveAuthPrefsFlow: Flow<GitHubLiveAuthPrefs> = context.githubSecureDataStore.data.map { prefs ->
+        val hasToken = !prefs[Keys.ENCRYPTED_PAT].isNullOrBlank()
+        val method = GitHubAuthMethod.fromId(prefs[Keys.AUTH_METHOD]).let { parsed ->
+            if (hasToken && parsed == GitHubAuthMethod.NONE) GitHubAuthMethod.PAT else parsed
+        }
+        GitHubLiveAuthPrefs(
+            oauthClientId = prefs[Keys.OAUTH_CLIENT_ID].orEmpty(),
+            account = GitHubAccountProfile(
+                username = prefs[Keys.USERNAME].orEmpty(),
+                displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
+                avatarUrl = prefs[Keys.AVATAR_URL].orEmpty(),
+                authMethod = method,
+                hasEncryptedToken = hasToken
+            ),
+            askForCommitMessage = prefs[Keys.ASK_COMMIT_MSG] ?: true,
+            livePluginEnabled = prefs[Keys.LIVE_PLUGIN_ENABLED] ?: true
         )
     }
 
@@ -60,14 +90,54 @@ class SecureTokenStore(private val context: Context) {
             prefs[Keys.WORKFLOW] = workflowFile.trim().ifBlank { "build-release-aab.yml" }
             if (!personalAccessToken.isNullOrBlank()) {
                 prefs[Keys.ENCRYPTED_PAT] = encrypt(personalAccessToken.trim())
+                prefs[Keys.AUTH_METHOD] = GitHubAuthMethod.PAT.id
             }
         }
     }
 
-    suspend fun clearToken() {
+    suspend fun saveOAuthClientId(clientId: String) {
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[Keys.OAUTH_CLIENT_ID] = clientId.trim()
+        }
+    }
+
+    suspend fun saveAuthenticatedAccount(
+        token: String,
+        profile: GitHubAccountProfile
+    ) {
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[Keys.ENCRYPTED_PAT] = encrypt(token.trim())
+            prefs[Keys.AUTH_METHOD] = profile.authMethod.id
+            prefs[Keys.USERNAME] = profile.username.trim()
+            prefs[Keys.DISPLAY_NAME] = profile.displayName.trim()
+            prefs[Keys.AVATAR_URL] = profile.avatarUrl.trim()
+        }
+    }
+
+    suspend fun saveAskForCommitMessage(ask: Boolean) {
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[Keys.ASK_COMMIT_MSG] = ask
+        }
+    }
+
+    suspend fun saveLivePluginEnabled(enabled: Boolean) {
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[Keys.LIVE_PLUGIN_ENABLED] = enabled
+        }
+    }
+
+    suspend fun signOutAccount() {
         context.githubSecureDataStore.edit { prefs ->
             prefs.remove(Keys.ENCRYPTED_PAT)
+            prefs.remove(Keys.AUTH_METHOD)
+            prefs.remove(Keys.USERNAME)
+            prefs.remove(Keys.DISPLAY_NAME)
+            prefs.remove(Keys.AVATAR_URL)
         }
+    }
+
+    suspend fun clearToken() {
+        signOutAccount()
     }
 
     suspend fun readDecryptedToken(): String? {

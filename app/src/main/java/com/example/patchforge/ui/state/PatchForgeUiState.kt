@@ -2,7 +2,11 @@ package com.example.patchforge.ui.state
 
 import android.graphics.Bitmap
 import com.example.patchforge.autopilot.AutopilotRunState
+import com.example.patchforge.extplugins.ExternalPluginStoreState
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.github.live.GitHubLiveWorkspaceState
+import com.example.patchforge.github.live.PendingRemoteCommitPrompt
+import com.example.patchforge.github.live.PendingRemoteConflictPrompt
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.guide.GuideScreenId
@@ -56,7 +60,9 @@ enum class ActiveModalSheet {
     WORKFLOW_PACKS,
     SVG_STUDIO,
     SPLASH_STUDIO,
-    BUILD_FEATURES
+    BUILD_FEATURES,
+    GITHUB_LIVE_WORKSPACE,
+    PLUGIN_STORE
 }
 
 data class PatchForgeUiState(
@@ -151,7 +157,15 @@ data class PatchForgeUiState(
     val splashCustomLogoFileName: String? = null,
     val isApplyingSplash: Boolean = false,
     val buildFeaturesConfig: BuildFeaturesConfig = BuildFeaturesConfig(),
-    val buildFeaturesGradlePath: String? = null
+    val buildFeaturesGradlePath: String? = null,
+
+    // Stage 9: GitHub Live Workspace Plugin (OAuth Device Flow, Direct Repo/Branch Edit & Gists)
+    val githubLiveState: GitHubLiveWorkspaceState = GitHubLiveWorkspaceState(),
+    val pendingRemoteCommitPrompt: PendingRemoteCommitPrompt? = null,
+    val pendingRemoteConflictPrompt: PendingRemoteConflictPrompt? = null,
+
+    // Stage 10: Acode-Style External Plugin Store & Sandboxed Plugin Runtime (Zero APK Bloat)
+    val externalPluginStoreState: ExternalPluginStoreState = ExternalPluginStoreState()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

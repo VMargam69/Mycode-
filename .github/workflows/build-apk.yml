@@ -66,123 +66,31 @@ jobs:
           fi
           echo "Temporary debug keystore is ready."
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
-
-      - name: Verify debug APK
-        run: |
-          set -e
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: Expected APK missing or empty: $APK_PATH"
-            if [ -d "app/build/outputs/apk" ]; then
-              echo "Discovered APK files under app/build/outputs/apk:"
-              find app/build/outputs/apk -type f -name "*.apk" || true
-            fi
-            exit 1
-          fi
-          case "$APK_PATH" in
-            *.apk) ;;
-            *) echo "ERROR: File does not have .apk extension"; exit 1 ;;
-          esac
-          echo "Verified debug APK: $APK_PATH ($(stat -c%s "$APK_PATH") bytes)"
-
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Prepare APK release asset
-        id: prepare_release_asset
-        run: |
-          set -e
-          SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
-          TMP_RELEASE_DIR="$(mktemp -d)"
-          DEST_APK="${TMP_RELEASE_DIR}/app-debug.apk"
-          cp "$SRC_APK" "$DEST_APK"
-          if [ ! -f "$DEST_APK" ] || [ ! -s "$DEST_APK" ]; then
-            echo "ERROR: Prepared release asset is missing or empty."
-            exit 1
-          fi
-          echo "asset_path=${DEST_APK}" >> "$GITHUB_OUTPUT"
-
-      - name: Publish APK to GitHub Releases
-        id: publish_release
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ASSET_PATH: ${{ steps.prepare_release_asset.outputs.asset_path }}
-        run: |
-          set -e
-          gh --version
-          if [ ! -f "$ASSET_PATH" ] || [ ! -s "$ASSET_PATH" ]; then
-            echo "ERROR: Prepared APK missing or empty: $ASSET_PATH"
-            exit 1
-          fi
-          if [ "$(basename "$ASSET_PATH")" != "app-debug.apk" ]; then
-            echo "ERROR: Release asset filename must be exactly app-debug.apk"
-            exit 1
-          fi
-          RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
-          RELEASE_NOTES=$(cat <<EOF
-          Automatically generated debug APK built by GitHub Actions.
-
-          - Workflow Run Number: ${GITHUB_RUN_NUMBER}
-          - Workflow Run Attempt: ${GITHUB_RUN_ATTEMPT}
-          - Source Commit SHA: ${GITHUB_SHA}
-          - Purpose: Intended for testing only (not a Play Store production release).
-          - Signing: Signed only with a temporary debug keystore.
-          EOF
-          )
-          gh release create "$RELEASE_TAG" "$ASSET_PATH" \
-            --target "$GITHUB_SHA" \
-            --title "$RELEASE_TITLE" \
-            --notes "$RELEASE_NOTES" \
-            --latest
-
-      - name: Report APK download result
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH_OUTCOME: ${{ steps.publish_release.outcome }}
-        run: |
-          RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
-          if [ "$PUBLISH_OUTCOME" = "success" ]; then
-            RELEASE_URL="$(gh release view "$RELEASE_TAG" --json url --jq .url)"
-            echo "Release Tag: $RELEASE_TAG"
-            echo "Release Title: Debug APK Build #${GITHUB_RUN_NUMBER}"
-            echo "Release Page URL: $RELEASE_URL"
-            echo "APK Filename: app-debug.apk"
-            echo "DIRECT APK DOWNLOAD: $DIRECT_URL"
-            {
-              echo "### DIRECT APK DOWNLOAD"
-              echo ""
-              echo "$DIRECT_URL"
-              echo ""
-              echo "Backup GitHub Actions artifact \`app-debug-apk\` remains available."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::GitHub Release publishing failed, but the APK build succeeded and the GitHub Actions artifact 'app-debug-apk' remains available."
-            {
-              echo "### Release Publishing Warning"
-              echo ""
-              echo "GitHub Release publishing failed. The debug APK was built and uploaded as the backup Actions artifact \`app-debug-apk\`."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - name: Run JVM unit tests
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Build R8 previewRelease APK
         run: gradle :app:assemblePreviewRelease --stacktrace --no-daemon
 
-      - name: Verify 16 KB ELF page alignment on arm64-v8a
+      - name: Verify both APKs & 16 KB ELF page alignment
         run: |
           set -e
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          PREVIEW_APK="app/build/outputs/apk/previewRelease/app-previewRelease.apk"
+          for APK_PATH in "$PREVIEW_APK" "$DEBUG_APK"; do
+            if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+              echo "ERROR: Expected APK missing or empty: $APK_PATH"
+              if [ -d "app/build/outputs/apk" ]; then
+                find app/build/outputs/apk -type f -name "*.apk" || true
+              fi
+              exit 1
+            fi
+            echo "Verified APK: $APK_PATH ($(stat -c%s "$APK_PATH") bytes)"
+          done
+
           SO_PATH="$(find app/build/intermediates -path "*/arm64-v8a/libpatchforge_engine.so" 2>/dev/null | head -n 1 || true)"
           READELF="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk" -name llvm-readelf 2>/dev/null | head -n 1 || true)"
           if [ -n "$SO_PATH" ] && [ -n "$READELF" ]; then
@@ -195,9 +103,93 @@ jobs:
             fi
           fi
 
-      - name: Upload previewRelease APK artifact
+      - name: Upload previewRelease APK artifact (R8 ~5.5 MB)
         uses: actions/upload-artifact@v4
         with:
           name: app-previewRelease-apk
           path: app/build/outputs/apk/previewRelease/app-previewRelease.apk
           if-no-files-found: error
+
+      - name: Upload debug APK artifact (Backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Prepare dual APK release assets
+        id: prepare_release_assets
+        run: |
+          set -e
+          TMP_RELEASE_DIR="$(mktemp -d)"
+          DEST_PREVIEW="${TMP_RELEASE_DIR}/app-previewRelease.apk"
+          DEST_DEBUG="${TMP_RELEASE_DIR}/app-debug.apk"
+          cp "app/build/outputs/apk/previewRelease/app-previewRelease.apk" "$DEST_PREVIEW"
+          cp "app/build/outputs/apk/debug/app-debug.apk" "$DEST_DEBUG"
+          for F in "$DEST_PREVIEW" "$DEST_DEBUG"; do
+            if [ ! -f "$F" ] || [ ! -s "$F" ]; then
+              echo "ERROR: Prepared release asset is missing or empty: $F"
+              exit 1
+            fi
+          done
+          echo "preview_apk=${DEST_PREVIEW}" >> "$GITHUB_OUTPUT"
+          echo "debug_apk=${DEST_DEBUG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish dual APKs to GitHub Releases
+        id: publish_release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_APK: ${{ steps.prepare_release_assets.outputs.preview_apk }}
+          DEBUG_APK: ${{ steps.prepare_release_assets.outputs.debug_apk }}
+        run: |
+          set -e
+          gh --version
+          RELEASE_TAG="apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          RELEASE_TITLE="PatchForge IDE APK Build #${GITHUB_RUN_NUMBER}"
+          RELEASE_NOTES=$(cat <<EOF
+          Automatically generated PatchForge IDE APKs built by GitHub Actions (Java 21 + Gradle 9.3.1 + 16 KB ELF verified).
+
+          - **Primary Fast APK (R8 Optimized ~5.5 MB):** \`app-previewRelease.apk\`
+          - **Backup Debug APK:** \`app-debug.apk\`
+          - Workflow Run: #${GITHUB_RUN_NUMBER} (attempt ${GITHUB_RUN_ATTEMPT})
+          - Source Commit SHA: ${GITHUB_SHA}
+          - Signing: Signed with temporary debug keystore for preview/testing.
+          EOF
+          )
+          gh release create "$RELEASE_TAG" "$PREVIEW_APK" "$DEBUG_APK" \
+            --target "$GITHUB_SHA" \
+            --title "$RELEASE_TITLE" \
+            --notes "$RELEASE_NOTES" \
+            --latest
+
+      - name: Report APK download results
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_OUTCOME: ${{ steps.publish_release.outcome }}
+        run: |
+          RELEASE_TAG="apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          PREVIEW_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-previewRelease.apk"
+          DEBUG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+          if [ "$PUBLISH_OUTCOME" = "success" ]; then
+            RELEASE_URL="$(gh release view "$RELEASE_TAG" --json url --jq .url)"
+            echo "Release Page URL: $RELEASE_URL"
+            echo "DIRECT R8 PREVIEW APK: $PREVIEW_URL"
+            echo "DIRECT DEBUG APK: $DEBUG_URL"
+            {
+              echo "### DIRECT APK DOWNLOADS"
+              echo ""
+              echo "- **R8 Fast Preview APK (~5.5 MB):** $PREVIEW_URL"
+              echo "- **Debug Backup APK:** $DEBUG_URL"
+              echo ""
+              echo "Backup GitHub Actions artifacts \`app-previewRelease-apk\` and \`app-debug-apk\` remain available."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::GitHub Release publishing failed, but both APKs succeeded and are available in Actions artifacts."
+            {
+              echo "### Release Publishing Warning"
+              echo ""
+              echo "GitHub Release publishing failed. Both APKs are uploaded as Actions artifacts: \`app-previewRelease-apk\` and \`app-debug-apk\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
