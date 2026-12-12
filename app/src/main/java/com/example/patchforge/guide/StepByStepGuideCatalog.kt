@@ -28,7 +28,10 @@ enum class GuideScreenId {
     SPLASH_STUDIO,
     BUILD_FEATURES,
     GITHUB_LIVE_WORKSPACE,
-    EXTERNAL_PLUGIN_STORE
+    EXTERNAL_PLUGIN_STORE,
+    WELCOME_AND_BROWSER,
+    INTERACTIVE_TERMINAL,
+    LANGUAGE_MODES_PACK
 }
 
 enum class BeginnerMilestone(
@@ -541,6 +544,96 @@ object StepByStepGuideCatalog {
                     "Sandbox Permissions & Safety",
                     "ପ୍ରତ୍ୟେକ ପ୍ଲଗିନ୍‌ର ଅନୁମତି (editor.read/write) ସ୍ପଷ୍ଟ ଭାବେ ଦେଖାଯାଏ। କୌଣସି ପ୍ଲଗିନ୍ ଆପଣଙ୍କ GitHub ଟୋକେନ୍ ଦେଖିପାରିବ ନାହିଁ।",
                     "Inspect transparent permission badges before launching. Sandboxed plugins cannot access tokens, passwords, or device files."
+                )
+            )
+        ),
+        GuideScreenId.WELCOME_AND_BROWSER to ScreenGuide(
+            screenId = GuideScreenId.WELCOME_AND_BROWSER,
+            titleOdia = "ୱେଲ୍‌କମ୍ ଟ୍ୟାବ୍ ଓ ଫାଇଲ୍ ବ୍ରାଉଜର୍ ଗାଇଡ୍",
+            titleEn = "Welcome Tab & File Browser Guide",
+            summaryOdia = "ନୂଆ ଫାଇଲ୍, ନିକଟରେ ଖୋଲାଯାଇଥିବା ଫାଇଲ୍ ଏବଂ ବ୍ରେଡ୍‌କ୍ରମ୍ବ ଫୋଲ୍ଡର୍ ନ୍ୟାଭିଗେସନ୍ ସହଜରେ ବ୍ୟବହାର କରନ୍ତୁ।",
+            summaryEn = "Jump straight into recent files, start a terminal, change themes, or browse folders with clickable breadcrumbs.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ୱେଲ୍‌କମ୍ ଷ୍ଟାର୍ଟ ସ୍କ୍ରିନ୍",
+                    "Welcome Start Screen",
+                    "ସବୁ ଟ୍ୟାବ୍ ବନ୍ଦ ଥିଲେ କିମ୍ବା ⋮ > Welcome ଟ୍ୟାପ୍ କଲେ ନୂଆ ଫାଇଲ୍, Recent Files (15) ଏବଂ Terminal ତୁରନ୍ତ ମିଳିବ।",
+                    "Access New File, Recent Files (last 15), Terminal, Themes, and Plugins whenever no tab is open or via > Welcome."
+                ),
+                GuideStep(
+                    2,
+                    "ବ୍ରେଡ୍‌କ୍ରମ୍ବ ଫାଇଲ୍ ବ୍ରାଉଜର୍",
+                    "Breadcrumb Path Navigation",
+                    "ଉପରେ ଥିବା / workspace > app > src ପଥରେ ଟ୍ୟାପ୍ କରି ଯେକୌଣସି ଫୋଲ୍ଡର୍‌କୁ ତୁରନ୍ତ ଫେରନ୍ତୁ ଏବଂ '+' ଦବାଇ ନୂଆ ଫାଇଲ୍ ତିଆରି କରନ୍ତୁ।",
+                    "Tap any breadcrumb segment to jump back up folders, search files live, or use '+' to create files and folders."
+                ),
+                GuideStep(
+                    3,
+                    "ସୁରକ୍ଷିତ SAF ଡକ୍ୟୁମେଣ୍ଟ୍ ଇମ୍ପୋର୍ଟ",
+                    "Zero-Permission SAF Document Import",
+                    "ରୁଟ୍ ଫୋଲ୍ଡର୍‌ରେ ଥିବା 'Select document (SAF)' ଦବାଇ ବିନା ଷ୍ଟୋରେଜ୍ ପରମିଶନ୍‌ରେ ଯେକୌଣସି ଫାଇଲ୍ ୱାର୍କସ୍ପେସ୍‌କୁ ଆଣନ୍ତୁ।",
+                    "Tap Select document (SAF) at the workspace root to import any file safely without requesting broad storage permissions."
+                )
+            )
+        ),
+        GuideScreenId.INTERACTIVE_TERMINAL to ScreenGuide(
+            screenId = GuideScreenId.INTERACTIVE_TERMINAL,
+            titleOdia = "ଇଣ୍ଟରାକ୍ଟିଭ୍ ଟର୍ମିନାଲ୍ ଟ୍ୟାବ୍ ଗାଇଡ୍",
+            titleEn = "Interactive Terminal Tab Guide",
+            summaryOdia = "କୋଡ୍ ଟ୍ୟାବ୍ ପାଖରେ ସିଧା ଶେଲ୍ କମାଣ୍ଡ୍ ଚଲାନ୍ତୁ, ANSI ରଙ୍ଗ ଦେଖନ୍ତୁ ଏବଂ ଏକାଧିକ ଟର୍ମିନାଲ୍ ଖୋଲନ୍ତୁ।",
+            summaryEn = "Run interactive shell commands inside your active workspace with ANSI color output, command history, and extra keys.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଟର୍ମିନାଲ୍ ଟ୍ୟାବ୍ ଖୋଲନ୍ତୁ",
+                    "Open One or More Terminal Tabs",
+                    "⋮ > Interactive Terminal କିମ୍ବା > Terminal କମାଣ୍ଡ୍ ଦବାନ୍ତୁ। '+' ଦବାଇ Terminal 1, Terminal 2 ଖୋଲିପାରିବେ।",
+                    "Launch via ⋮ > Interactive Terminal or Command Palette > Terminal. Tap '+' to open additional Terminal tabs."
+                ),
+                GuideStep(
+                    2,
+                    "Extra-Keys ଓ କମାଣ୍ଡ୍ ହିଷ୍ଟ୍ରି",
+                    "Use Extra-Keys & Command History",
+                    "ତଳେ ଥିବା Tab, Ctrl, Ctrl+C, Esc, |, /, ~, - ଏବଂ ↑/↓ ବଟନ୍ ଦବାଇ ପୂର୍ବ 50ଟି କମାଣ୍ଡ୍ ସହଜରେ ଚଲାନ୍ତୁ।",
+                    "Use the tactile Extra-Keys bar for Tab, Ctrl+C, pipes, paths, and ↑/↓ navigation across your last 50 commands."
+                ),
+                GuideStep(
+                    3,
+                    "ଏରର୍ କପି ଓ ସୁରକ୍ଷିତ ବନ୍ଦ",
+                    "Copy for Gemini & Clean Cleanup",
+                    "କପି ବଟନ୍ ଦବାଇ ପାସୱାର୍ଡ-ମୁକ୍ତ ଟର୍ମିନାଲ୍ ଲଗ୍ Gemini ପାଇଁ କପି କରନ୍ତୁ। ଟ୍ୟାବ୍ ବନ୍ଦ କଲେ ପ୍ରୋସେସ୍ ଆପେ ବନ୍ଦ ହେବ।",
+                    "Tap Copy to share secret-scrubbed logs with Gemini. Closing a Terminal tab cleanly terminates its shell process."
+                )
+            )
+        ),
+        GuideScreenId.LANGUAGE_MODES_PACK to ScreenGuide(
+            screenId = GuideScreenId.LANGUAGE_MODES_PACK,
+            titleOdia = "ଅତିରିକ୍ତ ଭାଷା ମୋଡ୍ ଓ ମୋଡ୍ ପିକର୍ ଗାଇଡ୍",
+            titleEn = "Additional Language Modes & Picker Guide",
+            summaryOdia = "ଆପ୍ ସାଇଜ୍ ନ ବଢ଼ାଇ 25+ ଅତିରିକ୍ତ ପ୍ରୋଗ୍ରାମିଂ ଭାଷା (YAML, Python, Rust, Makefile, CMake) ଯୋଡ଼ନ୍ତୁ।",
+            summaryEn = "Unlock 25+ extra syntax modes via an external grammar_pack plugin and switch any file's mode in one tap.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "25+ ଭାଷା ପ୍ୟାକ୍ ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ",
+                    "Install the 25+ Language Modes Pack",
+                    "Plugin Store > ⋮ > Export Language Modes Pack ZIP ଦବାଇ ସେଭ୍ କରନ୍ତୁ ଓ '+' ଦବାଇ ଅଫଲାଇନ୍ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
+                    "In Plugin Store, open ⋮ > Export Language Modes Pack ZIP (25+) and import it with '+' — zero APK bloat!"
+                ),
+                GuideStep(
+                    2,
+                    "ସଠିକ୍ ଫାଇଲ୍ ନାମ ଚିହ୍ନଟ",
+                    "Automatic Filename & Extension Matching",
+                    "Makefile, CMakeLists.txt, Dockerfile, .gitignore ଏବଂ .yaml, .py, .rs, .sql, .dart ଆପେ ଚିହ୍ନଟ ହୁଏ।",
+                    "Exact filenames (Makefile, Dockerfile, .gitignore) and 25+ extensions auto-detect syntax automatically."
+                ),
+                GuideStep(
+                    3,
+                    "୧-ଟ୍ୟାପ୍ ମାନୁଆଲ୍ ମୋଡ୍ ପରିବର୍ତ୍ତନ",
+                    "1-Tap Manual Language Mode Override",
+                    "ତଳ ବାର୍‌ରେ ଥିବା ଭାଷା ପିଲ୍ କିମ୍ବା > Change Language Mode ଦବାଇ ଯେକୌଣସି ଫାଇଲ୍‌ର ସିଣ୍ଟାକ୍ସ ବଦଳାନ୍ତୁ କିମ୍ବା Auto କରନ୍ତୁ।",
+                    "Tap the language pill on the bottom status strip or run > Change Language Mode to override or reset to Auto."
                 )
             )
         )

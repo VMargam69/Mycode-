@@ -15,24 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
@@ -57,9 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
+import com.example.patchforge.extplugins.ExternalGrammarLoader
+import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ErrorSourceType
-import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.guide.GuideScreenId
 import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
@@ -67,7 +58,7 @@ import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.ui.components.AiPatcherSheet
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
 import com.example.patchforge.ui.components.AutopilotHubSheet
-import com.example.patchforge.ui.components.BeginnerWalkthroughCard
+import com.example.patchforge.ui.components.BreadcrumbFileBrowserSheet
 import com.example.patchforge.ui.components.BuildConsoleSheet
 import com.example.patchforge.ui.components.BuildFeaturesSheet
 import com.example.patchforge.ui.components.CommandPaletteSheet
@@ -77,6 +68,7 @@ import com.example.patchforge.ui.components.FileActionsSheet
 import com.example.patchforge.ui.components.GitHubWorkspaceSheet
 import com.example.patchforge.ui.components.GuideOverlaySheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
+import com.example.patchforge.ui.components.LanguageModePickerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.PluginStoreSheet
@@ -90,10 +82,14 @@ import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.SplashStudioSheet
 import com.example.patchforge.ui.components.SvgStudioSheet
+import com.example.patchforge.ui.components.TerminalTabView
+import com.example.patchforge.ui.components.WelcomeTabScreen
 import com.example.patchforge.ui.components.WorkflowPackSheet
 import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
 import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.ui.state.PatchForgeViewModel
+import com.example.patchforge.workspace.CodeLanguage
+import com.example.patchforge.workspace.EditorTabKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -112,7 +108,7 @@ fun PatchForgeIdeScreen(
     var pendingToolchainSlot by remember { mutableStateOf<ToolchainSlot?>(null) }
     var pendingArtifactExportPath by remember { mutableStateOf<String?>(null) }
     var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
-    var pendingExportThemeSample by remember { mutableStateOf(false) }
+    var pendingSamplePluginExportType by remember { mutableStateOf("web_tool") }
     var showQuickCreateFileDialog by remember { mutableStateOf(false) }
     var quickCreateFilePath by remember { mutableStateOf("") }
 
@@ -298,7 +294,21 @@ fun PatchForgeIdeScreen(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { destUri: Uri? ->
         if (destUri != null) {
-            viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = pendingExportThemeSample)
+            when (pendingSamplePluginExportType) {
+                "grammar_pack" -> viewModel.exportAdditionalLanguageModesPackZipToUri(destUri)
+                "theme" -> viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = true)
+                else -> viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = false)
+            }
+        }
+    }
+
+    // Stage 11: Breadcrumb File Browser root `Select document (SAF)` single-file import
+    val importSingleSafDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "imported_document.txt"
+            viewModel.importSingleSafDocumentIntoWorkspace(uri, name)
         }
     }
 
@@ -419,6 +429,9 @@ fun PatchForgeIdeScreen(
                 onOpenWorkflowPacks = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
                 onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() },
                 onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
+                onOpenWelcomeTab = viewModel::openWelcomeTab,
+                onOpenTerminalTab = { viewModel.openOrCreateTerminalTab(forceNew = false) },
+                onOpenBreadcrumbBrowser = { viewModel.openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
@@ -428,22 +441,57 @@ fun PatchForgeIdeScreen(
                 onCloseTab = viewModel::closeTab
             )
 
-            // Main Editor Canvas + Floating Status Toast
+            // Resolve active external grammar once for both SoraEditorHost & QuickSymbolBar pill
+            val activeTab = state.activeTab
+            val activeExternalGrammar = if (activeTab != null && activeTab.tabKind == EditorTabKind.CODE) {
+                val shouldCheckExternal = !activeTab.isLanguageOverridden || activeTab.manualGrammarModeId != null
+                if (shouldCheckExternal) {
+                    ExternalGrammarLoader.resolveGrammarForFile(
+                        fileName = activeTab.fileName,
+                        manualModeId = activeTab.manualGrammarModeId,
+                        allGrammars = state.externalPluginStoreState.allExternalGrammars,
+                        byFilename = state.externalPluginStoreState.externalGrammarsByFilename,
+                        byExt = state.externalPluginStoreState.externalGrammarsByExt
+                    )
+                } else null
+            } else null
+
+            // Main Editor / Welcome / Interactive Terminal Canvas + Floating Status Toast
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val activeTab = state.activeTab
                 when {
                     state.isLoading -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    activeTab != null -> {
-                        val activeExt = activeTab.fileName.substringAfterLast('.', "").lowercase()
-                        val matchedExternalGrammar = state.externalPluginStoreState.externalGrammarsByExt[activeExt]
+                    activeTab != null && activeTab.tabKind == EditorTabKind.TERMINAL -> {
+                        val session = activeTab.terminalSessionId?.let { state.terminalSessions[it] }
+                        if (session != null) {
+                            TerminalTabView(
+                                session = session,
+                                onSendCommand = { cmd -> viewModel.sendTerminalCommand(session.sessionId, cmd) },
+                                onSendRawInput = { raw -> viewModel.sendTerminalRawInput(session.sessionId, raw) },
+                                onHistoryPrevious = viewModel::terminalHistoryPrevious,
+                                onHistoryNext = viewModel::terminalHistoryNext,
+                                onInterrupt = { viewModel.interruptTerminalSession(session.sessionId) },
+                                onRestart = { viewModel.restartTerminalSession(session.sessionId) },
+                                onClear = { viewModel.clearTerminalSession(session.sessionId) },
+                                onCopyLogsForGemini = {
+                                    val tail = viewModel.extractTerminalLogsForGemini(session.sessionId)
+                                        .ifEmpty { listOf("Terminal session ${session.title} (no output)") }
+                                    copyScrubbedErrorToGemini(ErrorSourceType.BUILD, tail)
+                                },
+                                onNewTerminalTab = { viewModel.openOrCreateTerminalTab(forceNew = true) },
+                                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.INTERACTIVE_TERMINAL) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    activeTab != null && activeTab.tabKind == EditorTabKind.CODE -> {
                         SoraEditorHost(
                             filePath = activeTab.relativePath,
                             language = activeTab.language,
@@ -457,19 +505,38 @@ fun PatchForgeIdeScreen(
                             onCursorChanged = viewModel::onCursorChanged,
                             modifier = Modifier.fillMaxSize(),
                             externalTheme = state.externalPluginStoreState.activeThemeTokens,
-                            externalGrammar = matchedExternalGrammar
+                            externalGrammar = activeExternalGrammar
                         )
                     }
                     else -> {
-                        EmptyEditorWorkspaceState(
+                        // VS Code / Acode-style Welcome Start Screen (when no tabs open OR Welcome tab active)
+                        val installedThemes = state.externalPluginStoreState.installedPlugins
+                            .filter { it.enabled && it.pluginType == ExternalPluginType.THEME }
+                        WelcomeTabScreen(
+                            activeProjectName = state.activeProject?.name ?: "PatchForge Workspace",
+                            isNativeCppEngineActive = state.isUsingNativeEngine,
+                            recentFiles = state.persistedRecentFiles,
+                            activeThemeName = state.externalPluginStoreState.activeThemeTokens?.themeName,
+                            installedThemePlugins = installedThemes,
                             completedMilestones = state.completedMilestones,
                             guideLanguage = state.guideLanguage,
-                            onOpenExplorer = { scope.launch { drawerState.open() } },
-                            onImportZip = {
-                                importZipLauncher.launch(arrayOf("application/zip", "*/*"))
+                            onNewFile = {
+                                quickCreateFilePath = ""
+                                showQuickCreateFileDialog = true
                             },
+                            onOpenFileBrowser = { viewModel.openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER) },
+                            onImportProjectFolderOrZip = {
+                                importZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                            },
+                            onOpenTerminal = { viewModel.openOrCreateTerminalTab(forceNew = false) },
+                            onOpenRecentFile = viewModel::openRecentFileEntry,
+                            onOpenCommandPalette = { viewModel.openCommandPalette(true) },
+                            onOpenSettings = { viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES) },
+                            onApplyThemePlugin = viewModel::applyExternalThemePlugin,
+                            onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
+                            onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
+                            onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.WELCOME_AND_BROWSER) },
                             onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
-                            onOpenGuide = { viewModel.openGuide(GuideScreenId.AUTOPILOT_HUB) },
                             onSelectMilestone = { milestone ->
                                 when (milestone) {
                                     BeginnerMilestone.IMPORT_PROJECT -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
@@ -477,7 +544,8 @@ fun PatchForgeIdeScreen(
                                     BeginnerMilestone.TEST_APK -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
                                     BeginnerMilestone.PLAY_STORE_AAB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                                 }
-                            }
+                            },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -515,37 +583,45 @@ fun PatchForgeIdeScreen(
                 }
             }
 
-            // Stage 6 2-Row Swipeable Mobile Coding Bar (with imePadding & navigationBarsPadding)
-            QuickSymbolBar(
-                cursorLine = state.cursorLine,
-                cursorColumn = state.cursorColumn,
-                totalLines = state.totalLines,
-                engineLabel = if (state.isUsingNativeEngine) "⚡ C++17" else "JVM",
-                largeFileFastMode = state.largeFileFastMode,
-                wordWrapEnabled = state.wordWrapEnabled,
-                canUndo = state.canUndo,
-                canRedo = state.canRedo,
-                isBuildRunning = state.buildConsole.isRunning,
-                hasBuildLogs = state.buildConsole.logs.isNotEmpty(),
-                isActiveTabLayoutXml = state.isActiveTabLayoutXml,
-                onInsertSymbol = viewModel::insertSymbol,
-                onMoveCursor = viewModel::moveCursor,
-                onClearSelection = viewModel::clearEditorSelection,
-                onHideKeyboard = viewModel::hideSoftKeyboard,
-                onUndo = viewModel::performAtomicUndo,
-                onRedo = viewModel::performAtomicRedo,
-                onSaveActive = viewModel::saveActiveFile,
-                onOpenSearch = {
-                    viewModel.selectDrawerRailTab(DrawerRailTab.SEARCH)
-                    scope.launch { drawerState.open() }
-                },
-                onToggleFastMode = viewModel::toggleLargeFileFastMode,
-                onToggleWordWrap = viewModel::toggleWordWrap,
-                onOpenXmlPreview = viewModel::openXmlLayoutPreview,
-                onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
-                onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
-                onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) }
-            )
+            // Stage 6 2-Row Swipeable Mobile Coding Bar (hidden while Interactive Terminal is active so Terminal Extra-Keys Bar owns bottom space)
+            if (activeTab?.tabKind != EditorTabKind.TERMINAL) {
+                val langPillLabel = if (activeTab != null && activeTab.tabKind == EditorTabKind.CODE) {
+                    activeExternalGrammar?.displayName ?: activeTab.language.displayName
+                } else ""
+                QuickSymbolBar(
+                    cursorLine = state.cursorLine,
+                    cursorColumn = state.cursorColumn,
+                    totalLines = state.totalLines,
+                    engineLabel = if (state.isUsingNativeEngine) "⚡ C++17" else "JVM",
+                    largeFileFastMode = state.largeFileFastMode,
+                    wordWrapEnabled = state.wordWrapEnabled,
+                    canUndo = state.canUndo,
+                    canRedo = state.canRedo,
+                    isBuildRunning = state.buildConsole.isRunning,
+                    hasBuildLogs = state.buildConsole.logs.isNotEmpty(),
+                    isActiveTabLayoutXml = state.isActiveTabLayoutXml,
+                    onInsertSymbol = viewModel::insertSymbol,
+                    onMoveCursor = viewModel::moveCursor,
+                    onClearSelection = viewModel::clearEditorSelection,
+                    onHideKeyboard = viewModel::hideSoftKeyboard,
+                    onUndo = viewModel::performAtomicUndo,
+                    onRedo = viewModel::performAtomicRedo,
+                    onSaveActive = viewModel::saveActiveFile,
+                    onOpenSearch = {
+                        viewModel.selectDrawerRailTab(DrawerRailTab.SEARCH)
+                        scope.launch { drawerState.open() }
+                    },
+                    onToggleFastMode = viewModel::toggleLargeFileFastMode,
+                    onToggleWordWrap = viewModel::toggleWordWrap,
+                    onOpenXmlPreview = viewModel::openXmlLayoutPreview,
+                    onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
+                    onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
+                    onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
+                    activeLanguageModeLabel = langPillLabel,
+                    isLanguageModeOverridden = activeTab?.isLanguageOverridden == true,
+                    onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) }
+                )
+            }
         }
     }
 
@@ -879,7 +955,20 @@ fun PatchForgeIdeScreen(
                 },
                 onOpenInSvgStudio = { viewModel.openSheet(ActiveModalSheet.SVG_STUDIO) },
                 externalSnippets = state.externalPluginStoreState.externalSnippets,
-                onInsertExternalSnippet = viewModel::insertExternalPluginSnippet
+                onInsertExternalSnippet = viewModel::insertExternalPluginSnippet,
+                activeLanguageDisplayName = state.activeTab?.let { t ->
+                    val ext = if (!t.isLanguageOverridden || t.manualGrammarModeId != null) {
+                        ExternalGrammarLoader.resolveGrammarForFile(
+                            fileName = t.fileName,
+                            manualModeId = t.manualGrammarModeId,
+                            allGrammars = state.externalPluginStoreState.allExternalGrammars,
+                            byFilename = state.externalPluginStoreState.externalGrammarsByFilename,
+                            byExt = state.externalPluginStoreState.externalGrammarsByExt
+                        )
+                    } else null
+                    ext?.displayName ?: t.language.displayName
+                },
+                onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) }
             )
         }
         ActiveModalSheet.RUNNING_PROCESSES -> {
@@ -1049,12 +1138,16 @@ fun PatchForgeIdeScreen(
                     importExternalPluginZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
                 },
                 onExportSampleJsonFormatterZip = {
-                    pendingExportThemeSample = false
+                    pendingSamplePluginExportType = "web_tool"
                     exportSamplePluginZipLauncher.launch("sample-json-formatter.zip")
                 },
                 onExportSampleDraculaThemeZip = {
-                    pendingExportThemeSample = true
+                    pendingSamplePluginExportType = "theme"
                     exportSamplePluginZipLauncher.launch("sample-dracula-theme.zip")
+                },
+                onExportAdditionalLanguageModesZip = {
+                    pendingSamplePluginExportType = "grammar_pack"
+                    exportSamplePluginZipLauncher.launch("additional-language-modes.zip")
                 },
                 onTogglePluginEnabled = viewModel::toggleExternalPluginEnabled,
                 onUninstallPlugin = viewModel::uninstallExternalPlugin,
@@ -1064,6 +1157,50 @@ fun PatchForgeIdeScreen(
                 onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
                 onInsertSnippet = viewModel::insertExternalPluginSnippet,
                 onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.BREADCRUMB_FILE_BROWSER -> {
+            BreadcrumbFileBrowserSheet(
+                workspaceName = state.activeProject?.name ?: "PatchForge Workspace",
+                workspaceRootPath = state.activeProject?.rootPath,
+                onOpenFile = { relPath ->
+                    viewModel.dismissSheet()
+                    viewModel.openFile(relPath)
+                },
+                onCreateFile = viewModel::createNewFile,
+                onCreateFolder = viewModel::createNewFolder,
+                onSelectSafDocument = {
+                    importSingleSafDocLauncher.launch(arrayOf("*/*"))
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.WELCOME_AND_BROWSER) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.LANGUAGE_MODE_PICKER -> {
+            val codeTab = state.activeTab?.takeIf { it.tabKind == EditorTabKind.CODE }
+            val resolvedExt = codeTab?.let { t ->
+                if (!t.isLanguageOverridden || t.manualGrammarModeId != null) {
+                    ExternalGrammarLoader.resolveGrammarForFile(
+                        fileName = t.fileName,
+                        manualModeId = t.manualGrammarModeId,
+                        allGrammars = state.externalPluginStoreState.allExternalGrammars,
+                        byFilename = state.externalPluginStoreState.externalGrammarsByFilename,
+                        byExt = state.externalPluginStoreState.externalGrammarsByExt
+                    )
+                } else null
+            }
+            LanguageModePickerSheet(
+                activeFileName = codeTab?.fileName ?: "No code file open",
+                activeBuiltInLanguage = codeTab?.language ?: CodeLanguage.PLAIN,
+                activeExternalGrammar = resolvedExt,
+                isManualOverride = codeTab?.isLanguageOverridden == true,
+                externalGrammars = state.externalPluginStoreState.allExternalGrammars,
+                onSelectAutoDetect = viewModel::resetActiveTabLanguageToAuto,
+                onSelectBuiltIn = viewModel::overrideActiveTabLanguage,
+                onSelectExternal = viewModel::selectExternalGrammarMode,
+                onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
+                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.LANGUAGE_MODES_PACK) },
                 onDismiss = viewModel::dismissSheet
             )
         }
@@ -1151,75 +1288,6 @@ fun PatchForgeIdeScreen(
             guideLanguage = state.guideLanguage,
             onSelectLanguage = viewModel::setGuideLanguage,
             onDismiss = viewModel::dismissGuide
-        )
-    }
-}
-
-@Composable
-private fun EmptyEditorWorkspaceState(
-    completedMilestones: Set<BeginnerMilestone>,
-    guideLanguage: GuideLanguage,
-    onOpenExplorer: () -> Unit,
-    onImportZip: () -> Unit,
-    onOpenAutopilot: () -> Unit,
-    onOpenGuide: () -> Unit,
-    onSelectMilestone: (BeginnerMilestone) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
-    ) {
-        Icon(
-            imageVector = Icons.Default.Code,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(48.dp)
-        )
-        Text(
-            text = "PatchForge IDE",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = "Open a file, launch 1-Click Autopilot, or follow the 4-step guide below.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onOpenAutopilot,
-                modifier = Modifier.testTag("empty_open_autopilot_button")
-            ) {
-                Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(4.dp))
-                Text("⚡ Autopilot")
-            }
-            Button(
-                onClick = onOpenExplorer,
-                modifier = Modifier.testTag("empty_open_explorer_button")
-            ) {
-                Text("Files")
-            }
-            Button(
-                onClick = onImportZip,
-                modifier = Modifier.testTag("empty_import_zip_button")
-            ) {
-                Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(4.dp))
-                Text("ZIP")
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        BeginnerWalkthroughCard(
-            completedMilestones = completedMilestones,
-            guideLanguage = guideLanguage,
-            onSelectMilestone = onSelectMilestone,
-            onOpenAutopilot = onOpenAutopilot,
-            onOpenGuide = onOpenGuide
         )
     }
 }

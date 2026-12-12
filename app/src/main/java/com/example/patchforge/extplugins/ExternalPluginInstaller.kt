@@ -283,6 +283,21 @@ class ExternalPluginInstaller(private val pluginsRootDir: File) {
                 )
             }
 
+            if (manifest.pluginType == ExternalPluginType.GRAMMAR_PACK) {
+                for (lang in manifest.languages) {
+                    val langFile = File(contentRoot, lang.entry)
+                    if (!langFile.canonicalPath.startsWith(canonicalContent + File.separator) ||
+                        !langFile.exists() || !langFile.isFile
+                    ) {
+                        return Result.failure(
+                            IllegalArgumentException(
+                                "grammar_pack entry '${lang.entry}' for '${lang.name}' was not found inside the archive."
+                            )
+                        )
+                    }
+                }
+            }
+
             // Atomic install / upgrade into filesDir/plugins/<plugin_id>/
             val finalDir = File(pluginsRootDir, manifest.id)
             val canonicalRoot = pluginsRootDir.canonicalPath
@@ -476,6 +491,105 @@ class ExternalPluginInstaller(private val pluginsRootDir: File) {
         """.trimIndent()
 
         return packFilesToZip(mapOf("plugin.json" to manifest, "theme.json" to themeJson))
+    }
+
+    /**
+     * Generates an on-demand 25-language `grammar_pack` ZIP (`additional-language-modes.zip`)
+     * ready for instant offline `+` import into `filesDir/plugins/` with ZERO APK bloat.
+     */
+    fun buildAdditionalLanguageModesPackZipBytes(): ByteArray {
+        data class CompactLangDef(
+            val id: String,
+            val name: String,
+            val scope: String,
+            val exts: List<String>,
+            val filenames: List<String>,
+            val lineComment: String,
+            val blockStart: String,
+            val blockEnd: String,
+            val keywords: List<String>
+        )
+
+        val defs = listOf(
+            CompactLangDef("yaml", "YAML", "source.yaml", listOf("yaml", "yml"), emptyList(), "#", "", "", listOf("true", "false", "null", "yes", "no", "on", "off", "jobs", "steps", "runs-on", "uses", "with", "env", "name", "permissions")),
+            CompactLangDef("jsonc", "JSON with Comments", "source.json.comments", listOf("jsonc"), emptyList(), "//", "/*", "*/", listOf("true", "false", "null")),
+            CompactLangDef("jsonl", "JSON Lines", "source.jsonl", listOf("jsonl", "ndjson"), emptyList(), "", "", "", listOf("true", "false", "null")),
+            CompactLangDef("gitignore", "Git Ignore", "source.ignore", listOf("gitignore", "gitattributes", "dockerignore"), listOf(".gitignore", ".gitattributes", ".dockerignore"), "#", "", "", listOf("text", "binary", "eol", "lf", "crlf", "merge", "diff")),
+            CompactLangDef("makefile", "Makefile", "source.makefile", listOf("mk", "mak"), listOf("Makefile", "makefile", "GNUmakefile"), "#", "", "", listOf("all", "clean", "install", "PHONY", "ifeq", "ifneq", "ifdef", "endif", "else", "include", "export", "define", "endef")),
+            CompactLangDef("cmake", "CMake", "source.cmake", listOf("cmake"), listOf("CMakeLists.txt"), "#", "#[[", "]]", listOf("cmake_minimum_required", "project", "add_library", "add_executable", "target_link_libraries", "target_include_directories", "set", "find_package", "if", "elseif", "else", "endif", "foreach", "endforeach", "function", "endfunction", "message", "option")),
+            CompactLangDef("shell", "Shell / Bash", "source.shell", listOf("sh", "bash", "zsh", "env"), listOf(".bashrc", ".zshrc", ".profile", "gradlew"), "#", "", "", listOf("if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac", "in", "function", "return", "export", "local", "echo", "exit", "set", "trap", "source")),
+            CompactLangDef("python", "Python", "source.python", listOf("py", "pyi", "pyw"), emptyList(), "#", "\"\"\"", "\"\"\"", listOf("def", "class", "import", "from", "as", "return", "yield", "async", "await", "if", "elif", "else", "for", "while", "try", "except", "finally", "with", "pass", "break", "continue", "lambda", "True", "False", "None", "and", "or", "not", "in", "is")),
+            CompactLangDef("rust", "Rust", "source.rust", listOf("rs"), emptyList(), "//", "/*", "*/", listOf("fn", "let", "mut", "pub", "struct", "enum", "impl", "trait", "for", "while", "loop", "if", "else", "match", "use", "mod", "crate", "async", "await", "return", "const", "static", "unsafe", "where", "type", "Self", "self", "true", "false")),
+            CompactLangDef("sql", "SQL", "source.sql", listOf("sql", "ddl", "dml"), emptyList(), "--", "/*", "*/", listOf("SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "ALTER", "DROP", "JOIN", "LEFT", "RIGHT", "INNER", "ON", "GROUP", "BY", "ORDER", "ASC", "DESC", "LIMIT", "INDEX", "PRIMARY", "KEY", "NULL", "NOT", "AND", "OR", "AS")),
+            CompactLangDef("dart", "Dart / Flutter", "source.dart", listOf("dart"), emptyList(), "//", "/*", "*/", listOf("class", "abstract", "extends", "implements", "with", "mixin", "enum", "final", "const", "var", "late", "void", "async", "await", "Future", "Stream", "Widget", "BuildContext", "StatelessWidget", "StatefulWidget", "return", "if", "else", "for", "while", "switch", "case", "import", "package", "true", "false", "null")),
+            CompactLangDef("swift", "Swift", "source.swift", listOf("swift"), emptyList(), "//", "/*", "*/", listOf("func", "let", "var", "struct", "class", "enum", "protocol", "extension", "import", "if", "else", "guard", "switch", "case", "for", "while", "return", "async", "await", "throws", "try", "catch", "public", "private", "internal", "self", "nil", "true", "false")),
+            CompactLangDef("lua", "Lua", "source.lua", listOf("lua"), emptyList(), "--", "--[[", "]]", listOf("function", "local", "end", "if", "then", "else", "elseif", "for", "while", "do", "repeat", "until", "return", "break", "and", "or", "not", "in", "nil", "true", "false", "require")),
+            CompactLangDef("latex", "LaTeX", "text.tex.latex", listOf("tex", "sty", "cls", "bib"), emptyList(), "%", "", "", listOf("documentclass", "usepackage", "begin", "end", "section", "subsection", "title", "author", "maketitle", "textbf", "textit", "include", "input", "label", "ref", "cite")),
+            CompactLangDef("graphql", "GraphQL", "source.graphql", listOf("graphql", "gql"), emptyList(), "#", "", "", listOf("type", "query", "mutation", "subscription", "fragment", "on", "interface", "union", "enum", "input", "scalar", "schema", "directive", "extend", "implements", "true", "false", "null")),
+            CompactLangDef("svelte", "Svelte", "source.svelte", listOf("svelte"), emptyList(), "//", "<!--", "-->", listOf("script", "style", "export", "let", "const", "function", "import", "from", "if", "else", "each", "await", "then", "catch", "onMount", "derived", "state")),
+            CompactLangDef("solidity", "Solidity", "source.solidity", listOf("sol"), emptyList(), "//", "/*", "*/", listOf("pragma", "solidity", "contract", "interface", "library", "function", "modifier", "event", "struct", "enum", "mapping", "address", "uint256", "bool", "string", "memory", "storage", "calldata", "public", "private", "external", "internal", "view", "pure", "payable", "returns", "return", "require", "emit")),
+            CompactLangDef("zig", "Zig", "source.zig", listOf("zig"), emptyList(), "//", "", "", listOf("const", "var", "fn", "pub", "struct", "enum", "union", "error", "try", "catch", "defer", "errdefer", "if", "else", "switch", "while", "for", "return", "comptime", "inline", "test", "true", "false", "null", "undefined")),
+            CompactLangDef("terraform", "Terraform / HCL", "source.hcl", listOf("tf", "tfvars", "hcl"), emptyList(), "#", "/*", "*/", listOf("resource", "data", "variable", "output", "locals", "module", "provider", "terraform", "backend", "required_providers", "for_each", "count", "depends_on", "true", "false", "null")),
+            CompactLangDef("toml", "TOML", "source.toml", listOf("toml"), listOf("Cargo.toml", "pyproject.toml"), "#", "", "", listOf("true", "false", "versions", "libraries", "plugins", "bundles", "dependencies", "package", "name", "version")),
+            CompactLangDef("dockerfile", "Dockerfile", "source.dockerfile", listOf("dockerfile"), listOf("Dockerfile", "Containerfile"), "#", "", "", listOf("FROM", "AS", "RUN", "CMD", "ENTRYPOINT", "WORKDIR", "COPY", "ADD", "ENV", "ARG", "EXPOSE", "VOLUME", "USER", "LABEL", "HEALTHCHECK", "SHELL")),
+            CompactLangDef("assembly", "Assembly (ARM64/x86)", "source.asm", listOf("asm", "s", "S"), emptyList(), ";", "/*", "*/", listOf("mov", "ldr", "str", "add", "sub", "mul", "cmp", "b", "bl", "ret", "push", "pop", "call", "jmp", "je", "jne", "nop", "section", "global", "extern", "text", "data")),
+            CompactLangDef("asciidoc", "AsciiDoc", "text.asciidoc", listOf("adoc", "asciidoc", "asc"), emptyList(), "//", "////", "////", listOf("include", "ifdef", "ifndef", "endif", "NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION", "source")),
+            CompactLangDef("handlebars", "Handlebars", "text.html.handlebars", listOf("hbs", "handlebars"), emptyList(), "", "{{!", "}}", listOf("if", "else", "each", "with", "unless", "lookup", "log", "this")),
+            CompactLangDef("mustache", "Mustache", "text.html.mustache", listOf("mustache"), emptyList(), "", "{{!", "}}", listOf("section", "inverted", "partial"))
+        )
+
+        val files = LinkedHashMap<String, String>()
+        val langsManifestJson = defs.joinToString(",\n") { d ->
+            val extsJson = d.exts.joinToString(", ") { "\"${escapeJson(it)}\"" }
+            val filesJson = d.filenames.joinToString(", ") { "\"${escapeJson(it)}\"" }
+            """
+                {
+                  "id": "${escapeJson(d.id)}",
+                  "name": "${escapeJson(d.name)}",
+                  "extensions": [$extsJson],
+                  "filenames": [$filesJson],
+                  "entry": "grammars/${d.id}.tmLanguage.json"
+                }
+            """.trimIndent()
+        }
+
+        val manifest = """
+            {
+              "id": "community.additional-language-modes",
+              "name": "Additional Language Modes Pack (25+)",
+              "version": "1.0.0",
+              "author": "PatchForge Community",
+              "description": "Adds 25+ extra syntax modes (YAML, JSONC, Makefile, CMake, Python, Rust, SQL, Dart, Swift, Lua, LaTeX, GraphQL, Svelte, Solidity, Zig, Terraform, TOML, Dockerfile, Shell, Assembly, Handlebars, Mustache & more).",
+              "type": "grammar_pack",
+              "entry": "grammars/yaml.tmLanguage.json",
+              "icon": "🌐",
+              "permissions": [],
+              "minAppVersion": "1.0.0",
+              "languages": [
+                $langsManifestJson
+              ]
+            }
+        """.trimIndent()
+
+        files["plugin.json"] = manifest
+        for (d in defs) {
+            val extsJson = d.exts.joinToString(", ") { "\"${escapeJson(it)}\"" }
+            val kwJson = d.keywords.joinToString(", ") { "\"${escapeJson(it)}\"" }
+            files["grammars/${d.id}.tmLanguage.json"] = """
+                {
+                  "name": "${escapeJson(d.name)}",
+                  "scopeName": "${escapeJson(d.scope)}",
+                  "fileTypes": [$extsJson],
+                  "keywords": [$kwJson],
+                  "lineComment": "${escapeJson(d.lineComment)}",
+                  "blockCommentStart": "${escapeJson(d.blockStart)}",
+                  "blockCommentEnd": "${escapeJson(d.blockEnd)}",
+                  "patterns": []
+                }
+            """.trimIndent()
+        }
+
+        return packFilesToZip(files)
     }
 
     private fun packFilesToZip(files: Map<String, String>): ByteArray {

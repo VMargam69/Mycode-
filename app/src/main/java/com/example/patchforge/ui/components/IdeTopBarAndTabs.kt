@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
@@ -122,6 +123,9 @@ fun IdeTopBarAndTabs(
     onOpenWorkflowPacks: () -> Unit,
     onOpenGitHubLiveWorkspace: () -> Unit = {},
     onOpenPluginStore: () -> Unit = {},
+    onOpenWelcomeTab: () -> Unit = {},
+    onOpenTerminalTab: () -> Unit = {},
+    onOpenBreadcrumbBrowser: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -345,6 +349,30 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text(">_ Interactive Terminal") },
+                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenTerminalTab()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("🏠 Welcome Tab") },
+                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenWelcomeTab()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("📂 Breadcrumb File Browser") },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenBreadcrumbBrowser()
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Custom Workflow Packs") },
                         leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
@@ -525,6 +553,20 @@ fun IdeTopBarAndTabs(
                                     contentDescription = "Pinned tab",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(11.dp)
+                                )
+                            } else if (tab.isTerminalTab) {
+                                Icon(
+                                    imageVector = Icons.Default.Terminal,
+                                    contentDescription = "Interactive Terminal tab",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            } else if (tab.isWelcomeTab) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = "Welcome tab",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
                                 )
                             } else if (tab.isRemoteGitHubTab) {
                                 Icon(

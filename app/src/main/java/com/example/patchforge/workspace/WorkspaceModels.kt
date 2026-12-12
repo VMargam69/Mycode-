@@ -56,6 +56,12 @@ data class FileTreeNode(
     val children: List<FileTreeNode> = emptyList()
 )
 
+enum class EditorTabKind {
+    CODE,
+    TERMINAL,
+    WELCOME
+}
+
 data class OpenEditorTab(
     val relativePath: String,
     val fileName: String,
@@ -65,11 +71,21 @@ data class OpenEditorTab(
     val versionToken: Long = 0L,
     val isPinned: Boolean = false,
     val isReadOnly: Boolean = false,
-    val remoteOrigin: com.example.patchforge.github.live.RemoteTabOrigin? = null
+    val remoteOrigin: com.example.patchforge.github.live.RemoteTabOrigin? = null,
+    val tabKind: EditorTabKind = EditorTabKind.CODE,
+    val terminalSessionId: String? = null,
+    val manualGrammarModeId: String? = null,
+    val isLanguageOverridden: Boolean = false
 ) {
     val isDirty: Boolean
-        get() = content != savedContent
+        get() = tabKind == EditorTabKind.CODE && content != savedContent
 
     val isRemoteGitHubTab: Boolean
         get() = remoteOrigin != null
+
+    val isTerminalTab: Boolean
+        get() = tabKind == EditorTabKind.TERMINAL
+
+    val isWelcomeTab: Boolean
+        get() = tabKind == EditorTabKind.WELCOME
 }

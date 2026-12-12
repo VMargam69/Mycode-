@@ -34,7 +34,12 @@ enum class IdeCommandId {
     GITHUB_ACCOUNT,
     GITHUB_CLEAR_CACHE,
     OPEN_PLUGIN_STORE,
-    IMPORT_PLUGIN_ZIP
+    IMPORT_PLUGIN_ZIP,
+    OPEN_WELCOME_TAB,
+    OPEN_TERMINAL,
+    NEW_TERMINAL,
+    OPEN_BREADCRUMB_BROWSER,
+    CHANGE_LANGUAGE_MODE
 }
 
 @Immutable
@@ -259,6 +264,36 @@ object CommandPaletteMatcher {
             title = "Import Plugin ZIP",
             subtitle = "Install an offline external plugin from a local .zip archive",
             keywords = "import plugin zip offline local install"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_WELCOME_TAB,
+            title = "Welcome",
+            subtitle = "Open the PatchForge Welcome & Recent Files start tab",
+            keywords = "welcome start home recent files configure learn"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_TERMINAL,
+            title = "Terminal",
+            subtitle = "Focus or open an interactive shell Terminal tab in active workspace",
+            keywords = "terminal shell sh bash console command line cli"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.NEW_TERMINAL,
+            title = "New Terminal",
+            subtitle = "Open an additional interactive Terminal tab (Terminal 1, Terminal 2…)",
+            keywords = "new terminal shell tab split bash sh"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_BREADCRUMB_BROWSER,
+            title = "Open File Browser (Breadcrumbs)",
+            subtitle = "Navigate workspace folders with clickable breadcrumbs & SAF shortcut",
+            keywords = "file browser open folder breadcrumbs explorer saf"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.CHANGE_LANGUAGE_MODE,
+            title = "Change Language Mode",
+            subtitle = "Switch syntax highlighting mode (built-in or installed language pack)",
+            keywords = "change language mode syntax grammar yaml python rust kotlin auto"
         )
     )
 

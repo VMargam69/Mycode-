@@ -53,6 +53,13 @@ enum class ToolchainSlot(
         description = "ARM64 C++17 NDK + CMake + Ninja native toolchain (lzhiyong/termux-ndk compatible).",
         defaultDownloadUrl = "https://github.com/lzhiyong/termux-ndk/releases/latest",
         requiredMarkers = listOf("ndk-build", "cmake/bin/cmake")
+    ),
+    ALPINE_ROOTFS_OPTIONAL(
+        id = "alpine-rootfs-optional",
+        title = "Alpine Linux Rootfs (Optional)",
+        description = "On-demand lightweight Alpine ARM64 rootfs (~3.4 MB) for Terminal users. Never bundled in APK.",
+        defaultDownloadUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz",
+        requiredMarkers = listOf("etc/alpine-release")
     )
 }
 
@@ -183,9 +190,39 @@ class ToolchainManager(
 
     fun resolveLinuxRootfs(): String? {
         val dir = slotDir(ToolchainSlot.LINUX_SANDBOX)
-        return if (dir.exists() && findMarkerFile(dir, "etc/alpine-release") != null) {
-            dir.absolutePath
+        if (dir.exists() && findMarkerFile(dir, "etc/alpine-release") != null) {
+            return dir.absolutePath
+        }
+        val optDir = slotDir(ToolchainSlot.ALPINE_ROOTFS_OPTIONAL)
+        return if (optDir.exists() && findMarkerFile(optDir, "etc/alpine-release") != null) {
+            optDir.absolutePath
         } else null
+    }
+
+    /**
+     * Collects existing executable `bin/` directories from installed local toolchains
+     * (OpenJDK, Android SDK build-tools, NDK/CMake, Alpine rootfs) for the Interactive Terminal's `PATH`.
+     */
+    fun collectExecutableBinDirs(): List<String> {
+        val dirs = LinkedHashSet<String>()
+        resolveJavaHome()?.let { javaHome ->
+            File(javaHome, "bin").takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+        }
+        resolveAapt2Path()?.let { aapt2 ->
+            File(aapt2).parentFile?.takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+        }
+        resolveNdkHome()?.let { ndkHome ->
+            File(ndkHome).takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+            File(ndkHome, "cmake/bin").takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+        }
+        resolveProotBinary()?.let { proot ->
+            File(proot).parentFile?.takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+        }
+        resolveLinuxRootfs()?.let { rootfs ->
+            File(rootfs, "bin").takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+            File(rootfs, "usr/bin").takeIf { it.isDirectory }?.let { dirs.add(it.absolutePath) }
+        }
+        return dirs.toList()
     }
 
     /**

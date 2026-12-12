@@ -38,6 +38,8 @@ class LocalPreferencesStore(private val context: Context) {
         val COMPLETED_MILESTONES = stringPreferencesKey("beginner_milestones_csv")
         val EXTERNAL_PLUGIN_REGISTRY_URL = stringPreferencesKey("external_plugin_registry_url")
         val ACTIVE_EXTERNAL_THEME_ID = stringPreferencesKey("active_external_theme_plugin_id")
+        val RECENT_FILES_JSON = stringPreferencesKey("recent_files_mru_json")
+        val TERMINAL_HISTORY_JSON = stringPreferencesKey("terminal_command_history_json")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -72,6 +74,26 @@ class LocalPreferencesStore(private val context: Context) {
 
     val activeExternalThemeIdFlow: Flow<String?> = context.patchForgeDataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_EXTERNAL_THEME_ID]?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    val recentFilesJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.RECENT_FILES_JSON].orEmpty()
+    }
+
+    val terminalHistoryJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.TERMINAL_HISTORY_JSON].orEmpty()
+    }
+
+    suspend fun setRecentFilesJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.RECENT_FILES_JSON] = rawJson
+        }
+    }
+
+    suspend fun setTerminalHistoryJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.TERMINAL_HISTORY_JSON] = rawJson
+        }
     }
 
     suspend fun setExternalPluginRegistryUrl(url: String) {

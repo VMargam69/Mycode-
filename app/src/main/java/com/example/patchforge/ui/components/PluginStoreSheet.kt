@@ -119,6 +119,7 @@ fun PluginStoreSheet(
     onImportLocalZip: () -> Unit,
     onExportSampleJsonFormatterZip: () -> Unit,
     onExportSampleDraculaThemeZip: () -> Unit,
+    onExportAdditionalLanguageModesZip: () -> Unit = {},
     onTogglePluginEnabled: (String, Boolean) -> Unit,
     onUninstallPlugin: (String) -> Unit,
     onApplyThemePlugin: (String) -> Unit,
@@ -271,6 +272,14 @@ fun PluginStoreSheet(
                             onClick = {
                                 overflowExpanded = false
                                 onExportSampleDraculaThemeZip()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export Language Modes Pack ZIP (25+)", color = ObsidianTextPrimary, fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Code, null, tint = ObsidianAccentEmerald, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                overflowExpanded = false
+                                onExportAdditionalLanguageModesZip()
                             }
                         )
                         HorizontalDivider(color = ObsidianBorder)
@@ -658,7 +667,7 @@ private fun handleQuickPluginAction(
         ExternalPluginType.WEB_TOOL -> onLaunchWebToolPlugin(plugin.id)
         ExternalPluginType.SNIPPETS -> onOpenSnippetsPicker()
         ExternalPluginType.WORKFLOW -> onApplyWorkflowPlugin(plugin)
-        ExternalPluginType.GRAMMAR -> Unit
+        ExternalPluginType.GRAMMAR, ExternalPluginType.GRAMMAR_PACK -> Unit
     }
 }
 
@@ -731,7 +740,7 @@ private fun ExplorePluginCard(
                     modifier = Modifier.testTag("explore_plugin_open_${entry.id}")
                 ) {
                     Icon(
-                        imageVector = if (installed.pluginType == ExternalPluginType.GRAMMAR) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                        imageVector = if (installed.pluginType == ExternalPluginType.GRAMMAR || installed.pluginType == ExternalPluginType.GRAMMAR_PACK) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
                         contentDescription = "Launch or apply ${entry.name}",
                         tint = ObsidianAccentEmerald
                     )
@@ -796,7 +805,7 @@ private fun InstalledPluginCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (plugin.enabled && plugin.pluginType != ExternalPluginType.GRAMMAR) {
+            if (plugin.enabled && plugin.pluginType != ExternalPluginType.GRAMMAR && plugin.pluginType != ExternalPluginType.GRAMMAR_PACK) {
                 IconButton(
                     onClick = onQuickAction,
                     modifier = Modifier.testTag("installed_plugin_run_${plugin.id}")
@@ -933,7 +942,7 @@ private fun PluginDetailDialog(
                         OutlinedButton(onClick = onResetDefaultTheme) {
                             Text("Reset Theme", fontSize = 12.sp)
                         }
-                    } else if (installedPlugin.enabled && installedPlugin.pluginType != ExternalPluginType.GRAMMAR) {
+                    } else if (installedPlugin.enabled && installedPlugin.pluginType != ExternalPluginType.GRAMMAR && installedPlugin.pluginType != ExternalPluginType.GRAMMAR_PACK) {
                         Button(
                             onClick = { onLaunchOrApply(installedPlugin) },
                             colors = ButtonDefaults.buttonColors(containerColor = ObsidianAccentEmerald)
@@ -1002,6 +1011,7 @@ private fun defaultIconFor(type: ExternalPluginType?): String = when (type) {
     ExternalPluginType.WEB_TOOL -> "🧩"
     ExternalPluginType.SNIPPETS -> "⚡"
     ExternalPluginType.GRAMMAR -> "🔤"
+    ExternalPluginType.GRAMMAR_PACK -> "🌐"
     ExternalPluginType.WORKFLOW -> "☁️"
     null -> "📦"
 }

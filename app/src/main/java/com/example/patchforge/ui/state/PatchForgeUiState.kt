@@ -32,12 +32,14 @@ import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.terminal.TerminalSessionUiState
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
 import com.example.patchforge.workflows.InstalledWorkflowPack
 import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
+import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.WorkspaceProject
 
 enum class ActiveModalSheet {
@@ -62,7 +64,9 @@ enum class ActiveModalSheet {
     SPLASH_STUDIO,
     BUILD_FEATURES,
     GITHUB_LIVE_WORKSPACE,
-    PLUGIN_STORE
+    PLUGIN_STORE,
+    BREADCRUMB_FILE_BROWSER,
+    LANGUAGE_MODE_PICKER
 }
 
 data class PatchForgeUiState(
@@ -165,7 +169,12 @@ data class PatchForgeUiState(
     val pendingRemoteConflictPrompt: PendingRemoteConflictPrompt? = null,
 
     // Stage 10: Acode-Style External Plugin Store & Sandboxed Plugin Runtime (Zero APK Bloat)
-    val externalPluginStoreState: ExternalPluginStoreState = ExternalPluginStoreState()
+    val externalPluginStoreState: ExternalPluginStoreState = ExternalPluginStoreState(),
+
+    // Stage 11: Welcome Tab Recent Files, Interactive Terminal Sessions & Language Mode Picker
+    val persistedRecentFiles: List<RecentFileEntry> = emptyList(),
+    val terminalSessions: Map<String, TerminalSessionUiState> = emptyMap(),
+    val terminalCommandHistory: List<String> = emptyList()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

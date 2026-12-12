@@ -100,11 +100,16 @@ import com.example.patchforge.store.FeatureCodeSnippet
 import com.example.patchforge.store.FeatureDependency
 import com.example.patchforge.store.FeaturePermission
 import com.example.patchforge.store.FeatureStoreCatalog
+import com.example.patchforge.terminal.TerminalCommandHistory
+import com.example.patchforge.terminal.TerminalSessionManager
 import com.example.patchforge.wizard.ProjectWizardGenerator
 import com.example.patchforge.wizard.ProjectWizardSpec
 import com.example.patchforge.workspace.CodeLanguage
+import com.example.patchforge.workspace.EditorTabKind
 import com.example.patchforge.workspace.FileTreeFlattener
 import com.example.patchforge.workspace.OpenEditorTab
+import com.example.patchforge.workspace.RecentFileEntry
+import com.example.patchforge.workspace.RecentFilesManager
 import com.example.patchforge.workspace.WorkspaceProject
 import com.example.patchforge.workspace.ZipWorkspaceManager
 import kotlinx.coroutines.Dispatchers
@@ -176,6 +181,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private var alertIdCounter: Long = 0L
     private var versionCounter: Long = 1L
     private var lastRecordedResultRef: BuildPluginResult? = null
+    private val terminalCommandHistory = TerminalCommandHistory()
+    private val terminalSessionManager = TerminalSessionManager { updatedSession ->
+        _uiState.update { s ->
+            s.copy(terminalSessions = s.terminalSessions + (updatedSession.sessionId to updatedSession))
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -256,6 +267,28 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 refreshInstalledExternalPlugins()
             }
         }
+        viewModelScope.launch {
+            prefsStore.recentFilesJsonFlow.collect { rawJson ->
+                val pruned = withContext(Dispatchers.IO) {
+                    val parsed = RecentFilesManager.parseFromJson(rawJson)
+                    val projectRoots = linkedMapOf<String, File>()
+                    workspacesRoot.listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+                        projectRoots[dir.name] = dir
+                    }
+                    _uiState.value.projects.forEach { proj ->
+                        projectRoots[proj.id] = File(proj.rootPath)
+                    }
+                    RecentFilesManager.pruneMissing(parsed, projectRoots)
+                }
+                _uiState.update { it.copy(persistedRecentFiles = pruned) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.terminalHistoryJsonFlow.collect { rawJson ->
+                terminalCommandHistory.loadFromJson(rawJson)
+                _uiState.update { it.copy(terminalCommandHistory = terminalCommandHistory.entries()) }
+            }
+        }
 
         refreshToolchains()
         refreshWorkflowPacks()
@@ -267,6 +300,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         super.onCleared()
         deviceFlowJob?.cancel()
         stopLogcatStream()
+        terminalSessionManager.closeAllSessions()
         networkMonitor.stop()
     }
 
@@ -514,6 +548,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     recentFilePaths = pushRecentFile(state.recentFilePaths, relativePath)
                 )
             }
+            recordPersistedRecentFile(project, relativePath)
             if (jumpToLineAfterOpen != null) {
                 delay(120L)
                 jumpToLine(jumpToLineAfterOpen)
@@ -551,6 +586,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun closeTab(relativePath: String) {
+        val closingTab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
+        val termId = closingTab?.terminalSessionId
+        if (termId != null) {
+            terminalSessionManager.closeSession(termId)
+        }
         _uiState.update { state ->
             val remaining = state.openTabs.filterNot { it.relativePath == relativePath }
             val nextActive = if (state.activeTabPath == relativePath) {
@@ -558,7 +598,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 state.activeTabPath
             }
-            state.copy(openTabs = remaining, activeTabPath = nextActive)
+            val updatedSessions = if (termId != null) state.terminalSessions - termId else state.terminalSessions
+            state.copy(
+                openTabs = remaining,
+                activeTabPath = nextActive,
+                terminalSessions = updatedSessions
+            )
         }
     }
 
@@ -2272,11 +2317,52 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             state.copy(
                 openTabs = state.openTabs.map { tab ->
-                    if (tab.relativePath == activePath) tab.copy(language = language) else tab
+                    if (tab.relativePath == activePath) {
+                        tab.copy(
+                            language = language,
+                            manualGrammarModeId = null,
+                            isLanguageOverridden = true
+                        )
+                    } else tab
                 }
             )
         }
-        showMessage("Syntax switched to ${language.displayName}")
+        showMessage("Language mode switched to ${language.displayName}")
+    }
+
+    fun selectExternalGrammarMode(spec: ExternalGrammarSpec) {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs.map { tab ->
+                    if (tab.relativePath == activePath) {
+                        tab.copy(
+                            manualGrammarModeId = spec.id,
+                            isLanguageOverridden = true
+                        )
+                    } else tab
+                }
+            )
+        }
+        showMessage("Language mode switched to ${spec.displayName} (Plugin)")
+    }
+
+    fun resetActiveTabLanguageToAuto() {
+        val activePath = _uiState.value.activeTabPath ?: return
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs.map { tab ->
+                    if (tab.relativePath == activePath) {
+                        tab.copy(
+                            language = CodeLanguage.fromFileName(tab.fileName),
+                            manualGrammarModeId = null,
+                            isLanguageOverridden = false
+                        )
+                    } else tab
+                }
+            )
+        }
+        showMessage("Language mode reset to Auto-Detect")
     }
 
     fun convertActiveFileNewLineMode(targetMode: NewLineMode) {
@@ -2399,6 +2485,20 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 clearGitHubLiveCache()
             }
             IdeCommandId.OPEN_PLUGIN_STORE -> openSheet(ActiveModalSheet.PLUGIN_STORE)
+            IdeCommandId.OPEN_WELCOME_TAB -> {
+                dismissSheet()
+                openWelcomeTab()
+            }
+            IdeCommandId.OPEN_TERMINAL -> {
+                dismissSheet()
+                openOrCreateTerminalTab(forceNew = false)
+            }
+            IdeCommandId.NEW_TERMINAL -> {
+                dismissSheet()
+                openOrCreateTerminalTab(forceNew = true)
+            }
+            IdeCommandId.OPEN_BREADCRUMB_BROWSER -> openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER)
+            IdeCommandId.CHANGE_LANGUAGE_MODE -> openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
@@ -4605,6 +4705,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 var resolvedTheme: ExternalThemeTokens? = null
                 val allSnippets = mutableListOf<ExternalSnippetItem>()
                 val grammarsByExt = LinkedHashMap<String, ExternalGrammarSpec>()
+                val grammarsByFilename = LinkedHashMap<String, ExternalGrammarSpec>()
+                val allGrammars = mutableListOf<ExternalGrammarSpec>()
 
                 for (plugin in installed) {
                     if (!plugin.enabled) continue
@@ -4631,26 +4733,28 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                                 ).getOrNull()?.let { allSnippets.addAll(it) }
                             }
                         }
-                        ExternalPluginType.GRAMMAR -> {
-                            val raw = externalPluginInstaller.readPluginFileUtf8(plugin, plugin.manifest.entry)
-                            if (raw != null) {
-                                ExternalGrammarLoader.parseTmLanguageJson(
-                                    pluginId = plugin.id,
-                                    pluginName = plugin.manifest.name,
-                                    rawJson = raw
-                                ).getOrNull()?.let { spec ->
-                                    spec.fileExtensions.forEach { ext -> grammarsByExt[ext] = spec }
+                        ExternalPluginType.GRAMMAR, ExternalPluginType.GRAMMAR_PACK -> {
+                            val specs = ExternalGrammarLoader.loadGrammarsFromPlugin(plugin) { rel ->
+                                externalPluginInstaller.readPluginFileUtf8(plugin, rel)
+                            }
+                            for (spec in specs) {
+                                allGrammars.add(spec)
+                                spec.fileExtensions.forEach { ext -> grammarsByExt[ext.lowercase()] = spec }
+                                spec.exactFilenames.forEach { fn ->
+                                    grammarsByFilename[fn] = spec
+                                    grammarsByFilename[fn.lowercase()] = spec
                                 }
                             }
                         }
                         else -> Unit
                     }
                 }
-                Triple(installed, resolvedTheme, allSnippets to grammarsByExt)
+                Triple(installed, resolvedTheme, Triple(allSnippets, grammarsByExt, grammarsByFilename to allGrammars))
             }
 
-            val (installed, themeTokens, snipsAndGrammars) = loaded
-            val (snippets, grammars) = snipsAndGrammars
+            val (installed, themeTokens, rest) = loaded
+            val (snippets, grammarsByExt, fnAndAll) = rest
+            val (grammarsByFilename, allGrammars) = fnAndAll
             _uiState.update { s ->
                 val effectiveThemeId = if (themeTokens != null) s.externalPluginStoreState.activeThemePluginId else null
                 s.copy(
@@ -4659,7 +4763,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         activeThemePluginId = effectiveThemeId,
                         activeThemeTokens = themeTokens,
                         externalSnippets = snippets,
-                        externalGrammarsByExt = grammars
+                        externalGrammarsByExt = grammarsByExt,
+                        externalGrammarsByFilename = grammarsByFilename,
+                        allExternalGrammars = allGrammars
                     )
                 )
             }
@@ -5081,6 +5187,179 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage("Exported sample plugin ZIP — tap '+' in Plugin Store to import offline!")
             }.onFailure { err ->
                 showMessage(err.message ?: "Failed to export sample plugin ZIP.")
+            }
+        }
+    }
+
+    fun exportAdditionalLanguageModesPackZipToUri(destUri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = externalPluginInstaller.buildAdditionalLanguageModesPackZipBytes()
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("Could not open destination file for Language Modes Pack ZIP.")
+                }
+            }
+            res.onSuccess {
+                showMessage("Exported 25+ Language Modes Pack ZIP — tap '+' in Plugin Store to import offline!")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to export Language Modes Pack ZIP.")
+            }
+        }
+    }
+
+    // === Stage 11: Welcome Tab, Persisted Recent Files, Breadcrumb Browser SAF & Interactive Terminal ===
+
+    private fun recordPersistedRecentFile(project: WorkspaceProject, relativePath: String) {
+        viewModelScope.launch {
+            val updated = RecentFilesManager.recordOpened(
+                existing = _uiState.value.persistedRecentFiles,
+                entry = RecentFileEntry(
+                    projectId = project.id,
+                    projectName = project.name,
+                    relativePath = relativePath,
+                    fileName = relativePath.substringAfterLast('/'),
+                    openedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(persistedRecentFiles = updated) }
+            prefsStore.setRecentFilesJson(RecentFilesManager.serializeToJson(updated))
+        }
+    }
+
+    fun openWelcomeTab() {
+        val welcomeKey = "__patchforge_welcome__"
+        val existing = _uiState.value.openTabs.firstOrNull { it.relativePath == welcomeKey }
+        if (existing != null) {
+            _uiState.update { it.copy(activeTabPath = welcomeKey) }
+            return
+        }
+        val tab = OpenEditorTab(
+            relativePath = welcomeKey,
+            fileName = "Welcome",
+            language = CodeLanguage.PLAIN,
+            content = "",
+            savedContent = "",
+            tabKind = EditorTabKind.WELCOME
+        )
+        _uiState.update { state ->
+            state.copy(
+                openTabs = listOf(tab) + state.openTabs,
+                activeTabPath = welcomeKey
+            )
+        }
+    }
+
+    fun openRecentFileEntry(entry: RecentFileEntry) {
+        val current = _uiState.value.activeProject
+        if (current != null && current.id == entry.projectId) {
+            openFile(entry.relativePath)
+            return
+        }
+        val targetProject = _uiState.value.projects.firstOrNull { it.id == entry.projectId }
+        if (targetProject == null) {
+            showMessage("Workspace '${entry.projectName}' is no longer available.")
+            return
+        }
+        viewModelScope.launch {
+            loadProject(targetProject, openDefaultFile = false)
+            delay(180L)
+            openFile(entry.relativePath)
+        }
+    }
+
+    fun openOrCreateTerminalTab(forceNew: Boolean = false) {
+        if (!forceNew) {
+            val existing = _uiState.value.openTabs.firstOrNull { it.isTerminalTab }
+            if (existing != null) {
+                _uiState.update { it.copy(activeTabPath = existing.relativePath) }
+                return
+            }
+        }
+        val workDir = _uiState.value.activeProject?.rootPath?.let { File(it) } ?: workspacesRoot
+        val extraBins = toolchainManager.collectExecutableBinDirs()
+        val session = terminalSessionManager.createSession(
+            workingDir = workDir,
+            extraBinDirs = extraBins
+        )
+        val tabKey = "__terminal_${session.sessionId}__"
+        val tab = OpenEditorTab(
+            relativePath = tabKey,
+            fileName = session.title,
+            language = CodeLanguage.PLAIN,
+            content = "",
+            savedContent = "",
+            tabKind = EditorTabKind.TERMINAL,
+            terminalSessionId = session.sessionId
+        )
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs + tab,
+                activeTabPath = tabKey,
+                terminalSessions = state.terminalSessions + (session.sessionId to session)
+            )
+        }
+    }
+
+    fun sendTerminalCommand(sessionId: String, command: String) {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return
+        val updatedHistory = terminalCommandHistory.record(trimmed)
+        _uiState.update { it.copy(terminalCommandHistory = updatedHistory) }
+        viewModelScope.launch {
+            prefsStore.setTerminalHistoryJson(terminalCommandHistory.serializeToJson())
+        }
+        terminalSessionManager.sendCommand(sessionId, trimmed)
+    }
+
+    fun sendTerminalRawInput(sessionId: String, raw: String) {
+        terminalSessionManager.sendRawInput(sessionId, raw)
+    }
+
+    fun terminalHistoryPrevious(currentDraft: String): String? =
+        terminalCommandHistory.previous(currentDraft)
+
+    fun terminalHistoryNext(): String? =
+        terminalCommandHistory.next()
+
+    fun interruptTerminalSession(sessionId: String) {
+        terminalSessionManager.interruptSession(sessionId)
+    }
+
+    fun restartTerminalSession(sessionId: String) {
+        terminalSessionManager.restartSession(sessionId)
+    }
+
+    fun clearTerminalSession(sessionId: String) {
+        terminalSessionManager.clearOutput(sessionId)
+    }
+
+    fun extractTerminalLogsForGemini(sessionId: String): List<String> =
+        terminalSessionManager.extractRecentLogs(sessionId)
+
+    fun importSingleSafDocumentIntoWorkspace(uri: Uri, displayName: String) {
+        val project = _uiState.value.activeProject ?: return
+        val safeName = displayName.trim().replace('/', '_').replace('\\', '_').ifBlank { "imported_file.txt" }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Could not read selected SAF document.")
+                    val text = String(bytes, StandardCharsets.UTF_8)
+                    val root = File(project.rootPath)
+                    ZipWorkspaceManager.writeFileAtomic(root, safeName, text)
+                    safeName
+                }
+            }
+            result.onSuccess { relPath ->
+                refreshFileTree()
+                dismissSheet()
+                openFile(relPath)
+                showMessage("Imported $relPath into workspace")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to import SAF document.")
             }
         }
     }

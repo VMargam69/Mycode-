@@ -55,6 +55,7 @@
 -keep class com.example.patchforge.svg.** { *; }
 -keep class com.example.patchforge.splash.** { *; }
 -keep class com.example.patchforge.extplugins.** { *; }
+-keep class com.example.patchforge.terminal.** { *; }
 
 # 6. Keep @JavascriptInterface methods for Sandboxed External Web Tool Plugins
 -keepattributes JavascriptInterface

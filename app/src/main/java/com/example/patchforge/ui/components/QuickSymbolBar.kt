@@ -102,6 +102,9 @@ fun QuickSymbolBar(
     onOpenProBuildDashboard: () -> Unit,
     onOpenBuildConsole: () -> Unit,
     onOpenSelectionTools: () -> Unit,
+    activeLanguageModeLabel: String = "",
+    isLanguageModeOverridden: Boolean = false,
+    onOpenLanguageModePicker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -157,6 +160,14 @@ fun QuickSymbolBar(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary
             )
+            if (activeLanguageModeLabel.isNotBlank()) {
+                StatusChip(
+                    label = if (isLanguageModeOverridden) "$activeLanguageModeLabel*" else activeLanguageModeLabel,
+                    highlighted = isLanguageModeOverridden,
+                    tag = "status_language_mode_pill",
+                    onClick = onOpenLanguageModePicker
+                )
+            }
             StatusChip(
                 label = if (largeFileFastMode) "Fast:ON" else "Fast",
                 highlighted = largeFileFastMode,

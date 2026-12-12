@@ -114,7 +114,9 @@ fun FileActionsSheet(
     onShareActiveFile: () -> Unit,
     onOpenInSvgStudio: () -> Unit = {},
     externalSnippets: List<ExternalSnippetItem> = emptyList(),
-    onInsertExternalSnippet: (ExternalSnippetItem) -> Unit = {}
+    onInsertExternalSnippet: (ExternalSnippetItem) -> Unit = {},
+    activeLanguageDisplayName: String? = null,
+    onOpenLanguageModePicker: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -317,10 +319,17 @@ fun FileActionsSheet(
                     )
                     PowerToolChip(
                         icon = Icons.Default.Code,
-                        label = "Syntax: ${activeTab.language.badge}",
+                        label = "Mode: ${activeLanguageDisplayName ?: activeTab.language.badge}",
                         tag = "power_tool_syntax",
-                        active = showLanguagePicker,
-                        onClick = { showLanguagePicker = !showLanguagePicker }
+                        active = showLanguagePicker || activeTab.isLanguageOverridden,
+                        onClick = {
+                            if (onOpenLanguageModePicker != null) {
+                                onDismiss()
+                                onOpenLanguageModePicker()
+                            } else {
+                                showLanguagePicker = !showLanguagePicker
+                            }
+                        }
                     )
                     PowerToolChip(
                         icon = Icons.Default.SwapVert,

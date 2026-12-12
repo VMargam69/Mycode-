@@ -7,6 +7,7 @@ enum class ExternalPluginType(val wireName: String, val label: String, val categ
     WEB_TOOL("web_tool", "Web Tool", "Tools"),
     SNIPPETS("snippets", "Snippets", "Snippets"),
     GRAMMAR("grammar", "Grammar", "Grammars"),
+    GRAMMAR_PACK("grammar_pack", "Language Pack", "Grammars"),
     WORKFLOW("workflow", "Workflow", "Workflows");
 
     companion object {
@@ -30,6 +31,15 @@ enum class ExternalPluginPermission(val id: String, val label: String, val riskN
 }
 
 @Immutable
+data class GrammarPackLanguageEntry(
+    val id: String,
+    val name: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList(),
+    val entry: String
+)
+
+@Immutable
 data class ExternalPluginManifest(
     val id: String,
     val name: String,
@@ -41,7 +51,8 @@ data class ExternalPluginManifest(
     val icon: String = "",
     val permissions: List<String> = emptyList(),
     val minAppVersion: String = "1.0.0",
-    val sha256: String? = null
+    val sha256: String? = null,
+    val languages: List<GrammarPackLanguageEntry> = emptyList()
 ) {
     val pluginType: ExternalPluginType?
         get() = ExternalPluginType.fromWire(type)
@@ -92,12 +103,62 @@ data class ExternalPluginManifest(
             val validType = ExternalPluginType.fromWire(type)
                 ?: return Result.failure(
                     IllegalArgumentException(
-                        "Unsupported plugin type '$type'. Allowed: theme, snippets, grammar, web_tool, workflow."
+                        "Unsupported plugin type '$type'. Allowed: theme, snippets, grammar, grammar_pack, web_tool, workflow."
                     )
                 )
             val cleanEntry = entry.replace('\\', '/')
             if (cleanEntry.isEmpty() || cleanEntry.startsWith("/") || cleanEntry.contains("..") || cleanEntry.contains('\u0000')) {
                 return Result.failure(IllegalArgumentException("Invalid or unsafe plugin.json 'entry' path: '$entry'."))
+            }
+            val parsedLanguages = mutableListOf<GrammarPackLanguageEntry>()
+            val rawLanguagesArr = with(ExternalPluginJsonHelpers) { obj.arr("languages") }
+            if (rawLanguagesArr != null) {
+                for (item in rawLanguagesArr.items) {
+                    val langObj = item as? SimpleJsonValue.Obj
+                        ?: return Result.failure(IllegalArgumentException("Invalid entry in plugin.json 'languages' array."))
+                    val langId = with(ExternalPluginJsonHelpers) { langObj.str("id").trim().lowercase() }
+                    val langName = with(ExternalPluginJsonHelpers) { langObj.str("name").trim() }
+                    val langEntry = with(ExternalPluginJsonHelpers) { langObj.str("entry").trim().replace('\\', '/') }
+                    val langExts = with(ExternalPluginJsonHelpers) { langObj.strList("extensions") }
+                        .map { it.trim().trimStart('.').lowercase() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                    val langFiles = with(ExternalPluginJsonHelpers) { langObj.strList("filenames") }
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() && !it.contains('/') && !it.contains('\\') && !it.contains("..") }
+                        .distinct()
+
+                    if (langId.isEmpty() || !ID_REGEX.matches(langId)) {
+                        return Result.failure(IllegalArgumentException("Invalid grammar_pack language id '$langId'."))
+                    }
+                    if (langName.isEmpty()) {
+                        return Result.failure(IllegalArgumentException("grammar_pack language '$langId' is missing 'name'."))
+                    }
+                    if (langExts.isEmpty() && langFiles.isEmpty()) {
+                        return Result.failure(
+                            IllegalArgumentException("grammar_pack language '$langId' must declare at least one extension or filename.")
+                        )
+                    }
+                    if (langEntry.isEmpty() || langEntry.startsWith("/") || langEntry.contains("..") || langEntry.contains('\u0000')) {
+                        return Result.failure(
+                            IllegalArgumentException("Invalid or unsafe grammar_pack entry path '$langEntry' for '$langId'.")
+                        )
+                    }
+                    parsedLanguages.add(
+                        GrammarPackLanguageEntry(
+                            id = langId,
+                            name = langName,
+                            extensions = langExts,
+                            filenames = langFiles,
+                            entry = langEntry
+                        )
+                    )
+                }
+            }
+            if (validType == ExternalPluginType.GRAMMAR_PACK && parsedLanguages.isEmpty()) {
+                return Result.failure(
+                    IllegalArgumentException("grammar_pack plugin.json must declare a non-empty 'languages' list.")
+                )
             }
             val invalidPerms = permissions.filter { it.trim() !in ExternalPluginPermission.ALLOWED_IDS }
             if (invalidPerms.isNotEmpty()) {
@@ -124,7 +185,8 @@ data class ExternalPluginManifest(
                     icon = icon,
                     permissions = permissions.map { it.trim() }.distinct(),
                     minAppVersion = minAppVersion.ifBlank { "1.0.0" },
-                    sha256 = cleanSha?.lowercase()
+                    sha256 = cleanSha?.lowercase(),
+                    languages = parsedLanguages
                 )
             )
         }
@@ -206,7 +268,10 @@ data class ExternalGrammarSpec(
     val keywords: Set<String>,
     val lineComment: String? = "//",
     val blockCommentStart: String? = "/*",
-    val blockCommentEnd: String? = "*/"
+    val blockCommentEnd: String? = "*/",
+    val id: String = scopeName.substringAfterLast('.', pluginId).lowercase(),
+    val displayName: String = pluginName,
+    val exactFilenames: Set<String> = emptySet()
 )
 
 @Immutable
@@ -218,6 +283,8 @@ data class ExternalPluginStoreState(
     val activeThemeTokens: ExternalThemeTokens? = null,
     val externalSnippets: List<ExternalSnippetItem> = emptyList(),
     val externalGrammarsByExt: Map<String, ExternalGrammarSpec> = emptyMap(),
+    val externalGrammarsByFilename: Map<String, ExternalGrammarSpec> = emptyMap(),
+    val allExternalGrammars: List<ExternalGrammarSpec> = emptyList(),
     val isRefreshingRegistry: Boolean = false,
     val installingPluginId: String? = null,
     val installProgressPercent: Int = 0,

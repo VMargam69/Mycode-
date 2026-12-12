@@ -225,7 +225,11 @@ object ExternalGrammarLoader {
     fun parseTmLanguageJson(
         pluginId: String,
         pluginName: String,
-        rawJson: String
+        rawJson: String,
+        overrideId: String? = null,
+        overrideName: String? = null,
+        extraExtensions: Collection<String> = emptyList(),
+        extraFilenames: Collection<String> = emptyList()
     ): Result<ExternalGrammarSpec> {
         val obj = ExternalPluginJsonHelpers.parseObjectOrNull(rawJson)
             ?: return Result.failure(IllegalArgumentException("Grammar file must be a valid .tmLanguage.json object."))
@@ -239,15 +243,20 @@ object ExternalGrammarLoader {
         val rawFileTypes = with(ExternalPluginJsonHelpers) {
             obj.strList("fileTypes").ifEmpty { obj.strList("fileExtensions") }
         }
-        rawFileTypes.forEach { raw ->
+        (rawFileTypes + extraExtensions).forEach { raw ->
             val ext = raw.trim().trimStart('.').lowercase()
             if (ext.isNotEmpty()) exts.add(ext)
         }
-        if (exts.isEmpty()) {
+        val exactFiles = extraFilenames.map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        with(ExternalPluginJsonHelpers) { obj.strList("filenames") }.forEach { f ->
+            f.trim().takeIf { it.isNotEmpty() }?.let { exactFiles.add(it) }
+        }
+
+        if (exts.isEmpty() && exactFiles.isEmpty()) {
             val inferred = scopeName.substringAfterLast('.', "").lowercase()
             if (inferred.isNotEmpty()) exts.add(inferred)
         }
-        if (exts.isEmpty()) {
+        if (exts.isEmpty() && exactFiles.isEmpty()) {
             return Result.failure(IllegalArgumentException("Grammar file must declare at least one extension in 'fileTypes'."))
         }
 
@@ -303,6 +312,11 @@ object ExternalGrammarLoader {
             (el as? SimpleJsonValue.Obj)?.let { inspectPatternObject(it) }
         }
 
+        val resolvedId = overrideId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: scopeName.substringAfterLast('.', pluginId).lowercase()
+        val resolvedDisplayName = overrideName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: with(ExternalPluginJsonHelpers) { obj.str("name").trim() }.ifBlank { pluginName }
+
         return Result.success(
             ExternalGrammarSpec(
                 pluginId = pluginId,
@@ -312,9 +326,73 @@ object ExternalGrammarLoader {
                 keywords = keywords,
                 lineComment = lineComment,
                 blockCommentStart = blockStart,
-                blockCommentEnd = blockEnd
+                blockCommentEnd = blockEnd,
+                id = resolvedId,
+                displayName = resolvedDisplayName,
+                exactFilenames = exactFiles
             )
         )
+    }
+
+    /**
+     * Loads one or more [ExternalGrammarSpec] definitions from either a single `grammar` plugin
+     * or a multi-language `grammar_pack` plugin.
+     */
+    fun loadGrammarsFromPlugin(
+        plugin: InstalledExternalPlugin,
+        readRelativeUtf8: (String) -> String?
+    ): List<ExternalGrammarSpec> {
+        return when (plugin.pluginType) {
+            ExternalPluginType.GRAMMAR -> {
+                val raw = readRelativeUtf8(plugin.manifest.entry) ?: return emptyList()
+                parseTmLanguageJson(
+                    pluginId = plugin.id,
+                    pluginName = plugin.manifest.name,
+                    rawJson = raw
+                ).getOrNull()?.let { listOf(it) } ?: emptyList()
+            }
+            ExternalPluginType.GRAMMAR_PACK -> {
+                plugin.manifest.languages.mapNotNull { lang ->
+                    val raw = readRelativeUtf8(lang.entry) ?: return@mapNotNull null
+                    parseTmLanguageJson(
+                        pluginId = plugin.id,
+                        pluginName = plugin.manifest.name,
+                        rawJson = raw,
+                        overrideId = lang.id,
+                        overrideName = lang.name,
+                        extraExtensions = lang.extensions,
+                        extraFilenames = lang.filenames
+                    ).getOrNull()
+                }
+            }
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * Resolves an external grammar for a file with precedence:
+     * 1. Explicit manual mode override (`manualModeId`)
+     * 2. Exact filename match (e.g., `Makefile`, `CMakeLists.txt`, `Dockerfile`, `.gitignore`)
+     * 3. Lowercased file extension match (e.g., `yaml`, `py`, `rs`, `svelte`)
+     */
+    fun resolveGrammarForFile(
+        fileName: String,
+        manualModeId: String?,
+        allGrammars: List<ExternalGrammarSpec>,
+        byFilename: Map<String, ExternalGrammarSpec>,
+        byExt: Map<String, ExternalGrammarSpec>
+    ): ExternalGrammarSpec? {
+        if (!manualModeId.isNullOrBlank()) {
+            return allGrammars.firstOrNull { it.id.equals(manualModeId, ignoreCase = true) }
+        }
+        val baseName = fileName.substringAfterLast('/').substringAfterLast('\\')
+        byFilename[baseName]?.let { return it }
+        byFilename[baseName.lowercase()]?.let { return it }
+        val ext = baseName.substringAfterLast('.', "").lowercase()
+        if (ext.isNotEmpty() && baseName.contains('.')) {
+            byExt[ext]?.let { return it }
+        }
+        return null
     }
 }
 
