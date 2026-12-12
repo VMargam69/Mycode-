@@ -65,6 +65,9 @@ import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.search.ProjectSearchEngine
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.security.AppLockCrypto
+import com.example.patchforge.security.AppLockStore
+import com.example.patchforge.security.AppLockTimeout
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
 import com.example.patchforge.workflows.InstalledWorkflowPack
@@ -153,8 +156,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
     private val githubTokenStore = SecureTokenStore(application)
+    private val appLockStore = AppLockStore(application)
     private val undoManager = AtomicUndoManager(maxSnapshots = 25, cacheRootDir = null)
     private val initialAppIds = HashMap<String, String?>()
+    private var initialAppLockHydrated: Boolean = false
+    private var hasUnlockedThisSession: Boolean = false
+    private var backgroundedAtEpochMs: Long? = null
 
     private val _uiState = MutableStateFlow(
         PatchForgeUiState(
@@ -224,6 +231,18 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             githubTokenStore.liveAuthPrefsFlow.collect { livePrefs ->
                 _uiState.update { s ->
                     s.copy(githubLiveState = s.githubLiveState.copy(prefs = livePrefs))
+                }
+            }
+        }
+        viewModelScope.launch {
+            appLockStore.configFlow.collect { lockCfg ->
+                val shouldLockColdStart = !initialAppLockHydrated && lockCfg.isEnabled && !hasUnlockedThisSession
+                initialAppLockHydrated = true
+                _uiState.update { s ->
+                    s.copy(
+                        appLockConfig = lockCfg,
+                        isAppLocked = if (!lockCfg.isEnabled) false else if (shouldLockColdStart) true else s.isAppLocked
+                    )
                 }
             }
         }
@@ -3747,7 +3766,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     is GitHubDevicePollResult.Authorized -> {
                         val userRes = withContext(Dispatchers.IO) {
-                            GitHubAuthManager.validateTokenAndFetchUser(
+                            GitHubAuthManager.validateTokenWithHealthCheck(
                                 token = pollResult.accessToken,
                                 authMethod = GitHubAuthMethod.DEVICE_FLOW
                             )
@@ -3813,7 +3832,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null))
             }
             val result = withContext(Dispatchers.IO) {
-                GitHubAuthManager.validateTokenAndFetchUser(cleanPat, GitHubAuthMethod.PAT)
+                GitHubAuthManager.validateTokenWithHealthCheck(cleanPat, GitHubAuthMethod.PAT)
             }
             result.onSuccess { profile ->
                 withContext(Dispatchers.IO) {
@@ -3858,7 +3877,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val method = _uiState.value.githubLiveState.prefs.account.authMethod
                 .takeIf { it != GitHubAuthMethod.NONE } ?: GitHubAuthMethod.PAT
             val res = withContext(Dispatchers.IO) {
-                GitHubAuthManager.validateTokenAndFetchUser(token, method)
+                GitHubAuthManager.validateTokenWithHealthCheck(token, method)
             }
             res.onSuccess { profile ->
                 withContext(Dispatchers.IO) {
@@ -5360,6 +5379,193 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage("Imported $relPath into workspace")
             }.onFailure { err ->
                 showMessage(err.message ?: "Failed to import SAF document.")
+            }
+        }
+    }
+
+    // ── Stage 12: Account & Hardware-Safe App Lock ────────────────────────────────────────
+
+    fun openAccountAndSecuritySheet() {
+        openGitHubLiveWorkspace(GitHubWorkspaceTab.ACCOUNT)
+    }
+
+    fun saveAppLockPin(rawPin: String) {
+        val validated = AppLockCrypto.validatePinFormat(rawPin)
+        if (validated.isFailure) {
+            showMessage(validated.exceptionOrNull()?.message ?: "PIN must be 4 to 6 numeric digits.")
+            return
+        }
+        val enableBio = _uiState.value.appLockConfig.useBiometricOrDeviceLock
+        viewModelScope.launch {
+            val saveRes = withContext(Dispatchers.Default) {
+                appLockStore.savePinAndEnable(validated.getOrThrow(), enableBiometric = enableBio)
+            }
+            saveRes.onSuccess {
+                hasUnlockedThisSession = true
+                _uiState.update { it.copy(appLockError = null) }
+                showMessage("App Lock PIN saved (PBKDF2 encrypted) & enabled")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to save App Lock PIN.")
+            }
+        }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        val currentCfg = _uiState.value.appLockConfig
+        if (enabled && !currentCfg.hasPinSet) {
+            showMessage("Set a 4–6 digit PIN first to enable App Lock.")
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                appLockStore.setEnabled(enabled)
+            }
+            if (!enabled) {
+                _uiState.update { it.copy(isAppLocked = false, appLockError = null) }
+                showMessage("App Lock turned OFF")
+            } else {
+                hasUnlockedThisSession = true
+                showMessage("App Lock turned ON")
+            }
+        }
+    }
+
+    fun setAppLockBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                appLockStore.setUseBiometricOrDeviceLock(enabled)
+            }
+            showMessage(if (enabled) "Biometric / Device Unlock enabled" else "Biometric / Device Unlock disabled")
+        }
+    }
+
+    fun setAppLockTimeout(timeout: AppLockTimeout) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                appLockStore.setTimeout(timeout)
+            }
+            showMessage("Auto-lock timeout: ${timeout.labelEn}")
+        }
+    }
+
+    fun lockAppNow() {
+        val cfg = _uiState.value.appLockConfig
+        if (!cfg.isEnabled || !cfg.hasPinSet) {
+            showMessage("Enable App Lock and set a PIN first.")
+            return
+        }
+        hasUnlockedThisSession = false
+        _uiState.update {
+            it.copy(
+                activeSheet = ActiveModalSheet.NONE,
+                isAppLocked = true,
+                appLockError = null
+            )
+        }
+    }
+
+    fun submitAppLockPin(enteredPin: String) {
+        val cfg = _uiState.value.appLockConfig
+        val nowMs = System.currentTimeMillis()
+        val lockedRemaining = AppLockCrypto.remainingLockoutSeconds(cfg.lockoutUntilEpochMs, nowMs)
+        if (lockedRemaining > 0) {
+            _uiState.update {
+                it.copy(
+                    appLockError = "ଦୟାକରି ${lockedRemaining}s ଅପେକ୍ଷା କରନ୍ତୁ • Wait ${lockedRemaining}s"
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val isMatch = withContext(Dispatchers.Default) {
+                appLockStore.verifyStoredPin(enteredPin)
+            }
+            if (isMatch) {
+                withContext(Dispatchers.IO) { appLockStore.resetFailedAttempts() }
+                hasUnlockedThisSession = true
+                backgroundedAtEpochMs = null
+                _uiState.update { it.copy(isAppLocked = false, appLockError = null) }
+            } else {
+                val eval = AppLockCrypto.recordFailedAttempt(cfg.failedAttempts, nowMs)
+                withContext(Dispatchers.IO) {
+                    appLockStore.recordFailedAttemptsState(eval.nextFailedAttempts, eval.nextLockoutUntilEpochMs)
+                }
+                val triesLeft = (AppLockCrypto.MAX_FAILED_ATTEMPTS - eval.nextFailedAttempts).coerceAtLeast(0)
+                val msg = if (eval.isLockedOut) {
+                    "ଅଧିକ ଭୁଲ୍ ଚେଷ୍ଟା — ${eval.remainingLockoutSeconds}s ପାଇଁ ଲକ୍ ହେଲା • Locked for ${eval.remainingLockoutSeconds}s"
+                } else {
+                    "ଭୁଲ୍ PIN • Wrong PIN ($triesLeft tries left)"
+                }
+                _uiState.update { it.copy(appLockError = msg) }
+            }
+        }
+    }
+
+    fun onAppBiometricUnlockSuccess() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { appLockStore.resetFailedAttempts() }
+            hasUnlockedThisSession = true
+            backgroundedAtEpochMs = null
+            _uiState.update { it.copy(isAppLocked = false, appLockError = null) }
+        }
+    }
+
+    fun onAppBiometricError(message: String) {
+        _uiState.update { it.copy(appLockError = message) }
+    }
+
+    fun resetAppLockPinAndSignOut() {
+        cancelGitHubDeviceFlow()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                githubTokenStore.signOutAccount()
+                appLockStore.clearAllLockSettings()
+            }
+            githubLiveCache.clearAll()
+            hasUnlockedThisSession = true
+            backgroundedAtEpochMs = null
+            _uiState.update { s ->
+                s.copy(
+                    isAppLocked = false,
+                    appLockError = null,
+                    githubLiveState = s.githubLiveState.copy(
+                        activeTab = GitHubWorkspaceTab.ACCOUNT,
+                        isBusy = false,
+                        statusError = null,
+                        repositories = emptyList(),
+                        selectedRepo = null,
+                        branches = emptyList(),
+                        selectedBranch = "",
+                        currentDirPath = "",
+                        directoryEntries = emptyList(),
+                        gists = emptyList(),
+                        destructivePickerMode = GitHubDestructiveMode.NONE
+                    )
+                )
+            }
+            showMessage("App PIN cleared & GitHub signed out safely.")
+        }
+    }
+
+    fun onAppEnteredBackground() {
+        if (_uiState.value.appLockConfig.isEnabled && !_uiState.value.isAppLocked) {
+            backgroundedAtEpochMs = System.currentTimeMillis()
+        }
+    }
+
+    fun onAppResumedFromBackground() {
+        val cfg = _uiState.value.appLockConfig
+        val bgAt = backgroundedAtEpochMs
+        backgroundedAtEpochMs = null
+        if (bgAt != null) {
+            val shouldLock = AppLockCrypto.shouldAutoLockOnResume(
+                lastBackgroundEpochMs = bgAt,
+                nowEpochMs = System.currentTimeMillis(),
+                config = cfg
+            )
+            if (shouldLock) {
+                hasUnlockedThisSession = false
+                _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
             }
         }
     }

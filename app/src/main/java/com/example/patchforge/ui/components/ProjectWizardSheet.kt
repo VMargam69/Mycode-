@@ -44,7 +44,8 @@ import com.example.patchforge.wizard.ProjectWizardSpec
 @Composable
 fun ProjectWizardSheet(
     onDismiss: () -> Unit,
-    onCreateProject: (ProjectWizardSpec) -> Unit
+    onCreateProject: (ProjectWizardSpec) -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var appName by remember { mutableStateOf("NovaCompose") }
@@ -73,11 +74,12 @@ fun ProjectWizardSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "New Android Project Wizard",
                         style = MaterialTheme.typography.titleMedium,
@@ -89,6 +91,7 @@ fun ProjectWizardSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                GuideHelpIconButton(onClick = onOpenGuide, testTag = "wizard_guide_button")
             }
 
             // Template Picker Cards

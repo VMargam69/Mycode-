@@ -39,7 +39,7 @@ class GitHubDeviceFlowAuthTest {
         assertEquals("POST", capturedMethod)
         assertEquals(GitHubAuthManager.DEVICE_CODE_URL, capturedUrl)
         assertTrue(capturedBody.contains("client_id=Ov23liTestClientId"))
-        assertTrue(capturedBody.contains("scope=repo+gist+read%3Auser"))
+        assertTrue(capturedBody.contains("scope=repo+workflow+gist+read%3Auser"))
         assertEquals("dc_secret_1234567890", data.deviceCode)
         assertEquals("ABCD-1234", data.userCode)
         assertEquals("https://github.com/login/device", data.verificationUri)

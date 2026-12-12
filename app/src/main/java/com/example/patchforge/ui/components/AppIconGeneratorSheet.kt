@@ -85,7 +85,8 @@ fun AppIconGeneratorSheet(
     onDismiss: () -> Unit,
     onPickImageGallery: () -> Unit,
     onUploadDirectLocalFile: () -> Unit,
-    onGenerateIcons: (AppIconTransformConfig) -> Unit
+    onGenerateIcons: (AppIconTransformConfig) -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var bgHex by remember { mutableStateOf("#0F172A") }
@@ -122,11 +123,12 @@ fun AppIconGeneratorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Direct-File App Icon Generator",
                         style = MaterialTheme.typography.titleMedium,
@@ -138,6 +140,7 @@ fun AppIconGeneratorSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                GuideHelpIconButton(onClick = onOpenGuide, testTag = "app_icon_guide_button")
             }
 
             // Live 3-Style Preview Strip: Launcher (Squircle), Round, Home Screen Mock

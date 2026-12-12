@@ -65,7 +65,8 @@ fun CommandPaletteSheet(
     onDismiss: () -> Unit,
     onOpenFile: (String) -> Unit,
     onRunCommand: (IdeCommandId) -> Unit,
-    onLaunchWebToolPlugin: (String) -> Unit = {}
+    onLaunchWebToolPlugin: (String) -> Unit = {},
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember(initialCommandMode) {
@@ -143,6 +144,8 @@ fun CommandPaletteSheet(
                     label = { Text("> Commands") },
                     modifier = Modifier.testTag("palette_commands_chip")
                 )
+                Spacer(Modifier.weight(1f))
+                GuideHelpIconButton(onClick = onOpenGuide, testTag = "command_palette_guide_button")
             }
 
             // Results List

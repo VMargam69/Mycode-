@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
 import com.example.patchforge.extplugins.ExternalGrammarLoader
@@ -57,6 +61,7 @@ import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.ui.components.AiPatcherSheet
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
+import com.example.patchforge.ui.components.AppLockOverlayScreen
 import com.example.patchforge.ui.components.AutopilotHubSheet
 import com.example.patchforge.ui.components.BreadcrumbFileBrowserSheet
 import com.example.patchforge.ui.components.BuildConsoleSheet
@@ -124,6 +129,20 @@ fun PatchForgeIdeScreen(
             delay(3500L)
             viewModel.dismissStatusBanner()
         }
+    }
+
+    // Stage 12: Lifecycle Auto-Lock Observer (ON_STOP -> record background timestamp, ON_START -> check timeout)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppEnteredBackground()
+                Lifecycle.Event.ON_START -> viewModel.onAppResumedFromBackground()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Android 13+ POST_NOTIFICATIONS permission launcher for Foreground Build notifications
@@ -312,9 +331,10 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
+        gesturesEnabled = drawerState.isOpen && !state.isAppLocked,
         drawerContent = {
             ProjectExplorerDrawer(
                 selectedRailTab = state.selectedDrawerRailTab,
@@ -384,6 +404,12 @@ fun PatchForgeIdeScreen(
                 onOpenEditorGuide = {
                     scope.launch { drawerState.close() }
                     viewModel.openGuide(GuideScreenId.EDITOR)
+                },
+                accountUsername = state.githubLiveState.prefs.account.username,
+                isAppLockEnabled = state.appLockConfig.isEnabled,
+                onOpenAccountAndSecurity = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openAccountAndSecuritySheet()
                 }
             )
         }
@@ -545,6 +571,9 @@ fun PatchForgeIdeScreen(
                                     BeginnerMilestone.PLAY_STORE_AAB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                                 }
                             },
+                            accountUsername = state.githubLiveState.prefs.account.username,
+                            isAppLockEnabled = state.appLockConfig.isEnabled,
+                            onOpenAccountAndSecurity = viewModel::openAccountAndSecuritySheet,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -712,7 +741,8 @@ fun PatchForgeIdeScreen(
                         clipboardManager.setText(AnnotatedString(slice))
                         viewModel.showMessage("Copied $label (${slice.length} chars)")
                     }
-                }
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.SELECTION_TOOLS) }
             )
         }
         ActiveModalSheet.RELEASE_HELPER -> {
@@ -765,7 +795,8 @@ fun PatchForgeIdeScreen(
                 onStartGitHubBuild = viewModel::startGitHubCloudBuild,
                 isGitHubLivePluginEnabled = state.githubLiveState.prefs.livePluginEnabled,
                 onToggleGitHubLivePlugin = viewModel::setGitHubLivePluginEnabled,
-                onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() }
+                onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.PLUGIN_MANAGER) }
             )
         }
         ActiveModalSheet.BUILD_CONSOLE -> {
@@ -788,7 +819,8 @@ fun PatchForgeIdeScreen(
                         .map { it.text }
                         .ifEmpty { listOf(state.buildConsole.lastResult?.summaryMessage ?: "Build failed") }
                     copyScrubbedErrorToGemini(ErrorSourceType.BUILD, errLines)
-                }
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.BUILD_CONSOLE) }
             )
         }
         ActiveModalSheet.PRO_BUILD_DASHBOARD -> {
@@ -843,7 +875,8 @@ fun PatchForgeIdeScreen(
                 onCreateProject = { spec ->
                     viewModel.createProjectFromWizard(spec)
                     viewModel.markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
-                }
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.PROJECT_WIZARD) }
             )
         }
         ActiveModalSheet.APP_ICON_GENERATOR -> {
@@ -863,7 +896,8 @@ fun PatchForgeIdeScreen(
                         arrayOf("image/png", "image/jpeg", "image/webp", "image/svg+xml")
                     )
                 },
-                onGenerateIcons = viewModel::generateProjectAdaptiveIcons
+                onGenerateIcons = viewModel::generateProjectAdaptiveIcons,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.APP_ICON_GENERATOR) }
             )
         }
         ActiveModalSheet.FEATURE_STORE -> {
@@ -917,7 +951,8 @@ fun PatchForgeIdeScreen(
                         else -> viewModel.executePaletteCommand(cmdId)
                     }
                 },
-                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin
+                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.COMMAND_PALETTE) }
             )
         }
         ActiveModalSheet.FILE_ACTIONS -> {
@@ -968,7 +1003,8 @@ fun PatchForgeIdeScreen(
                     } else null
                     ext?.displayName ?: t.language.displayName
                 },
-                onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) }
+                onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.FILE_ACTIONS) }
             )
         }
         ActiveModalSheet.RUNNING_PROCESSES -> {
@@ -981,7 +1017,8 @@ fun PatchForgeIdeScreen(
                 isSearching = state.isProjectSearching,
                 onDismiss = viewModel::dismissSheet,
                 onStopBuild = viewModel::cancelActiveBuild,
-                onStopLogcat = viewModel::stopLogcatStream
+                onStopLogcat = viewModel::stopLogcatStream,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.RUNNING_PROCESSES) }
             )
         }
         ActiveModalSheet.LOGCAT_VIEWER -> {
@@ -1097,9 +1134,12 @@ fun PatchForgeIdeScreen(
             GitHubWorkspaceSheet(
                 state = state.githubLiveState,
                 isOnline = state.isOnline,
+                guideLanguage = state.guideLanguage,
+                appLockConfig = state.appLockConfig,
                 onDismiss = viewModel::dismissSheet,
                 onSelectTab = viewModel::selectGitHubWorkspaceTab,
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.GITHUB_LIVE_WORKSPACE) },
+                onOpenSecurityGuide = { viewModel.openGuide(GuideScreenId.APP_LOCK_AND_SECURITY) },
                 onRefreshCurrent = viewModel::refreshCurrentGitHubWorkspaceTab,
                 onStartDeviceFlow = viewModel::startGitHubDeviceFlow,
                 onCancelDeviceFlow = viewModel::cancelGitHubDeviceFlow,
@@ -1110,6 +1150,11 @@ fun PatchForgeIdeScreen(
                 onToggleAskCommitMessage = viewModel::setGitHubAskForCommitMessage,
                 onToggleLivePluginEnabled = viewModel::setGitHubLivePluginEnabled,
                 onShowMessage = viewModel::showMessage,
+                onSaveAppPin = viewModel::saveAppLockPin,
+                onToggleAppLockEnabled = viewModel::setAppLockEnabled,
+                onToggleAppLockBiometric = viewModel::setAppLockBiometricEnabled,
+                onSelectAppLockTimeout = viewModel::setAppLockTimeout,
+                onLockAppNow = viewModel::lockAppNow,
                 onRepoSearchChanged = viewModel::updateGitHubRepoSearch,
                 onSelectRepo = viewModel::selectGitHubRepository,
                 onBackToRepoList = viewModel::backToGitHubRepositories,
@@ -1281,14 +1326,30 @@ fun PatchForgeIdeScreen(
         )
     }
 
-    // Contextual Bilingual Step-by-Step Guide Overlay (can open above any active sheet)
+    // Stage 12: Optional Hardware-Safe App Lock Overlay (covers entire IDE until unlocked)
+    if (state.isAppLocked) {
+        AppLockOverlayScreen(
+            config = state.appLockConfig,
+            guideLanguage = state.guideLanguage,
+            errorMessage = state.appLockError,
+            onSubmitPin = viewModel::submitAppLockPin,
+            onBiometricUnlockSuccess = viewModel::onAppBiometricUnlockSuccess,
+            onBiometricError = viewModel::onAppBiometricError,
+            onResetPinAndSignOut = viewModel::resetAppLockPinAndSignOut,
+            onOpenSecurityGuide = { viewModel.openGuide(GuideScreenId.APP_LOCK_AND_SECURITY) }
+        )
+    }
+
+    // Contextual Bilingual Step-by-Step Guide Overlay (can open above any active sheet or lock screen)
     state.activeGuideScreen?.let { guideScreenId ->
         GuideOverlaySheet(
             screenId = guideScreenId,
             guideLanguage = state.guideLanguage,
             onSelectLanguage = viewModel::setGuideLanguage,
-            onDismiss = viewModel::dismissGuide
+            onDismiss = viewModel::dismissGuide,
+            onSelectScreen = viewModel::openGuide
         )
+    }
     }
 }
 

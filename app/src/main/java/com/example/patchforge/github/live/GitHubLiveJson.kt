@@ -87,6 +87,12 @@ internal object GitHubLiveJson {
         }
     }
 
+    data class HttpResponseWithHeaders(
+        val statusCode: Int,
+        val body: String,
+        val headers: Map<String, String>
+    )
+
     fun executeHttp(
         method: String,
         urlStr: String,
@@ -94,6 +100,17 @@ internal object GitHubLiveJson {
         body: String? = null,
         contentType: String = "application/json; charset=utf-8"
     ): Pair<Int, String> {
+        val res = executeHttpDetailed(method, urlStr, headers, body, contentType)
+        return res.statusCode to res.body
+    }
+
+    fun executeHttpDetailed(
+        method: String,
+        urlStr: String,
+        headers: Map<String, String>,
+        body: String? = null,
+        contentType: String = "application/json; charset=utf-8"
+    ): HttpResponseWithHeaders {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = if (method == "PATCH") "POST" else method
             if (method == "PATCH") {
@@ -101,7 +118,7 @@ internal object GitHubLiveJson {
             }
             connectTimeout = 15_000
             readTimeout = 25_000
-            setRequestProperty("User-Agent", "PatchForge-IDE/9.0")
+            setRequestProperty("User-Agent", "PatchForge-IDE/12.0")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (body != null) {
                 doOutput = true
@@ -115,9 +132,15 @@ internal object GitHubLiveJson {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-            code to text
+            val normalizedHeaders = LinkedHashMap<String, String>()
+            conn.headerFields?.forEach { (k, vals) ->
+                if (!k.isNullOrBlank() && !vals.isNullOrEmpty()) {
+                    normalizedHeaders[k.lowercase()] = vals.joinToString(", ")
+                }
+            }
+            HttpResponseWithHeaders(code, text, normalizedHeaders)
         } catch (e: Exception) {
-            0 to (e.message ?: "Network error")
+            HttpResponseWithHeaders(0, e.message ?: "Network error", emptyMap())
         } finally {
             conn.disconnect()
         }

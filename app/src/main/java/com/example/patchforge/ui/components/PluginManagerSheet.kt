@@ -89,7 +89,8 @@ fun PluginManagerSheet(
     onStartGitHubBuild: () -> Unit,
     isGitHubLivePluginEnabled: Boolean = true,
     onToggleGitHubLivePlugin: (Boolean) -> Unit = {},
-    onOpenGitHubLiveWorkspace: () -> Unit = {}
+    onOpenGitHubLiveWorkspace: () -> Unit = {},
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -143,13 +144,19 @@ fun PluginManagerSheet(
                         )
                     }
                 }
-                FilledTonalButton(
-                    onClick = onOpenBuildConsole,
-                    modifier = Modifier.testTag("plugin_open_console_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isBuildRunning) "Live" else "Console", style = MaterialTheme.typography.labelMedium)
+                    GuideHelpIconButton(onClick = onOpenGuide, testTag = "plugin_manager_guide_button")
+                    FilledTonalButton(
+                        onClick = onOpenBuildConsole,
+                        modifier = Modifier.testTag("plugin_open_console_button")
+                    ) {
+                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isBuildRunning) "Live" else "Console", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
 

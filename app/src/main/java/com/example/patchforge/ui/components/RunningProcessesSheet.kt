@@ -69,7 +69,8 @@ fun RunningProcessesSheet(
     isSearching: Boolean,
     onDismiss: () -> Unit,
     onStopBuild: () -> Unit,
-    onStopLogcat: () -> Unit
+    onStopLogcat: () -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var refreshTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -187,11 +188,17 @@ fun RunningProcessesSheet(
                         )
                     }
                 }
-                IconButton(
-                    onClick = { refreshTick = System.currentTimeMillis() },
-                    modifier = Modifier.testTag("processes_refresh_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh process stats")
+                    GuideHelpIconButton(onClick = onOpenGuide, testTag = "running_processes_guide_button")
+                    IconButton(
+                        onClick = { refreshTick = System.currentTimeMillis() },
+                        modifier = Modifier.testTag("processes_refresh_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh process stats")
+                    }
                 }
             }
 

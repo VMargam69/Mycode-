@@ -25,10 +25,22 @@ data class GitHubAccountProfile(
     val displayName: String = "",
     val avatarUrl: String = "",
     val authMethod: GitHubAuthMethod = GitHubAuthMethod.NONE,
-    val hasEncryptedToken: Boolean = false
+    val hasEncryptedToken: Boolean = false,
+    val grantedScopes: List<String> = emptyList(),
+    val rateLimitRemaining: Int? = null,
+    val rateLimitLimit: Int? = null
 ) {
     val isAuthenticated: Boolean
         get() = hasEncryptedToken && username.isNotBlank()
+
+    val hasRepoScope: Boolean
+        get() = grantedScopes.any { it.equals("repo", ignoreCase = true) || it.equals("public_repo", ignoreCase = true) }
+
+    val hasWorkflowScope: Boolean
+        get() = grantedScopes.any { it.equals("workflow", ignoreCase = true) }
+
+    val hasGistScope: Boolean
+        get() = grantedScopes.any { it.equals("gist", ignoreCase = true) }
 }
 
 @Immutable

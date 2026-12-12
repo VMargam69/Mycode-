@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -97,6 +98,9 @@ fun WelcomeTabScreen(
     onOpenHelpGuide: () -> Unit,
     onOpenAutopilot: () -> Unit,
     onSelectMilestone: (BeginnerMilestone) -> Unit,
+    accountUsername: String = "",
+    isAppLockEnabled: Boolean = false,
+    onOpenAccountAndSecurity: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -289,6 +293,23 @@ fun WelcomeTabScreen(
                     subtitle = "Install Themes, Web Tools, Snippets & Language Packs",
                     tag = "welcome_explore_plugins",
                     onClick = onOpenPluginStore
+                )
+                HorizontalDivider(color = HairlineBorder)
+                WelcomeActionRow(
+                    icon = Icons.Rounded.Security,
+                    iconTint = if (isAppLockEnabled) EmeraldAccent else ElectricIndigo,
+                    title = if (guideLanguage == GuideLanguage.ENGLISH) {
+                        "GitHub Account & App Lock"
+                    } else {
+                        "GitHub ଆକାଉଣ୍ଟ୍ ଓ ଆପ୍ ଲକ୍ • Account & Security"
+                    },
+                    subtitle = buildString {
+                        append(if (accountUsername.isNotBlank()) "@$accountUsername" else "Sign in with Quick Token (15s) or Device Code")
+                        append(" • ")
+                        append(if (isAppLockEnabled) "App Lock ON" else "App Lock OFF")
+                    },
+                    tag = "welcome_account_security",
+                    onClick = onOpenAccountAndSecurity
                 )
             }
 

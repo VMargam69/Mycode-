@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -167,7 +168,10 @@ fun ProjectExplorerDrawer(
     onOpenSheetFromDrawer: (ActiveModalSheet) -> Unit,
     onClearAlerts: () -> Unit,
     onOpenGitHubImportGuide: () -> Unit = {},
-    onOpenEditorGuide: () -> Unit = {}
+    onOpenEditorGuide: () -> Unit = {},
+    accountUsername: String = "",
+    isAppLockEnabled: Boolean = false,
+    onOpenAccountAndSecurity: () -> Unit = {}
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -284,6 +288,48 @@ fun ProjectExplorerDrawer(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
+                    }
+                    // Acode-style Account & Security Profile Avatar button
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (accountUsername.isNotBlank()) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .clickable(onClick = onOpenAccountAndSecurity)
+                            .testTag("drawer_rail_account_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (accountUsername.isNotBlank()) {
+                            Text(
+                                text = accountUsername.take(2).uppercase(Locale.US),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = "Account & App Security",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        if (accountUsername.isNotBlank() || isAppLockEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (accountUsername.isNotBlank()) MaterialTheme.colorScheme.secondary
+                                        else MaterialTheme.colorScheme.tertiary
+                                    )
+                            )
+                        }
                     }
                 }
             }

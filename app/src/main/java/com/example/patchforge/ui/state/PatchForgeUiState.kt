@@ -32,6 +32,7 @@ import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.security.AppLockConfig
 import com.example.patchforge.terminal.TerminalSessionUiState
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
@@ -174,7 +175,12 @@ data class PatchForgeUiState(
     // Stage 11: Welcome Tab Recent Files, Interactive Terminal Sessions & Language Mode Picker
     val persistedRecentFiles: List<RecentFileEntry> = emptyList(),
     val terminalSessions: Map<String, TerminalSessionUiState> = emptyMap(),
-    val terminalCommandHistory: List<String> = emptyList()
+    val terminalCommandHistory: List<String> = emptyList(),
+
+    // Stage 12: Pro GitHub Login & Optional Hardware-Safe App Lock
+    val appLockConfig: AppLockConfig = AppLockConfig(),
+    val isAppLocked: Boolean = false,
+    val appLockError: String? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

@@ -18,11 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -30,14 +32,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ErrorDiagnosticsFormatter
@@ -68,7 +76,8 @@ fun GuideHelpIconButton(
 }
 
 /**
- * Bilingual (Odia / English / Bilingual) Contextual Step-by-Step Guide Overlay Sheet.
+ * Bilingual (Odia / English / Bilingual) Contextual Step-by-Step Guide Overlay Sheet
+ * with built-in "All Guides (27) / ସବୁ ଗାଇଡ୍" directory browser.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,10 +85,29 @@ fun GuideOverlaySheet(
     screenId: GuideScreenId,
     guideLanguage: GuideLanguage,
     onSelectLanguage: (GuideLanguage) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSelectScreen: (GuideScreenId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val guide = StepByStepGuideCatalog.getGuide(screenId)
+    var activeScreenId by remember(screenId) { mutableStateOf(screenId) }
+    var showAllGuidesIndex by remember { mutableStateOf(false) }
+    var indexSearchQuery by remember { mutableStateOf("") }
+
+    val guide = StepByStepGuideCatalog.getGuide(activeScreenId)
+    val allGuides = remember { StepByStepGuideCatalog.allGuides() }
+    val filteredGuides = remember(indexSearchQuery, allGuides) {
+        val q = indexSearchQuery.trim()
+        if (q.isEmpty()) {
+            allGuides
+        } else {
+            allGuides.filter { g ->
+                g.titleEn.contains(q, ignoreCase = true) ||
+                    g.titleOdia.contains(q, ignoreCase = true) ||
+                    g.summaryEn.contains(q, ignoreCase = true) ||
+                    g.summaryOdia.contains(q, ignoreCase = true)
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -99,26 +127,42 @@ fun GuideOverlaySheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.School,
+                    imageVector = if (showAllGuidesIndex) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.School,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when (guideLanguage) {
-                            GuideLanguage.ODIA -> guide.titleOdia
-                            GuideLanguage.ENGLISH -> guide.titleEn
-                            GuideLanguage.BILINGUAL -> "${guide.titleOdia} • ${guide.titleEn}"
+                        text = if (showAllGuidesIndex) {
+                            when (guideLanguage) {
+                                GuideLanguage.ODIA -> "ସବୁ ସ୍କ୍ରିନ୍ ଗାଇଡ୍ (${allGuides.size})"
+                                GuideLanguage.ENGLISH -> "All Screen Guides (${allGuides.size})"
+                                GuideLanguage.BILINGUAL -> "ସବୁ ସ୍କ୍ରିନ୍ ଗାଇଡ୍ • All Guides (${allGuides.size})"
+                            }
+                        } else {
+                            when (guideLanguage) {
+                                GuideLanguage.ODIA -> guide.titleOdia
+                                GuideLanguage.ENGLISH -> guide.titleEn
+                                GuideLanguage.BILINGUAL -> "${guide.titleOdia} • ${guide.titleEn}"
+                            }
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = when (guideLanguage) {
-                            GuideLanguage.ODIA -> guide.summaryOdia
-                            GuideLanguage.ENGLISH -> guide.summaryEn
-                            GuideLanguage.BILINGUAL -> "${guide.summaryOdia}\n${guide.summaryEn}"
+                        text = if (showAllGuidesIndex) {
+                            when (guideLanguage) {
+                                GuideLanguage.ODIA -> "ଯେକୌଣସି ଟୁଲ୍‌ରେ ଟ୍ୟାପ୍ କରି ତାହାର ସମ୍ପୂର୍ଣ୍ଣ ଷ୍ଟେପ୍-ବାଏ-ଷ୍ଟେପ୍ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ।"
+                                GuideLanguage.ENGLISH -> "Tap any feature below to read its full step-by-step walkthrough."
+                                GuideLanguage.BILINGUAL -> "ଯେକୌଣସି ଟୁଲ୍‌ରେ ଟ୍ୟାପ୍ କରି ସମ୍ପୂର୍ଣ୍ଣ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ • Tap any feature below"
+                            }
+                        } else {
+                            when (guideLanguage) {
+                                GuideLanguage.ODIA -> guide.summaryOdia
+                                GuideLanguage.ENGLISH -> guide.summaryEn
+                                GuideLanguage.BILINGUAL -> "${guide.summaryOdia}\n${guide.summaryEn}"
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -126,78 +170,186 @@ fun GuideOverlaySheet(
                 }
             }
 
-            // Persistent Language Switcher Chips (ଓଡ଼ିଆ / English / Bilingual)
+            // Persistent Language Switcher Chips + All Guides (27) Directory Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 GuideLanguage.entries.forEach { lang ->
                     FilterChip(
                         selected = guideLanguage == lang,
                         onClick = { onSelectLanguage(lang) },
-                        label = { Text(lang.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(lang.label, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("guide_lang_${lang.id}")
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                FilterChip(
+                    selected = showAllGuidesIndex,
+                    onClick = { showAllGuidesIndex = !showAllGuidesIndex },
+                    label = {
+                        Text(
+                            text = if (showAllGuidesIndex) "Current" else "All (${allGuides.size})",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
+                    modifier = Modifier.testTag("guide_all_index_toggle")
+                )
             }
 
-            // Numbered Step Cards
-            guide.steps.forEach { step ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+            if (showAllGuidesIndex) {
+                OutlinedTextField(
+                    value = indexSearchQuery,
+                    onValueChange = { indexSearchQuery = it },
+                    placeholder = {
+                        Text(
+                            if (guideLanguage == GuideLanguage.ENGLISH) {
+                                "Search all ${allGuides.size} guides…"
+                            } else {
+                                "ସବୁ ${allGuides.size}ଟି ଗାଇଡ୍ ଖୋଜନ୍ତୁ • Search guides…"
+                            }
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Top
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("guide_index_search_input")
+                )
+
+                filteredGuides.forEachIndexed { idx, item ->
+                    val isCurrent = item.screenId == activeScreenId
+                    Surface(
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                activeScreenId = item.screenId
+                                showAllGuidesIndex = false
+                                onSelectScreen(item.screenId)
+                            }
+                            .testTag("guide_index_item_${item.screenId.name.lowercase()}")
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = CircleShape,
-                            modifier = Modifier.size(28.dp)
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                modifier = Modifier.size(26.dp)
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "${step.stepNumber}",
+                                    text = when (guideLanguage) {
+                                        GuideLanguage.ODIA -> item.titleOdia
+                                        GuideLanguage.ENGLISH -> item.titleEn
+                                        GuideLanguage.BILINGUAL -> "${item.titleOdia} • ${item.titleEn}"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.steps.size} steps • " + when (guideLanguage) {
+                                        GuideLanguage.ODIA -> item.summaryOdia
+                                        GuideLanguage.ENGLISH -> item.summaryEn
+                                        GuideLanguage.BILINGUAL -> item.summaryEn
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    }
+                }
+            } else {
+                // Numbered Step Cards
+                guide.steps.forEach { step ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            if (guideLanguage == GuideLanguage.ODIA || guideLanguage == GuideLanguage.BILINGUAL) {
-                                Text(
-                                    text = step.titleOdia,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = step.bodyOdia,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = "${step.stepNumber}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
-                            if (guideLanguage == GuideLanguage.ENGLISH || guideLanguage == GuideLanguage.BILINGUAL) {
-                                Text(
-                                    text = step.titleEn,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = step.bodyEn,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (guideLanguage == GuideLanguage.ODIA || guideLanguage == GuideLanguage.BILINGUAL) {
+                                    Text(
+                                        text = step.titleOdia,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = step.bodyOdia,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (guideLanguage == GuideLanguage.ENGLISH || guideLanguage == GuideLanguage.BILINGUAL) {
+                                    Text(
+                                        text = step.titleEn,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = step.bodyEn,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

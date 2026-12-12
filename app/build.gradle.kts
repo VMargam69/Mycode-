@@ -19,6 +19,13 @@ android {
     versionCode = 1
     versionName = "1.0.0"
 
+    val optionalGitHubClientId = providers.environmentVariable("GITHUB_OAUTH_CLIENT_ID")
+      .orElse("")
+      .get()
+      .trim()
+      .replace("\"", "")
+    buildConfigField("String", "GITHUB_OAUTH_CLIENT_ID", "\"$optionalGitHubClientId\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
@@ -111,6 +118,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GITHUB_OAUTH_CLIENT_ID")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

@@ -46,6 +46,9 @@ class SecureTokenStore(private val context: Context) {
         val USERNAME = stringPreferencesKey("gh_username")
         val DISPLAY_NAME = stringPreferencesKey("gh_display_name")
         val AVATAR_URL = stringPreferencesKey("gh_avatar_url")
+        val GRANTED_SCOPES = stringPreferencesKey("gh_granted_scopes")
+        val RATE_LIMIT_REMAINING = stringPreferencesKey("gh_rate_remaining")
+        val RATE_LIMIT_LIMIT = stringPreferencesKey("gh_rate_limit")
         val ASK_COMMIT_MSG = booleanPreferencesKey("gh_ask_commit_msg")
         val LIVE_PLUGIN_ENABLED = booleanPreferencesKey("gh_live_plugin_enabled")
     }
@@ -71,7 +74,14 @@ class SecureTokenStore(private val context: Context) {
                 displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
                 avatarUrl = prefs[Keys.AVATAR_URL].orEmpty(),
                 authMethod = method,
-                hasEncryptedToken = hasToken
+                hasEncryptedToken = hasToken,
+                grantedScopes = prefs[Keys.GRANTED_SCOPES]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                rateLimitRemaining = prefs[Keys.RATE_LIMIT_REMAINING]?.toIntOrNull(),
+                rateLimitLimit = prefs[Keys.RATE_LIMIT_LIMIT]?.toIntOrNull()
             ),
             askForCommitMessage = prefs[Keys.ASK_COMMIT_MSG] ?: true,
             livePluginEnabled = prefs[Keys.LIVE_PLUGIN_ENABLED] ?: true
@@ -111,6 +121,11 @@ class SecureTokenStore(private val context: Context) {
             prefs[Keys.USERNAME] = profile.username.trim()
             prefs[Keys.DISPLAY_NAME] = profile.displayName.trim()
             prefs[Keys.AVATAR_URL] = profile.avatarUrl.trim()
+            prefs[Keys.GRANTED_SCOPES] = profile.grantedScopes.joinToString(",")
+            profile.rateLimitRemaining?.let { prefs[Keys.RATE_LIMIT_REMAINING] = it.toString() }
+                ?: prefs.remove(Keys.RATE_LIMIT_REMAINING)
+            profile.rateLimitLimit?.let { prefs[Keys.RATE_LIMIT_LIMIT] = it.toString() }
+                ?: prefs.remove(Keys.RATE_LIMIT_LIMIT)
         }
     }
 
@@ -133,6 +148,9 @@ class SecureTokenStore(private val context: Context) {
             prefs.remove(Keys.USERNAME)
             prefs.remove(Keys.DISPLAY_NAME)
             prefs.remove(Keys.AVATAR_URL)
+            prefs.remove(Keys.GRANTED_SCOPES)
+            prefs.remove(Keys.RATE_LIMIT_REMAINING)
+            prefs.remove(Keys.RATE_LIMIT_LIMIT)
         }
     }
 

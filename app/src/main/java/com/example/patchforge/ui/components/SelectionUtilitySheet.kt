@@ -61,7 +61,8 @@ fun SelectionUtilitySheet(
     onDismiss: () -> Unit,
     onJumpToLine: (Int) -> Unit,
     onSelectLineRange: (Int, Int) -> Unit,
-    onCopyLineRange: (fromLine: Int, toLine: Int, label: String) -> Unit
+    onCopyLineRange: (fromLine: Int, toLine: Int, label: String) -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var jumpLineText by remember { mutableStateOf(currentLine.toString()) }
@@ -83,11 +84,19 @@ fun SelectionUtilitySheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "Selection & Split Tools — $fileName ($totalLines lines)",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Selection & Split Tools — $fileName ($totalLines lines)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                GuideHelpIconButton(onClick = onOpenGuide, testTag = "selection_tools_guide_button")
+            }
 
             // 1. Jump to Line
             Row(

@@ -12,11 +12,13 @@ import java.net.URLEncoder
  */
 object GitHubAuthManager {
 
-    const val DEFAULT_DEVICE_SCOPE = "repo gist read:user"
+    const val DEFAULT_DEVICE_SCOPE = "repo workflow gist read:user"
     const val DEVICE_CODE_URL = "https://github.com/login/device/code"
     const val ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token"
     const val USER_PROFILE_URL = "https://api.github.com/user"
     const val DEFAULT_VERIFICATION_URI = "https://github.com/login/device"
+    const val QUICK_PAT_CREATE_URL =
+        "https://github.com/settings/tokens/new?description=PatchForge+IDE&scopes=repo,workflow,gist,read:user"
 
     typealias FormHttpExecutor = (
         method: String,
@@ -25,6 +27,36 @@ object GitHubAuthManager {
         body: String?,
         contentType: String
     ) -> Pair<Int, String>
+
+    typealias DetailedHttpExecutor = (
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+        contentType: String
+    ) -> Triple<Int, String, Map<String, String>>
+
+    fun buildPreFilledPatCreateUrl(description: String = "PatchForge IDE"): String {
+        val desc = URLEncoder.encode(description.trim().ifBlank { "PatchForge IDE" }, "UTF-8")
+        return "https://github.com/settings/tokens/new?description=$desc&scopes=repo,workflow,gist,read:user"
+    }
+
+    fun resolveEffectiveClientId(userEnteredClientId: String, buildConfigClientId: String): String {
+        val custom = userEnteredClientId.trim()
+        if (custom.isNotEmpty()) return custom
+        val configured = buildConfigClientId.trim()
+        if (configured.equals("YOUR_GITHUB_OAUTH_CLIENT_ID", ignoreCase = true)) return ""
+        return configured
+    }
+
+    fun parseOAuthScopes(headerValue: String?): List<String> {
+        if (headerValue.isNullOrBlank()) return emptyList()
+        return headerValue
+            .split(',', ' ')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
 
     private fun defaultHttpExecutor(
         method: String,
@@ -204,6 +236,70 @@ object GitHubAuthManager {
                 avatarUrl = obj.str("avatar_url"),
                 authMethod = authMethod,
                 hasEncryptedToken = true
+            )
+        )
+    }
+
+    /**
+     * Enhanced token validator that also inspects GitHub response headers (`X-OAuth-Scopes`,
+     * `X-RateLimit-Remaining`, `X-RateLimit-Limit`) so the Account UI displays live scope badges
+     * (`repo`, `workflow`, `gist`) and API rate limit health.
+     */
+    fun validateTokenWithHealthCheck(
+        token: String,
+        authMethod: GitHubAuthMethod,
+        fallbackScopes: List<String> = emptyList(),
+        detailedExecutor: DetailedHttpExecutor = { m, u, h, b, ct ->
+            val r = GitHubLiveJson.executeHttpDetailed(m, u, h, b, ct)
+            Triple(r.statusCode, r.body, r.headers)
+        }
+    ): Result<GitHubAccountProfile> {
+        val clean = token.trim()
+        if (clean.isEmpty()) {
+            return Result.failure(IllegalArgumentException("GitHub token is empty."))
+        }
+        val (status, body, headers) = detailedExecutor(
+            "GET",
+            USER_PROFILE_URL,
+            mapOf(
+                "Accept" to "application/vnd.github+json",
+                "Authorization" to "Bearer $clean",
+                "X-GitHub-Api-Version" to "2022-11-28"
+            ),
+            null,
+            "application/json; charset=utf-8"
+        )
+        if (status == 0) {
+            return Result.failure(
+                OfflineAuthException("Currently offline — keeping your saved GitHub account intact.")
+            )
+        }
+        if (status !in 200..299) {
+            return Result.failure(
+                IllegalStateException(GitHubLiveJson.httpErrorMessage(status, body, "validating GitHub account"))
+            )
+        }
+        val obj = GitHubLiveJson.parseObject(body)
+            ?: return Result.failure(IllegalStateException("Could not parse GitHub user profile."))
+        val login = obj.str("login")
+        if (login.isBlank()) {
+            return Result.failure(IllegalStateException("GitHub user login missing in /user response."))
+        }
+        val lowerHeaders = headers.entries.associate { (k, v) -> k.lowercase() to v }
+        val scopes = parseOAuthScopes(lowerHeaders["x-oauth-scopes"]).ifEmpty { fallbackScopes }
+        val remaining = lowerHeaders["x-ratelimit-remaining"]?.trim()?.toIntOrNull()
+        val limit = lowerHeaders["x-ratelimit-limit"]?.trim()?.toIntOrNull()
+
+        return Result.success(
+            GitHubAccountProfile(
+                username = login,
+                displayName = obj.str("name").ifBlank { login },
+                avatarUrl = obj.str("avatar_url"),
+                authMethod = authMethod,
+                hasEncryptedToken = true,
+                grantedScopes = scopes,
+                rateLimitRemaining = remaining,
+                rateLimitLimit = limit
             )
         )
     }

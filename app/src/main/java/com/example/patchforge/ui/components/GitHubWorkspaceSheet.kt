@@ -74,6 +74,9 @@ import com.example.patchforge.github.live.GitHubLiveContentsClient
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
 import com.example.patchforge.github.live.GitHubRepoItem
 import com.example.patchforge.github.live.GitHubWorkspaceTab
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.security.AppLockConfig
+import com.example.patchforge.security.AppLockTimeout
 import com.example.patchforge.workspace.CodeLanguage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,9 +84,12 @@ import com.example.patchforge.workspace.CodeLanguage
 fun GitHubWorkspaceSheet(
     state: GitHubLiveWorkspaceState,
     isOnline: Boolean,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
+    appLockConfig: AppLockConfig = AppLockConfig(),
     onDismiss: () -> Unit,
     onSelectTab: (GitHubWorkspaceTab) -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenSecurityGuide: () -> Unit = onOpenGuide,
     onRefreshCurrent: () -> Unit,
     // Auth & Account
     onStartDeviceFlow: (clientId: String) -> Unit,
@@ -95,6 +101,12 @@ fun GitHubWorkspaceSheet(
     onToggleAskCommitMessage: (Boolean) -> Unit,
     onToggleLivePluginEnabled: (Boolean) -> Unit,
     onShowMessage: (String) -> Unit,
+    // App Lock & Security
+    onSaveAppPin: (String) -> Unit = {},
+    onToggleAppLockEnabled: (Boolean) -> Unit = {},
+    onToggleAppLockBiometric: (Boolean) -> Unit = {},
+    onSelectAppLockTimeout: (AppLockTimeout) -> Unit = {},
+    onLockAppNow: () -> Unit = {},
     // Repos & Remote Files
     onRepoSearchChanged: (String) -> Unit,
     onSelectRepo: (GitHubRepoItem) -> Unit,
@@ -258,6 +270,7 @@ fun GitHubWorkspaceSheet(
                                 isOnline = isOnline,
                                 isBusy = state.isBusy,
                                 deviceSession = state.deviceFlowSession,
+                                guideLanguage = guideLanguage,
                                 onStartDeviceFlow = onStartDeviceFlow,
                                 onCancelDeviceFlow = onCancelDeviceFlow,
                                 onSignInWithPat = onSignInWithPat,
@@ -308,6 +321,7 @@ fun GitHubWorkspaceSheet(
                                 isOnline = isOnline,
                                 isBusy = state.isBusy,
                                 deviceSession = state.deviceFlowSession,
+                                guideLanguage = guideLanguage,
                                 onStartDeviceFlow = onStartDeviceFlow,
                                 onCancelDeviceFlow = onCancelDeviceFlow,
                                 onSignInWithPat = onSignInWithPat,
@@ -345,6 +359,8 @@ fun GitHubWorkspaceSheet(
                             isOnline = isOnline,
                             isBusy = state.isBusy,
                             deviceSession = state.deviceFlowSession,
+                            guideLanguage = guideLanguage,
+                            appLockConfig = appLockConfig,
                             onStartDeviceFlow = onStartDeviceFlow,
                             onCancelDeviceFlow = onCancelDeviceFlow,
                             onSignInWithPat = onSignInWithPat,
@@ -353,7 +369,13 @@ fun GitHubWorkspaceSheet(
                             onClearCache = onClearCache,
                             onToggleAskCommitMessage = onToggleAskCommitMessage,
                             onToggleLivePluginEnabled = onToggleLivePluginEnabled,
-                            onCopiedAndOpenedNotice = onShowMessage
+                            onCopiedAndOpenedNotice = onShowMessage,
+                            onSaveAppPin = onSaveAppPin,
+                            onToggleAppLockEnabled = onToggleAppLockEnabled,
+                            onToggleAppLockBiometric = onToggleAppLockBiometric,
+                            onSelectAppLockTimeout = onSelectAppLockTimeout,
+                            onLockAppNow = onLockAppNow,
+                            onOpenSecurityGuide = onOpenSecurityGuide
                         )
                     }
                 }

@@ -116,7 +116,8 @@ fun FileActionsSheet(
     externalSnippets: List<ExternalSnippetItem> = emptyList(),
     onInsertExternalSnippet: (ExternalSnippetItem) -> Unit = {},
     activeLanguageDisplayName: String? = null,
-    onOpenLanguageModePicker: (() -> Unit)? = null
+    onOpenLanguageModePicker: (() -> Unit)? = null,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -200,6 +201,7 @@ fun FileActionsSheet(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
+                            GuideHelpIconButton(onClick = onOpenGuide, testTag = "file_actions_guide_button")
                         }
                         Text(
                             text = activeTab.relativePath,

@@ -31,7 +31,16 @@ enum class GuideScreenId {
     EXTERNAL_PLUGIN_STORE,
     WELCOME_AND_BROWSER,
     INTERACTIVE_TERMINAL,
-    LANGUAGE_MODES_PACK
+    LANGUAGE_MODES_PACK,
+    PROJECT_WIZARD,
+    APP_ICON_GENERATOR,
+    PLUGIN_MANAGER,
+    BUILD_CONSOLE,
+    COMMAND_PALETTE,
+    FILE_ACTIONS,
+    SELECTION_TOOLS,
+    RUNNING_PROCESSES,
+    APP_LOCK_AND_SECURITY
 }
 
 enum class BeginnerMilestone(
@@ -489,31 +498,38 @@ object StepByStepGuideCatalog {
         ),
         GuideScreenId.GITHUB_LIVE_WORKSPACE to ScreenGuide(
             screenId = GuideScreenId.GITHUB_LIVE_WORKSPACE,
-            titleOdia = "GitHub ଲାଇଭ୍ ୱାର୍କସ୍ପେସ୍ ଗାଇଡ୍",
-            titleEn = "GitHub Live Workspace Guide",
-            summaryOdia = "ପୂରା ରିପୋ କ୍ଲୋନ୍ ନ କରି ସିଧା GitHub ଫାଇଲ୍, ବ୍ରାଞ୍ଚ୍ ଏବଂ Gists ଏଡିଟ୍ ଓ କମିଟ୍ କରନ୍ତୁ।",
-            summaryEn = "Sign in with OAuth Device Flow or PAT, edit remote repo files & Gists directly, and commit safely.",
+            titleOdia = "GitHub ପ୍ରୋ ଲଗଇନ୍ ଓ ଲାଇଭ୍ ୱାର୍କସ୍ପେସ୍",
+            titleEn = "GitHub Pro Login & Live Workspace",
+            summaryOdia = "୧୫ ସେକେଣ୍ଡ୍ Quick Token କିମ୍ବା Device Code ରେ ସୁରକ୍ଷିତ ଲଗଇନ୍ କରି ସିଧା ରିପୋ, ବ୍ରାଞ୍ଚ୍ ଏବଂ Gists ଏଡିଟ୍ କରନ୍ତୁ।",
+            summaryEn = "Sign in securely in 15 seconds via Quick Token or Device Code, inspect live scope health, and edit repos & Gists directly.",
             steps = listOf(
                 GuideStep(
                     1,
-                    "Device Flow କିମ୍ବା PAT ଲଗଇନ୍",
-                    "Sign In via Device Flow or PAT",
-                    "GitHub Settings > Developer settings > OAuth Apps > Device Flow ଅନ କରି Client ID ଦିଅନ୍ତୁ, କିମ୍ବା PAT ବ୍ୟବହାର କରନ୍ତୁ।",
-                    "Paste your GitHub OAuth App Client ID (Device Flow enabled) to get an 8-char code, or sign in with a PAT."
+                    "୧୫ ସେକେଣ୍ଡ୍ Quick Token ଲଗଇନ୍ (ସହଜ)",
+                    "Quick Token Login (Recommended — 15s)",
+                    "Account ଟ୍ୟାବ୍‌ରେ 'Generate Token on GitHub' ଦବାନ୍ତୁ — repo, workflow, gist ଓ read:user ଟିକ୍ ଆପେ ଲାଗିଥିବ। Token କପି କରି 'Paste' ଓ 'Sign In' ଦବାନ୍ତୁ।",
+                    "In the Account tab, tap 'Generate Token on GitHub' with repo, workflow, gist & read:user pre-selected. Copy the token, tap Paste, and Sign In."
                 ),
                 GuideStep(
                     2,
-                    "ସିଧା ଫାଇଲ୍ ଏଡିଟ୍ ଓ କମିଟ୍",
-                    "Direct File Edit & Safe Commit",
-                    "ଯେକୌଣସି ରିପୋ ଓ ବ୍ରାଞ୍ଚ୍ ଖୋଲି ଫାଇଲ୍ ଏଡିଟ୍ କରନ୍ତୁ। Save ଦବାଇଲେ ସିଧା GitHub ରେ କମିଟ୍ ହେବ।",
-                    "Browse repos, switch or create branches, open any file in Sora Editor, and tap Save to commit directly."
+                    "Device Code ଲଗଇନ୍ (ବିକଳ୍ପ)",
+                    "OAuth Device Code Sign-In (Alternative)",
+                    "Device Code ଟ୍ୟାବ୍‌ରେ ଆପଣଙ୍କ OAuth App Client ID ଦେଇ 'Start Device Login' ଦବାନ୍ତୁ, ୮-ଅକ୍ଷର କୋଡ୍ କପି କରି github.com/login/device ରେ ପେଷ୍ଟ କରନ୍ତୁ।",
+                    "Switch to Device Code, enter your GitHub OAuth Client ID (Device Flow enabled), copy the 8-char code, and authorize at github.com/login/device."
                 ),
                 GuideStep(
                     3,
-                    "Gists ଓ ସୁରକ୍ଷା ନିୟନ୍ତ୍ରଣ",
-                    "Manage Gists & Account Safety",
-                    "Gists ଟ୍ୟାବ୍‌ରେ ସ୍ନିପେଟ୍ ତିଆରି/ଏଡିଟ୍ କରନ୍ତୁ। ଅଫଲାଇନ୍ ହେଲେ ଆପଣଙ୍କ ଲଗଇନ୍ କେବେ କଟିବ ନାହିଁ।",
-                    "Edit or delete Gists with confirmation dialogs. Offline errors never wipe your encrypted GitHub session."
+                    "ସ୍କୋପ୍ ହେଲ୍‌ଥ୍ ଓ API ଲିମିଟ୍ ଯାଞ୍ଚ",
+                    "Check Live Scope Health & API Rate Limit",
+                    "ଲଗଇନ୍ ପରେ ସବୁଜ repo, workflow, gist ପିଲ୍ ଏବଂ ବାକି API କଲ୍ ଦେଖାଯିବ। workflow ହଳଦିଆ ଥିଲେ Cloud APK ବିଲ୍ଡ ପାଇଁ ନୂଆ ଟୋକେନ୍ ନିଅନ୍ତୁ।",
+                    "After sign-in, verify green repo, workflow, and gist pills plus remaining GitHub API calls. If workflow is missing, generate a fresh token for Cloud CI."
+                ),
+                GuideStep(
+                    4,
+                    "ସିଧା ଫାଇଲ୍ ଏଡିଟ୍, କମିଟ୍ ଓ Gists",
+                    "Direct File Editing, Safe Commits & Gists",
+                    "ରିପୋ ଓ ବ୍ରାଞ୍ଚ୍ ଖୋଲି ଫାଇଲ୍ ଏଡିଟ୍ କରନ୍ତୁ ଓ Save ଦବାଇ ସିଧା କମିଟ୍ କରନ୍ତୁ। ଅଫଲାଇନ୍ ହେଲେ ଆପଣଙ୍କ AES-256-GCM ସେସନ୍ କେବେ କଟିବ ନାହିଁ।",
+                    "Browse repos, switch or create branches, edit files directly in Sora Editor, and manage Gists. Offline errors never wipe your encrypted session."
                 )
             )
         ),
@@ -634,6 +650,318 @@ object StepByStepGuideCatalog {
                     "1-Tap Manual Language Mode Override",
                     "ତଳ ବାର୍‌ରେ ଥିବା ଭାଷା ପିଲ୍ କିମ୍ବା > Change Language Mode ଦବାଇ ଯେକୌଣସି ଫାଇଲ୍‌ର ସିଣ୍ଟାକ୍ସ ବଦଳାନ୍ତୁ କିମ୍ବା Auto କରନ୍ତୁ।",
                     "Tap the language pill on the bottom status strip or run > Change Language Mode to override or reset to Auto."
+                )
+            )
+        ),
+        GuideScreenId.PROJECT_WIZARD to ScreenGuide(
+            screenId = GuideScreenId.PROJECT_WIZARD,
+            titleOdia = "ନୂଆ ଆଣ୍ଡ୍ରଏଡ୍ ପ୍ରୋଜେକ୍ଟ ୱିଜାର୍ଡ ଗାଇଡ୍",
+            titleEn = "New Android Project Wizard Guide",
+            summaryOdia = "ବିନା ଇଣ୍ଟରନେଟ୍‌ରେ ୧୦୦% ଅଫଲାଇନ୍‌ରେ Kotlin + Jetpack Compose କିମ୍ବା NDK ଆପ୍ ଢାଞ୍ଚା ତିଆରି କରନ୍ତୁ।",
+            summaryEn = "Scaffold a clean Kotlin + Jetpack Compose Material 3 or C++ NDK Android project 100% offline.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଟେମ୍ପଲେଟ୍ ବାଛନ୍ତୁ",
+                    "Choose Your App Template",
+                    "Empty Compose, Navigation Drawer, କିମ୍ବା NDK C++17 ଭିତରୁ ଆପଣଙ୍କ ଦରକାର ଅନୁସାରେ ଗୋଟିଏ ଟେମ୍ପଲେଟ୍ ବାଛନ୍ତୁ।",
+                    "Select Empty Compose, Material 3 Starter, or C++17 NDK template based on your app needs."
+                ),
+                GuideStep(
+                    2,
+                    "ଆପ୍ ନାମ ଓ Package ID ଦିଅନ୍ତୁ",
+                    "Set App Name & Valid Package ID",
+                    "ଆପ୍‌ର ନାମ ଏବଂ com.yourname.myapp ଭଳି ସଠିକ୍ Package ID ଲେଖନ୍ତୁ (ସବୁ ଛୋଟ ଅକ୍ଷର ଓ ଅତି କମ୍‌ରେ ୨ଟି ଭାଗ)।",
+                    "Enter your app display name and a valid reverse-domain Package ID (e.g. com.company.myapp)."
+                ),
+                GuideStep(
+                    3,
+                    "Min SDK ଓ Target SDK ଯାଞ୍ଚ",
+                    "Verify Min & Target SDK (API 36)",
+                    "Play Store ନିୟମ ପାଇଁ Target SDK 36 ଏବଂ ଅଧିକାଂଶ ଫୋନ୍ ପାଇଁ Min SDK 26 ରଖିବା ସବୁଠୁ ଭଲ।",
+                    "Keep Target SDK 36 for Google Play compliance and Min SDK 26 for broad Android support."
+                ),
+                GuideStep(
+                    4,
+                    "ପ୍ରୋଜେକ୍ଟ ତିଆରି କରି କୋଡିଂ ଆରମ୍ଭ",
+                    "Create & Open Workspace Instantly",
+                    "'Create Project' ଦବାଇଲେ Gradle, Manifest ଓ MainActivity.kt ଆପେ ତିଆରି ହୋଇ ଏଡିଟର୍‌ରେ ଖୋଲିଯିବ।",
+                    "Tap Create Project to generate Gradle, Manifest, and Kotlin starter files and open them right away."
+                )
+            )
+        ),
+        GuideScreenId.APP_ICON_GENERATOR to ScreenGuide(
+            screenId = GuideScreenId.APP_ICON_GENERATOR,
+            titleOdia = "ଆପ୍ ଆଇକନ୍ ଜେନେରେଟର୍ ଗାଇଡ୍",
+            titleEn = "Direct-File App Icon Generator Guide",
+            summaryOdia = "ଫୋନ୍‌ରେ ଥିବା PNG/JPG/WebP/SVG ଫଟୋରୁ ୧୦୦% ଅଫଲାଇନ୍‌ରେ ସବୁ ୫ଟି ଆଣ୍ଡ୍ରଏଡ୍ ଆଇକନ୍ ସାଇଜ୍ ତିଆରି କରନ୍ତୁ।",
+            summaryEn = "Turn any local PNG, JPG, WebP, or SVG into all 5 mipmap densities plus Adaptive Icon XML offline.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଲୋକଲ୍ ଫାଇଲ୍ କିମ୍ବା ଗ୍ୟାଲେରୀରୁ ବାଛନ୍ତୁ",
+                    "Pick Local File or Gallery Photo",
+                    "'Upload Local File' (PNG/JPG/WebP/SVG) କିମ୍ବା 'Pick from Gallery' ଦବାଇ ଆପଣଙ୍କ ଲୋଗୋ ବାଛନ୍ତୁ (କୌଣସି ଷ୍ଟୋରେଜ୍ ପରମିଶନ୍ ଦରକାର ନାହିଁ)।",
+                    "Tap Upload Local File (PNG/JPG/WebP/SVG) or Gallery Picker — zero broad storage permissions needed."
+                ),
+                GuideStep(
+                    2,
+                    "୩ଟି ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ ଦେଖନ୍ତୁ",
+                    "Check Squircle, Round & Home Previews",
+                    "ଉପରେ ଥିବା ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁରେ Launcher, Round ଏବଂ Home Screen ରେ ଆଇକନ୍ କଟିଯାଉଛି କି ନାହିଁ ଦେଖନ୍ତୁ।",
+                    "Inspect the live Adaptive Squircle, Round, and Home Screen mockups to ensure nothing is clipped."
+                ),
+                GuideStep(
+                    3,
+                    "ସାଇଜ୍, ପ୍ୟାଡିଂ ଓ ବ୍ୟାକଗ୍ରାଉଣ୍ଡ୍ ରଙ୍ଗ",
+                    "Tune Scale, Padding & Background Color",
+                    "Scale, Padding, X/Y Offset ସ୍ଲାଇଡର୍ ଏବଂ ରଙ୍ଗ ଚିପ୍ ବ୍ୟବହାର କରି ଲୋଗୋକୁ ଠିକ୍ ମଝିରେ ସେଟ୍ କରନ୍ତୁ।",
+                    "Use Scale, Padding, Offset sliders, and background color swatches to center your artwork cleanly."
+                ),
+                GuideStep(
+                    4,
+                    "୫ଟି Mipmap ସାଇଜ୍ ଓ XML ଜେନେରେଟ୍",
+                    "Generate All 5 Densities + Adaptive XML",
+                    "'Generate Icons' ଦବାଇଲେ mdpi ରୁ xxxhdpi ଏବଂ ic_launcher.xml ଆପେ ପ୍ରୋଜେକ୍ଟରେ ସେଭ୍ ହୋଇଯିବ।",
+                    "Tap Generate Icons to write mdpi through xxxhdpi PNGs and adaptive ic_launcher.xml with Undo."
+                )
+            )
+        ),
+        GuideScreenId.PLUGIN_MANAGER to ScreenGuide(
+            screenId = GuideScreenId.PLUGIN_MANAGER,
+            titleOdia = "ବିଲ୍ଡ ଓ ପ୍ଲଗିନ୍ ଷ୍ଟୁଡିଓ ଗାଇଡ୍",
+            titleEn = "Build & Plugin Studio Guide",
+            summaryOdia = "ଅଫଲାଇନ୍ ARM64 ଟୁଲ୍‌ଚେନ୍ (JDK 17 + Android SDK), GitHub Cloud CI ଏବଂ ବିଲ୍ଟ-ଇନ୍ ପ୍ଲଗିନ୍ ନିୟନ୍ତ୍ରଣ କରନ୍ତୁ।",
+            summaryEn = "Manage offline ARM64 OpenJDK/Android SDK toolchains, GitHub Actions CI fallback, and built-in plugins.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "GitHub Live ପ୍ଲଗିନ୍ ଅନ/ଅଫ୍",
+                    "Toggle GitHub Live Workspace Plugin",
+                    "ଉପରେ ଥିବା ସ୍ୱିଚ୍ ଦବାଇ GitHub Live Workspace ପ୍ଲଗିନ୍ ଅନ/ଅଫ୍ କରନ୍ତୁ କିମ୍ବା ସିଧା Open ଦବାନ୍ତୁ।",
+                    "Enable or disable the built-in GitHub Live Workspace plugin or tap Open to launch it directly."
+                ),
+                GuideStep(
+                    2,
+                    "ଅଫଲାଇନ୍ ARM64 ଟୁଲ୍‌ଚେନ୍ ଇନ୍‌ଷ୍ଟଲ୍",
+                    "Install Offline ARM64 Toolchains",
+                    "ଅନଲାଇନ୍ ଥିଲେ Check Releases > Download ଦବାନ୍ତୁ, କିମ୍ବା .tar.xz/.zip ଫାଇଲ୍ ଅଫଲାଇନ୍ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
+                    "Fetch latest ARM64 OpenJDK 17 & Android SDK releases online, or import local .tar.xz/.zip archives offline."
+                ),
+                GuideStep(
+                    3,
+                    "GitHub Actions କ୍ଲାଉଡ୍ ବିଲ୍ଡ ସେଟ୍",
+                    "Configure GitHub Actions Cloud Fallback",
+                    "GitHub ଟ୍ୟାବ୍‌ରେ repo, branch ଓ workflow ଫାଇଲ୍ ସେଭ୍ କରନ୍ତୁ — ଫୋନ୍‌ରେ ଟୁଲ୍‌ଚେନ୍ ନ ଥିଲେ କ୍ଲାଉଡ୍‌ରେ APK/AAB ବିଲ୍ଡ ହେବ।",
+                    "Save your owner/repo, branch, and workflow file in the GitHub tab for fast cloud APK/AAB compilation."
+                ),
+                GuideStep(
+                    4,
+                    "ବିଲ୍ଡ କନସୋଲ୍‌ରେ ଲାଇଭ୍ ପ୍ରୋଗ୍ରେସ୍ ଦେଖନ୍ତୁ",
+                    "Monitor Live Logs in Build Console",
+                    "ଉପରେ ଥିବା 'Console' ବଟନ୍ ଦବାଇ ଲାଇଭ୍ କମ୍ପାଇଲ୍ ଲଗ୍ ଦେଖନ୍ତୁ ଏବଂ ଏରର୍ ଲାଇନ୍‌ରେ ସିଧା ଟ୍ୟାପ୍ କରନ୍ତୁ।",
+                    "Tap Console in the header anytime to stream live logs, cancel builds, or jump directly to errors."
+                )
+            )
+        ),
+        GuideScreenId.BUILD_CONSOLE to ScreenGuide(
+            screenId = GuideScreenId.BUILD_CONSOLE,
+            titleOdia = "ଲାଇଭ୍ ବିଲ୍ଡ କନସୋଲ୍ ଗାଇଡ୍",
+            titleEn = "Live Build Console Guide",
+            summaryOdia = "ରଙ୍ଗୀନ ବିଲ୍ଡ ଲଗ୍ ଦେଖନ୍ତୁ, ଭୁଲ୍ ଲାଇନ୍‌ରେ ସିଧା ଯାଆନ୍ତୁ, APK ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ କିମ୍ବା Gemini କୁ ଏରର୍ ପଠାନ୍ତୁ।",
+            summaryEn = "Stream colorized Gradle/CI logs, tap compiler errors to jump to code, install APKs, or copy errors for Gemini.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଲାଇଭ୍ ଲଗ୍ ଓ Cancel ନିୟନ୍ତ୍ରଣ",
+                    "Stream Logs & Cancel Safely",
+                    "ବିଲ୍ଡ ଚାଲିଥିବା ବେଳେ ପ୍ରତ୍ୟେକ ଧାଡ଼ି ରଙ୍ଗୀନ ଭାବେ ଦେଖାଯିବ। ଅଟକାଇବାକୁ ଚାହିଁଲେ ଉପରେ ଥିବା Cancel ଦବାନ୍ତୁ।",
+                    "Watch real-time colorized logs (5,000-line ring buffer). Tap Cancel anytime to stop a local or GitHub CI run."
+                ),
+                GuideStep(
+                    2,
+                    "ଏରର୍ ଲାଇନ୍‌ରେ ଟ୍ୟାପ୍ କରି କୋଡ୍ ଖୋଲନ୍ତୁ",
+                    "Tap Any Error Line to Jump to Code",
+                    "ଲାଲ୍ ରଙ୍ଗରେ ଦେଖାଯାଉଥିବା Kotlin/Java/XML ଏରର୍ ଲାଇନ୍‌ରେ ଟ୍ୟାପ୍ କଲେ ସିଧା ସେହି ଫାଇଲ୍ ଓ ଲାଇନ୍ ଖୋଲିଯିବ।",
+                    "Tap any red compiler or Gradle error line containing a filename and line number to open it in Sora Editor."
+                ),
+                GuideStep(
+                    3,
+                    "୧-ଟ୍ୟାପ୍ APK ଇନ୍‌ଷ୍ଟଲ୍ ଓ 16 KB ଯାଞ୍ଚ",
+                    "1-Tap Install APK & Verify 16 KB ELF",
+                    "ବିଲ୍ଡ ସଫଳ ହେଲେ 16 KB alignment ବ୍ୟାଜ୍ ଦେଖନ୍ତୁ ଏବଂ 'Install & Run' କିମ୍ବା 'Export' ଦବାନ୍ତୁ।",
+                    "Once successful, review the 16 KB ELF alignment status badge and tap Install & Run or Export artifact."
+                ),
+                GuideStep(
+                    4,
+                    "Gemini ପାଇଁ ସୁରକ୍ଷିତ ଏରର୍ କପି",
+                    "Copy Secret-Scrubbed Error for Gemini",
+                    "ବିଲ୍ଡ ବିଫଳ ହେଲେ 'Copy Error for Gemini' ଦବାନ୍ତୁ — ଟୋକେନ୍/ପାସୱାର୍ଡ ହଟାଇ ସଫା ଏରର୍ କପି ହୋଇଯିବ।",
+                    "If a build fails, tap Copy Error for Gemini to copy a secret-scrubbed report ready to paste into AI chat."
+                )
+            )
+        ),
+        GuideScreenId.COMMAND_PALETTE to ScreenGuide(
+            screenId = GuideScreenId.COMMAND_PALETTE,
+            titleOdia = "କମାଣ୍ଡ୍ ପ୍ୟାଲେଟ୍ ଓ କ୍ୱିକ୍ ଓପନ୍ ଗାଇଡ୍",
+            titleEn = "Command Palette & Quick Open Guide",
+            summaryOdia = "ସେକେଣ୍ଡ୍ ଭିତରେ ଯେକୌଣସି ଫାଇଲ୍ ଖୋଲନ୍ତୁ କିମ୍ବା '>' ଟାଇପ୍ କରି ଯେକୌଣସି IDE କମାଣ୍ଡ୍ ଚଲାନ୍ତୁ।",
+            summaryEn = "Fuzzy-open any project file in milliseconds or prefix '>' to trigger any IDE command or external plugin.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଫାଇଲ୍ ଖୋଜିବା (Files ମୋଡ୍)",
+                    "Instant Fuzzy File Finder",
+                    "କେବଳ ଫାଇଲ୍ ନାମର କିଛି ଅକ୍ଷର (ଯେପରି MainAct କିମ୍ବା strings) ଟାଇପ୍ କରନ୍ତୁ — ନିକଟରେ ଖୋଲା ଫାଇଲ୍ ଉପରେ ରହିବ।",
+                    "Type a few letters of any filename (e.g. MainAct or build.gradle). Recently used files stay pinned at the top."
+                ),
+                GuideStep(
+                    2,
+                    "'>' ଦେଇ IDE କମାଣ୍ଡ୍ ଚଲାନ୍ତୁ",
+                    "Run Any IDE Command with '>'",
+                    "'> Commands' ଚିପ୍ ଦବାନ୍ତୁ କିମ୍ବା '>' ଲେଖନ୍ତୁ — Terminal, Build, GitHub, Language Mode, Plugin Store ସବୁ ମିଳିବ।",
+                    "Tap '> Commands' or type '>' to run commands like > Terminal, > Change Language Mode, > GitHub, or > Welcome."
+                ),
+                GuideStep(
+                    3,
+                    "ଏକ୍ସଟର୍ଣ୍ଣାଲ୍ ପ୍ଲଗିନ୍ ତୁରନ୍ତ ଲଞ୍ଚ୍",
+                    "Launch Installed Web Tool Plugins",
+                    "ଇନ୍‌ଷ୍ଟଲ୍ ହୋଇଥିବା Web Tool ପ୍ଲଗିନ୍‌ଗୁଡ଼ିକ ଆପେ 'Plugin: <Name>' ଭାବରେ କମାଣ୍ଡ୍ ପ୍ୟାଲେଟ୍‌ରେ ଦେଖାଯାଏ।",
+                    "Enabled external Web Tool plugins register automatically under '>' as 'Plugin: <Name>' for 1-tap launch."
+                )
+            )
+        ),
+        GuideScreenId.FILE_ACTIONS to ScreenGuide(
+            screenId = GuideScreenId.FILE_ACTIONS,
+            titleOdia = "ଫାଇଲ୍ ଓ ଟ୍ୟାବ୍ ପାୱାର୍ ଟୁଲ୍ସ ଗାଇଡ୍",
+            titleEn = "File & Tab Power Tools Guide",
+            summaryOdia = "Read-Only ଲକ୍, Pin Tab, Code Formatter, Smart Color Picker, Rename ଓ Share ଗୋଟିଏ ଜାଗାରେ।",
+            summaryEn = "Control Read-Only lock, Word Wrap, Pin Tab, Format Code, Smart Color Picker, Snippets, and Sharing.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଫାଇଲ୍ ସୂଚନା ଓ କ୍ୱିକ୍ ସ୍ୱିଚ୍",
+                    "File Properties & Quick Toggles",
+                    "ଉପରେ ଫାଇଲ୍ ସାଇଜ୍, ଲାଇନ୍ ସଂଖ୍ୟା, UTF-8 ଓ LF/CRLF ଦେଖନ୍ତୁ। Read-Only, Word Wrap ଓ Pin Tab ଅନ/ଅଫ୍ କରନ୍ତୁ।",
+                    "Inspect byte size, line count, and line endings at the top, then toggle Read-Only, Word Wrap, or Pin Tab."
+                ),
+                GuideStep(
+                    2,
+                    "ଟ୍ୟାବ୍ ପରିଚାଳନା (Pin ସୁରକ୍ଷିତ)",
+                    "Bulk Tab Cleanup (Pinned-Safe)",
+                    "'Close Others', 'Close Left', କିମ୍ବା 'Close Right' ଦବାଇଲେ ପିନ୍ ହୋଇଥିବା ଟ୍ୟାବ୍ କେବେ ବନ୍ଦ ହେବ ନାହିଁ।",
+                    "Use Close Others, Close Left, or Close Right to tidy tabs quickly — pinned tabs are always protected."
+                ),
+                GuideStep(
+                    3,
+                    "Code Format ଓ Smart Color Picker",
+                    "Format Code & Insert Smart Colors",
+                    "Format Code ଦବାଇ ଇଣ୍ଡେଣ୍ଟ୍ ସଜାଡ଼ନ୍ତୁ, କିମ୍ବା Smart Color Picker ରେ ରଙ୍ଗ ବାଛି #HEX / Color(0xFF...) ଇନସର୍ଟ କରନ୍ତୁ।",
+                    "Auto-indent with Format Code, switch syntax mode, convert LF/CRLF, or insert HEX/Compose colors directly."
+                ),
+                GuideStep(
+                    4,
+                    "ସ୍ନିପେଟ୍, Rename ଓ Share",
+                    "External Snippets, Rename & Share",
+                    "ଇନ୍‌ଷ୍ଟଲ୍ ହୋଇଥିବା ସ୍ନିପେଟ୍ ଯୋଡ଼ନ୍ତୁ, ଫାଇଲ୍ ନାମ ବଦଳାନ୍ତୁ କିମ୍ବା ସିଧା ଅନ୍ୟ ଆପ୍‌ରେ ଫାଇଲ୍ ସେୟାର୍ କରନ୍ତୁ।",
+                    "Insert external plugin snippets, jump to SVG Studio for .svg files, rename the file, or share its contents."
+                )
+            )
+        ),
+        GuideScreenId.SELECTION_TOOLS to ScreenGuide(
+            screenId = GuideScreenId.SELECTION_TOOLS,
+            titleOdia = "ଲାଇନ୍ ଜମ୍ପ୍, ସିଲେକ୍ଟ ଓ ସ୍ପ୍ଲିଟ୍ ଟୁଲ୍ସ ଗାଇଡ୍",
+            titleEn = "Jump to Line, Select & Split Tools Guide",
+            summaryOdia = "ବଡ଼ ଫାଇଲ୍‌ରେ ନିର୍ଦ୍ଦିଷ୍ଟ ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ, ଲାଇନ୍ ରେଞ୍ଜ୍ କପି କରନ୍ତୁ କିମ୍ବା ଫାଇଲ୍‌କୁ ୨–୨୦ ଭାଗରେ ବାଣ୍ଟି କପି କରନ୍ତୁ।",
+            summaryEn = "Jump straight to any line number, copy exact line ranges, or split huge files into 2–20 clean parts for AI chat.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ନିର୍ଦ୍ଦିଷ୍ଟ ଲାଇନ୍‌କୁ ଜମ୍ପ୍ କରନ୍ତୁ",
+                    "Jump to Any Line Number",
+                    "'Jump to Line #' ବକ୍ସରେ ଲାଇନ୍ ନମ୍ବର୍ ଲେଖି 'Go' ଦବାଇଲେ କର୍ସର୍ ସିଧା ସେହି ଲାଇନ୍‌କୁ ଚାଲିଯିବ।",
+                    "Enter any line number in Jump to Line # and tap Go to scroll the editor directly to that exact line."
+                ),
+                GuideStep(
+                    2,
+                    "ଲାଇନ୍ ରେଞ୍ଜ୍ ସିଲେକ୍ଟ ଓ କପି",
+                    "Select & Copy Exact Line Ranges",
+                    "From Line ଏବଂ To Line ନମ୍ବର୍ ଦେଇ 'Select' କିମ୍ବା 'Copy Range' ଦବାଇଲେ ଠିକ୍ ସେହି ଅଂଶ କପି ହେବ।",
+                    "Type From and To line numbers, then tap Select in editor or Copy Range straight to your clipboard."
+                ),
+                GuideStep(
+                    3,
+                    "ବଡ଼ ଫାଇଲ୍‌କୁ ୨–୨୦ ଭାଗରେ ବାଣ୍ଟି କପି",
+                    "Split Huge Files into 2–20 Copyable Parts",
+                    "ସ୍ଲାଇଡର୍ ଦବାଇ ୨ ରୁ ୨୦ ଭାଗ ବାଛନ୍ତୁ — Part 1, Part 2 ବଟନ୍ ଦବାଇ ବଡ଼ କୋଡ୍‌କୁ ସହଜରେ Gemini ରେ ପେଷ୍ଟ କରନ୍ତୁ।",
+                    "Drag the Split slider (2–20 parts) and tap Part 1, Part 2... to copy large files cleanly for AI chats."
+                )
+            )
+        ),
+        GuideScreenId.RUNNING_PROCESSES to ScreenGuide(
+            screenId = GuideScreenId.RUNNING_PROCESSES,
+            titleOdia = "ରନିଂ ପ୍ରୋସେସ୍ ଓ ମେମୋରୀ ମନିଟର୍ ଗାଇଡ୍",
+            titleEn = "Running Processes & Memory Monitor Guide",
+            summaryOdia = "JVM ଓ C++17 NDK ମେମୋରୀ ବ୍ୟବହାର ଦେଖନ୍ତୁ ଏବଂ ଚାଲୁଥିବା Build କିମ୍ବା Logcat କୁ ସୁରକ୍ଷିତ ଭାବେ ବନ୍ଦ କରନ୍ତୁ।",
+            summaryEn = "Inspect live JVM and C++17 Native heap memory, verify native engine status, and stop background workers safely.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "C++17 ଇଞ୍ଜିନ୍ ଓ RAM ବ୍ୟବହାର ଦେଖନ୍ତୁ",
+                    "Monitor Live JVM & Native C++17 RAM",
+                    "ଉପରେ ଥିବା କାର୍ଡ୍‌ରେ JVM Heap, Native Heap ଏବଂ 16 KB C++17 ଇଞ୍ଜିନ୍ ସକ୍ରିୟ ଅଛି କି ନାହିଁ ଦେଖନ୍ତୁ।",
+                    "Review live JVM + Native heap MB usage and confirm the 16 KB aligned C++17 NDK engine is active."
+                ),
+                GuideStep(
+                    2,
+                    "ରିଫ୍ରେଶ୍ କରି ସଦ୍ୟତମ ତଥ୍ୟ ଦେଖନ୍ତୁ",
+                    "Refresh Telemetry Anytime",
+                    "ଉପରେ ଡାହାଣ ପାଖରେ ଥିବା ↻ Refresh ବଟନ୍ ଦବାଇ ବର୍ତ୍ତମାନର ମେମୋରୀ ଓ ଚାଲୁଥିବା ଟାସ୍କ ଅପଡେଟ୍ କରନ୍ତୁ।",
+                    "Tap the top-right ↻ Refresh button anytime to take a fresh snapshot of heap memory and worker jobs."
+                ),
+                GuideStep(
+                    3,
+                    "ବ୍ୟାକଗ୍ରାଉଣ୍ଡ୍ ଜବ୍ ସୁରକ୍ଷିତ ବନ୍ଦ କରନ୍ତୁ",
+                    "Safely Stop Build or Logcat Workers",
+                    "ଚାଲୁଥିବା Build କିମ୍ବା Logcat ପାଖରେ ଥିବା ⏻ Stop ବଟନ୍ ଦବାଇ ଅନାବଶ୍ୟକ ବ୍ୟାକଗ୍ରାଉଣ୍ଡ୍ କାମ ତୁରନ୍ତ ବନ୍ଦ କରନ୍ତୁ।",
+                    "Tap the ⏻ Stop control beside any running Build or Logcat worker to halt it cleanly and free resources."
+                )
+            )
+        ),
+        GuideScreenId.APP_LOCK_AND_SECURITY to ScreenGuide(
+            screenId = GuideScreenId.APP_LOCK_AND_SECURITY,
+            titleOdia = "ଆପ୍ ଲକ୍ ଓ ଆକାଉଣ୍ଟ୍ ସୁରକ୍ଷା ଗାଇଡ୍",
+            titleEn = "App Lock & Account Security Guide",
+            summaryOdia = "ଇଚ୍ଛାଧୀନ PIN ଓ Fingerprint/Face Lock ଲଗାଇ ଆପଣଙ୍କ କୋଡ୍ ଏବଂ GitHub ଟୋକେନ୍‌କୁ ସୁରକ୍ଷିତ ରଖନ୍ତୁ।",
+            summaryEn = "Protect your code and GitHub session with an optional PBKDF2-encrypted PIN and native Biometric/Device Lock.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "୪–୬ ଅଙ୍କ ବିଶିଷ୍ଟ ସୁରକ୍ଷିତ PIN ସେଟ୍ କରନ୍ତୁ",
+                    "Set a 4–6 Digit Encrypted PIN",
+                    "'Set PIN' ଦବାଇ ୪ ରୁ ୬ ଅଙ୍କର PIN ଦିଅନ୍ତୁ। PIN କେବେ ସାଧା ଟେକ୍ସଟ୍‌ରେ ସେଭ୍ ହୁଏ ନାହିଁ (PBKDF2 100k ହ୍ୟାଶ୍ ବ୍ୟବହାର ହୁଏ)।",
+                    "Tap Set PIN to create a 4–6 digit PIN. It is never stored in plaintext — only a salted PBKDF2-SHA256 hash."
+                ),
+                GuideStep(
+                    2,
+                    "Fingerprint / Face / Screen Lock ଯୋଡ଼ନ୍ତୁ",
+                    "Enable Biometric / Device Screen Lock",
+                    "'Biometric / Screen Lock' ସ୍ୱିଚ୍ ଅନ କଲେ ଆପଣଙ୍କ ଫୋନ୍‌ର ଫିଙ୍ଗରପ୍ରିଣ୍ଟ୍ କିମ୍ବା ସ୍କ୍ରିନ୍ ଲକ୍‌ରେ ୧-ଟ୍ୟାପ୍‌ରେ ଖୋଲିବ।",
+                    "Toggle Biometric / Screen Lock ON to unlock instantly using your phone's Fingerprint, Face, or device credential."
+                ),
+                GuideStep(
+                    3,
+                    "Auto-Lock ସମୟ ଓ 1-Tap Lock Now",
+                    "Choose Auto-Lock Timeout & Lock Now",
+                    "ଆପ୍ ମିନିମାଇଜ୍ କଲେ ତୁରନ୍ତ (Immediate), 1 ମିନିଟ୍ କିମ୍ବା 5 ମିନିଟ୍ ପରେ ଆପେ ଲକ୍ ହେବାକୁ ବାଛନ୍ତୁ, କିମ୍ବା 'Lock Now' ଦବାନ୍ତୁ।",
+                    "Pick Immediate, 1 min, or 5 min auto-lock timeout when leaving the app, or tap Lock Now anytime."
+                ),
+                GuideStep(
+                    4,
+                    "୫ ଭୁଲ୍ ଚେଷ୍ଟା ସୁରକ୍ଷା ଓ PIN ଭୁଲିଗଲେ",
+                    "Brute-Force Lockout & Safe PIN Recovery",
+                    "୫ ଥର ଭୁଲ୍ PIN ଦେଲେ ୩୦ ସେକେଣ୍ଡ୍ ଲକ୍ ହୁଏ। PIN ଭୁଲିଗଲେ 'Forgot PIN?' ଦବାଇ PIN ରିସେଟ୍ ଓ GitHub ସାଇନ୍-ଆଉଟ୍ କରିପାରିବେ (ଆପଣଙ୍କ କୋଡ୍ ସୁରକ୍ଷିତ ରହିବ)।",
+                    "5 wrong PIN tries trigger a 30s cooldown. If forgotten, 'Forgot PIN?' clears the PIN & signs out GitHub while keeping local code safe."
                 )
             )
         )

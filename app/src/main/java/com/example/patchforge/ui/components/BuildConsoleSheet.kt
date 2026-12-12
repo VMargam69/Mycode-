@@ -70,7 +70,8 @@ fun BuildConsoleSheet(
     onJumpToError: (filePath: String, line1Based: Int) -> Unit,
     onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
     onInstallApk: (artifactPath: String) -> Unit,
-    onCopyErrorForGemini: () -> Unit = {}
+    onCopyErrorForGemini: () -> Unit = {},
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
@@ -122,7 +123,11 @@ fun BuildConsoleSheet(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuideHelpIconButton(onClick = onOpenGuide, testTag = "build_console_guide_button")
                     if (consoleState.isRunning) {
                         Button(
                             onClick = onCancelBuild,
