@@ -112,6 +112,7 @@ class GitHubActionsBuildPlugin(
                 if (runs != null && runs.length() > 0) {
                     val latest = runs.getJSONObject(0)
                     runId = latest.getLong("id")
+                    BuildSessionBus.updateActiveGitHubRun(cfg.repoFullName, runId)
                     val status = latest.optString("status", "unknown")
                     conclusion = latest.optString("conclusion", "").ifBlank { null }
                     val stepProg = GitHubCiManager.pollRunStepProgress(owner, repo, runId, token)
@@ -125,10 +126,13 @@ class GitHubActionsBuildPlugin(
                     } else {
                         logSafe("> Task :github:pollRun #$runId — status=$status${conclusion?.let { " ($it)" } ?: ""}")
                     }
-                    if (status == "completed") break
+                    if (status == "completed" || BuildSessionBus.state.value.isCancelling) break
                 }
             } else {
                 logSafe("WARNING: Poll returned HTTP ${runsResp.first}")
+            }
+            if (BuildSessionBus.state.value.isCancelling) {
+                return@withContext BuildPluginResult(success = false, summaryMessage = "GitHub Actions build cancelled")
             }
             delay(5_000L)
         }

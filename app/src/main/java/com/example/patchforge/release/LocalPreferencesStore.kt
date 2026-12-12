@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.GuideLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,7 +25,7 @@ data class KeystoreMetadata(
 
 /**
  * Persists app-private Keystore file + alias metadata (never logs or stores passwords)
- * and UI preferences (e.g., bilingual Odia/English diagnostic toggle).
+ * and UI preferences (bilingual Odia/English diagnostic toggle, Guide Language, Beginner Walkthrough).
  */
 class LocalPreferencesStore(private val context: Context) {
 
@@ -32,6 +34,8 @@ class LocalPreferencesStore(private val context: Context) {
         val KEYSTORE_PATH = stringPreferencesKey("keystore_internal_path")
         val KEYSTORE_ALIAS = stringPreferencesKey("keystore_alias")
         val BILINGUAL_ODIA = booleanPreferencesKey("bilingual_odia_diagnostics")
+        val GUIDE_LANGUAGE = stringPreferencesKey("guide_language_pref")
+        val COMPLETED_MILESTONES = stringPreferencesKey("beginner_milestones_csv")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -49,9 +53,37 @@ class LocalPreferencesStore(private val context: Context) {
         prefs[Keys.BILINGUAL_ODIA] ?: true
     }
 
+    val guideLanguageFlow: Flow<GuideLanguage> = context.patchForgeDataStore.data.map { prefs ->
+        GuideLanguage.fromId(prefs[Keys.GUIDE_LANGUAGE])
+    }
+
+    val completedMilestonesFlow: Flow<Set<BeginnerMilestone>> = context.patchForgeDataStore.data.map { prefs ->
+        val raw = prefs[Keys.COMPLETED_MILESTONES].orEmpty()
+        raw.split(',')
+            .mapNotNull { token -> BeginnerMilestone.entries.firstOrNull { it.name == token.trim() } }
+            .toSet()
+    }
+
     suspend fun setBilingualOdia(enabled: Boolean) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.BILINGUAL_ODIA] = enabled
+        }
+    }
+
+    suspend fun setGuideLanguage(language: GuideLanguage) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.GUIDE_LANGUAGE] = language.id
+        }
+    }
+
+    suspend fun markMilestoneCompleted(milestone: BeginnerMilestone) {
+        context.patchForgeDataStore.edit { prefs ->
+            val current = prefs[Keys.COMPLETED_MILESTONES].orEmpty()
+                .split(',')
+                .filter { it.isNotBlank() }
+                .toMutableSet()
+            current.add(milestone.name)
+            prefs[Keys.COMPLETED_MILESTONES] = current.joinToString(",")
         }
     }
 

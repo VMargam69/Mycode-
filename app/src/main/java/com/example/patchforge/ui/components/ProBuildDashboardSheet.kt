@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,23 +48,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.plugin.BuildType
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildHistoryEntry
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.release.GradleReleaseInfo
+import com.example.patchforge.workflows.InstalledWorkflowPack
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Stage 5 Pro Build Dashboard:
+ * Stage 5–7 Pro Build Dashboard:
  * - Build Details Card (Mode, Repo/Workspace, Branch, Variant, Format, SDKs, Version, Java 17)
- * - Live Step Progress Bar (`Step X/Y: ...`) + Show Logs + Stop Build
- * - 1-Tap GitHub Auto-CI Sync & Build or Local Offline Build
- * - Persistent Build History List with 1-tap Export Artifact
+ * - Custom Workflow Pack Selector + Live Step Progress Bar (`Step X/Y: ...`) + Show Logs + Stop Build
+ * - 1-Tap GitHub Auto-CI Sync & Build or Local Offline Build + Plain-Language Error Helper
+ * - Persistent Build History List with 1-tap Install APK & Export Artifact
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +79,14 @@ fun ProBuildDashboardSheet(
     releaseInfo: GradleReleaseInfo?,
     consoleState: BuildConsoleState,
     buildHistory: List<BuildHistoryEntry>,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
+    installedWorkflowPacks: List<InstalledWorkflowPack> = emptyList(),
+    selectedWorkflowPackId: String? = null,
     onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {},
+    onSelectWorkflowPack: (String?) -> Unit = {},
+    onOpenWorkflowPacks: () -> Unit = {},
+    onCopyErrorForGemini: () -> Unit = {},
     onUpdateProjectGitHubConfig: (ProjectGitHubConfig) -> Unit,
     onSelectBuildType: (BuildType) -> Unit,
     onRunLocalBuild: () -> Unit,
@@ -82,6 +94,8 @@ fun ProBuildDashboardSheet(
     onStopBuild: () -> Unit,
     onShowLogs: () -> Unit,
     onOpenPluginStudio: () -> Unit,
+    onOpenBuildFeatures: () -> Unit = {},
+    onOpenGitHubActionsUrl: (String) -> Unit = {},
     onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
     onInstallApk: (artifactPath: String) -> Unit
 ) {
@@ -127,13 +141,22 @@ fun ProBuildDashboardSheet(
                         )
                     }
                 }
-                FilledTonalButton(
-                    onClick = onShowLogs,
-                    modifier = Modifier.testTag("dashboard_show_logs_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Logs", style = MaterialTheme.typography.labelMedium)
+                    GuideHelpIconButton(
+                        onClick = onOpenGuide,
+                        testTag = "pro_build_dashboard_guide_button"
+                    )
+                    FilledTonalButton(
+                        onClick = onShowLogs,
+                        modifier = Modifier.testTag("dashboard_show_logs_button")
+                    ) {
+                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Logs", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
 
@@ -165,7 +188,7 @@ fun ProBuildDashboardSheet(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "Java 17 • ${projectGitHubConfig.defaultBuildMode.label}",
+                                text = "Java ${projectGitHubConfig.javaVersion} • ${projectGitHubConfig.defaultBuildMode.label}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -237,6 +260,14 @@ fun ProBuildDashboardSheet(
                 )
             }
 
+            // Stage 7: Selectable Custom Workflow Packs
+            CustomWorkflowPackSelectorRow(
+                enabledPacks = installedWorkflowPacks.filter { it.enabled },
+                selectedPackId = selectedWorkflowPackId,
+                onSelectPack = onSelectWorkflowPack,
+                onManagePacks = onOpenWorkflowPacks
+            )
+
             // Live Step Progress Card
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -299,6 +330,7 @@ fun ProBuildDashboardSheet(
                         if (consoleState.isRunning) {
                             Button(
                                 onClick = onStopBuild,
+                                enabled = !consoleState.isCancelling,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
                                     contentColor = MaterialTheme.colorScheme.error
@@ -309,7 +341,7 @@ fun ProBuildDashboardSheet(
                             ) {
                                 Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Stop Build")
+                                Text(if (consoleState.isCancelling) "Cancelling…" else "Stop Build")
                             }
                         } else {
                             Button(
@@ -361,15 +393,52 @@ fun ProBuildDashboardSheet(
                         }
                     }
 
+                    val failedResult = consoleState.lastResult?.takeIf { !it.success && !consoleState.isRunning }
+                    if (failedResult != null) {
+                        PlainLanguageErrorHelperBanner(
+                            sourceType = ErrorSourceType.BUILD,
+                            rawErrorText = failedResult.summaryMessage,
+                            guideLanguage = guideLanguage,
+                            onCopyErrorForGemini = onCopyErrorForGemini,
+                            testTag = "dashboard_copy_error_gemini_button"
+                        )
+                    }
+
+                    val activeRunRepo = consoleState.activeGitHubRepo
+                    val activeRunId = consoleState.activeGitHubRunId
+                    if (!activeRunRepo.isNullOrBlank() && activeRunId != null) {
+                        val runUrl = com.example.patchforge.github.GitHubCiManager.buildActionsRunWebUrl(activeRunRepo, activeRunId)
+                        FilledTonalButton(
+                            onClick = { onOpenGitHubActionsUrl(runUrl) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dashboard_open_github_actions_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open on GitHub Actions (Run #$activeRunId)", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilledTonalButton(onClick = onShowLogs) {
-                            Text("Show Logs (${consoleState.logs.size})", style = MaterialTheme.typography.labelSmall)
+                        FilledTonalButton(
+                            onClick = onOpenBuildFeatures,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_open_build_features_button")
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Build Features", style = MaterialTheme.typography.labelSmall)
                         }
-                        FilledTonalButton(onClick = onOpenPluginStudio) {
-                            Text("Toolchains & PAT Setup", style = MaterialTheme.typography.labelSmall)
+                        FilledTonalButton(
+                            onClick = onOpenPluginStudio,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Toolchains & PAT", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }

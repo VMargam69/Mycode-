@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -149,7 +151,8 @@ fun ProjectExplorerDrawer(
     onRunProjectSearch: () -> Unit,
     onReplaceAllAcrossFiles: () -> Unit,
     onOpenSheetFromDrawer: (ActiveModalSheet) -> Unit,
-    onClearAlerts: () -> Unit
+    onClearAlerts: () -> Unit,
+    onOpenGitHubImportGuide: () -> Unit = {}
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -297,7 +300,22 @@ fun ProjectExplorerDrawer(
         AlertDialog(
             onDismissRequest = { showGitHubImportDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Import from GitHub URL") },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Import from GitHub URL")
+                    GuideHelpIconButton(
+                        onClick = {
+                            showGitHubImportDialog = false
+                            onOpenGitHubImportGuide()
+                        },
+                        testTag = "github_import_guide_button"
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isOnline) {
@@ -935,10 +953,15 @@ private fun PluginsBuildRailPanel(
     onOpenSheet: (ActiveModalSheet) -> Unit
 ) {
     val itemsList = listOf(
+        Triple("⚡ 1-Click Autopilot Hub", "Import & Audit, AI Patch, Test APK & Play .aab", ActiveModalSheet.AUTOPILOT_HUB to Icons.Default.Bolt),
         Triple("Pro Build Dashboard", "GitHub Auto-CI, Local ARM64 & APK Install", ActiveModalSheet.PRO_BUILD_DASHBOARD to Icons.Default.Build),
+        Triple("Custom Workflow Packs", "GitHub CDN & Local ZIP CI workflows", ActiveModalSheet.WORKFLOW_PACKS to Icons.Default.Extension),
         Triple("Toolchains & GitHub PAT", "Manage .tar.xz NDK/SDK/JDK & PAT", ActiveModalSheet.PLUGIN_MANAGER to Icons.Default.Extension),
         Triple("Feature & Snippet Store", "Inject Room, Retrofit, Permissions & Code", ActiveModalSheet.FEATURE_STORE to Icons.Default.Storefront),
-        Triple("App Icon Generator", "5-density adaptive launcher icons", ActiveModalSheet.APP_ICON_GENERATOR to Icons.Default.AutoAwesome),
+        Triple("App Icon Generator", "Local PNG/JPG/WebP/SVG → 5 mipmap densities", ActiveModalSheet.APP_ICON_GENERATOR to Icons.Default.AutoAwesome),
+        Triple("🎨 SVG Studio", "Inspect .svg tags & convert 1-click → Vector", ActiveModalSheet.SVG_STUDIO to Icons.Default.Draw),
+        Triple("✨ Splash Studio", "Android 12+ Launch Screen + safe setup", ActiveModalSheet.SPLASH_STUDIO to Icons.Default.AutoAwesome),
+        Triple("⚙️ App & Build Features", "Package ID, Java CI, ViewBinding, MultiDex & R8", ActiveModalSheet.BUILD_FEATURES to Icons.Default.Tune),
         Triple("Release Helper", "Bump versionCode & Play Store guardrails", ActiveModalSheet.RELEASE_HELPER to Icons.Default.RocketLaunch),
         Triple("Running Processes", "JVM/Native heap KPIs & active workers", ActiveModalSheet.RUNNING_PROCESSES to Icons.Default.Memory),
         Triple("Live Logcat Viewer", "App log stream & stacktrace jump", ActiveModalSheet.LOGCAT_VIEWER to Icons.Default.BugReport)

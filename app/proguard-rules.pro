@@ -1,21 +1,62 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# PatchForge IDE — Stage 8 Verified R8 / ProGuard Keep Rules
+# Preserves C++17 JNI bridges, Sora Editor internals, Kotlinx Serialization,
+# Apache Commons Compress / Tukaani XZ, JSON/data models, and error/warning logs.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# 1. C++17 NDK JNI Bridge (libpatchforge_engine.so)
+-keep class com.example.patchforge.engine.NativePatchEngine {
+    *;
+}
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# 2. Sora Editor (io.github.rosemoe:editor)
+-keep class io.github.rosemoe.sora.** { *; }
+-dontwarn io.github.rosemoe.sora.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 3. Kotlinx Serialization (annotations, serializers, companions)
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.patchforge.**$$serializer { *; }
+-keepclassmembers class com.example.patchforge.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.patchforge.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-dontwarn kotlinx.serialization.**
+
+# 4. Apache Commons Compress & Tukaani XZ (.tar.xz / .tar.gz / .zip toolchains)
+-keep class org.apache.commons.compress.** { *; }
+-keep class org.tukaani.xz.** { *; }
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.tukaani.xz.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.**
+-dontwarn org.osgi.**
+-dontwarn javax.naming.**
+-dontwarn java.lang.invoke.**
+
+# 5. PatchForge Workspace, CI, Release & Workflow Pack Data Models
+-keep class com.example.patchforge.workspace.** { *; }
+-keep class com.example.patchforge.github.** { *; }
+-keep class com.example.patchforge.workflows.** { *; }
+-keep class com.example.patchforge.plugin.** { *; }
+-keep class com.example.patchforge.release.** { *; }
+-keep class com.example.patchforge.autopilot.** { *; }
+-keep class com.example.patchforge.guide.** { *; }
+-keep class com.example.patchforge.svg.** { *; }
+-keep class com.example.patchforge.splash.** { *; }
+
+# 6. Keep Log.e & Log.w intact for Logcat diagnostics and retain stacktrace line info
+-keepattributes SourceFile,LineNumberTable
+-keepclassmembers class android.util.Log {
+    public static int e(...);
+    public static int w(...);
+}

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
@@ -109,7 +110,8 @@ fun FileActionsSheet(
     onOpenGotoLine: () -> Unit,
     onInsertSmartColor: (String) -> Unit,
     onRenameActiveFile: (String) -> Unit,
-    onShareActiveFile: () -> Unit
+    onShareActiveFile: () -> Unit,
+    onOpenInSvgStudio: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -360,6 +362,17 @@ fun FileActionsSheet(
                             onShareActiveFile()
                         }
                     )
+                    if (activeTab.relativePath.endsWith(".svg", ignoreCase = true)) {
+                        PowerToolChip(
+                            icon = Icons.Default.Draw,
+                            label = "SVG Studio",
+                            tag = "power_tool_svg_studio",
+                            onClick = {
+                                onDismiss()
+                                onOpenInSvgStudio()
+                            }
+                        )
+                    }
                 }
 
                 // Inline Syntax Language Override Picker

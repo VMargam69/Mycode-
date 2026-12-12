@@ -19,7 +19,13 @@ enum class IdeCommandId {
     OPEN_PROJECT_SEARCH,
     OPEN_SELECTION_TOOLS,
     SAVE_ACTIVE_FILE,
-    EXPORT_PROJECT_ZIP
+    EXPORT_PROJECT_ZIP,
+    OPEN_AUTOPILOT_HUB,
+    OPEN_WORKFLOW_PACKS,
+    OPEN_STEP_BY_STEP_GUIDE,
+    OPEN_SVG_STUDIO,
+    OPEN_SPLASH_STUDIO,
+    OPEN_BUILD_FEATURES
 }
 
 @Immutable
@@ -146,6 +152,42 @@ object CommandPaletteMatcher {
             title = "Export Workspace as ZIP",
             subtitle = "Package full patched project to a shareable ZIP archive",
             keywords = "export zip backup share"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_AUTOPILOT_HUB,
+            title = "⚡ 1-Click Autopilot Hub",
+            subtitle = "Import & Play Audit, 1-Click AI Patch, Test APK, and Play Store .aab",
+            keywords = "autopilot one click audit play store aab apk manual"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_WORKFLOW_PACKS,
+            title = "Custom Workflow Packs (GitHub CDN / ZIP)",
+            subtitle = "Load verified .zip CI workflow packs with SHA-256 & Zip-Slip safety",
+            keywords = "workflow pack cdn zip custom github actions ci"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_STEP_BY_STEP_GUIDE,
+            title = "Bilingual Step-by-Step Guide (ଓଡ଼ିଆ / EN)",
+            subtitle = "Open beginner-friendly Odia & English interactive help",
+            keywords = "guide help odia english beginner tutorial"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_SVG_STUDIO,
+            title = "🎨 SVG Studio & Vector Converter",
+            subtitle = "Inspect/edit local .svg tags and convert 1-click to Android Vector Drawable",
+            keywords = "svg vector drawable studio xml icon path circle rect"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_SPLASH_STUDIO,
+            title = "✨ Splash Studio (Android 12+)",
+            subtitle = "Design Light/Dark Launch Screen + safe installSplashScreen() setup",
+            keywords = "splash screen launch theme android 12 animation logo"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_BUILD_FEATURES,
+            title = "⚙️ App & Build Features (Gradle)",
+            subtitle = "Configure applicationId, namespace, Java 11/17/21, ViewBinding, MultiDex & R8",
+            keywords = "build features gradle applicationid namespace viewbinding databinding multidex r8 java"
         )
     )
 

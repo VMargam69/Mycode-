@@ -117,6 +117,9 @@ fun IdeTopBarAndTabs(
     onOpenSelectionTools: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenBuildConsole: () -> Unit,
+    onOpenAutopilot: () -> Unit,
+    onOpenWorkflowPacks: () -> Unit,
+    onOpenGuide: () -> Unit,
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
@@ -278,6 +281,12 @@ fun IdeTopBarAndTabs(
                 )
             }
 
+            // ? Bilingual Step-by-Step Guide
+            GuideHelpIconButton(
+                onClick = onOpenGuide,
+                testTag = "top_bar_guide_button"
+            )
+
             // ⋮ Overflow Menu
             Box {
                 IconButton(
@@ -295,6 +304,23 @@ fun IdeTopBarAndTabs(
                     onDismissRequest = { overflowExpanded = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("⚡ 1-Click Autopilot Hub") },
+                        leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenAutopilot()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Custom Workflow Packs") },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenWorkflowPacks()
+                        }
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("New file") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },

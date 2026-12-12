@@ -6,6 +6,11 @@ import android.net.Uri
 import android.os.Process
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.patchforge.autopilot.AuditSeverity
+import com.example.patchforge.autopilot.AutopilotOrchestrator
+import com.example.patchforge.autopilot.AutopilotPipelineType
+import com.example.patchforge.autopilot.AutopilotRunState
+import com.example.patchforge.autopilot.AutopilotStepStatus
 import com.example.patchforge.editor.CursorDirection
 import com.example.patchforge.editor.EditorCommand
 import com.example.patchforge.editor.LARGE_FILE_FAST_MODE_LINE_THRESHOLD
@@ -13,11 +18,18 @@ import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
 import com.example.patchforge.editor.TabManagerLogic
 import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.GitHubCiManager
 import com.example.patchforge.github.GitHubRepoImporter
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.ErrorDiagnosticsFormatter
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.guide.GuideScreenId
 import com.example.patchforge.history.AtomicUndoManager
 import com.example.patchforge.icons.AppIconGenerator
+import com.example.patchforge.icons.AppIconTransformConfig
 import com.example.patchforge.install.ApkInstallLaunchResult
 import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.logcat.LogcatEntry
@@ -29,6 +41,8 @@ import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
+import com.example.patchforge.workflows.InstalledWorkflowPack
+import com.example.patchforge.workflows.WorkflowPackManager
 import com.example.patchforge.parser.AiResponseParser
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
@@ -47,8 +61,15 @@ import com.example.patchforge.plugin.local.LocalSigningCredentials
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.preview.XmlLayoutPreviewParser
+import com.example.patchforge.release.BuildFeaturesConfig
+import com.example.patchforge.release.BuildFeaturesGradleEditor
 import com.example.patchforge.release.GradleReleaseHelper
 import com.example.patchforge.release.LocalPreferencesStore
+import com.example.patchforge.splash.SplashConfig
+import com.example.patchforge.splash.SplashConfigInjector
+import com.example.patchforge.splash.SplashLogoSource
+import com.example.patchforge.svg.SvgBitmapRenderer
+import com.example.patchforge.svg.SvgToVectorConverter
 import com.example.patchforge.store.FeatureCodeSnippet
 import com.example.patchforge.store.FeatureDependency
 import com.example.patchforge.store.FeaturePermission
@@ -78,7 +99,9 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,6 +114,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val workspacesRoot: File = File(application.filesDir, "workspaces")
     private val undoCacheRoot: File = File(application.filesDir, "undo_cache")
     private val toolchainManager = ToolchainManager(File(application.filesDir, "toolchains"))
+    private val workflowPackManager = WorkflowPackManager(File(application.filesDir, "workflow_packs"))
     private val artifactsRoot: File = File(application.filesDir, "artifacts")
     private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
     private val networkMonitor = NetworkStatusMonitor(application)
@@ -141,6 +165,16 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            prefsStore.guideLanguageFlow.collect { lang ->
+                _uiState.update { it.copy(guideLanguage = lang) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.completedMilestonesFlow.collect { milestones ->
+                _uiState.update { it.copy(completedMilestones = milestones) }
+            }
+        }
+        viewModelScope.launch {
             githubTokenStore.configFlow.collect { cfg ->
                 _uiState.update { it.copy(githubConfig = cfg) }
             }
@@ -157,6 +191,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         detail = res.summaryMessage,
                         targetSheet = ActiveModalSheet.PRO_BUILD_DASHBOARD
                     )
+                    handleAutopilotBuildCompletion(res)
                 }
             }
         }
@@ -169,6 +204,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         refreshToolchains()
+        refreshWorkflowPacks()
         initializeWorkspaces()
     }
 
@@ -707,6 +743,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             ActiveModalSheet.AI_PATCHER -> if (_uiState.value.chunks.isNotEmpty()) evaluateAllChunks()
             ActiveModalSheet.PLUGIN_MANAGER -> refreshToolchains()
             ActiveModalSheet.LOGCAT_VIEWER -> startLogcatStream()
+            ActiveModalSheet.SVG_STUDIO -> preloadSvgStudioFromActiveTabIfSvg()
+            ActiveModalSheet.SPLASH_STUDIO -> preloadSplashAppIconPreview()
+            ActiveModalSheet.BUILD_FEATURES -> refreshBuildFeaturesFromGradle()
             else -> Unit
         }
     }
@@ -1522,7 +1561,24 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun cancelActiveBuild() {
+        val console = BuildSessionBus.state.value
+        val activeRepo = console.activeGitHubRepo
+        val activeRunId = console.activeGitHubRunId
         BuildSessionBus.requestCancel()
+
+        if (!activeRepo.isNullOrBlank() && activeRunId != null && activeRepo.contains("/")) {
+            viewModelScope.launch {
+                val token = githubTokenStore.readDecryptedToken()
+                if (!token.isNullOrBlank()) {
+                    val (owner, repo) = activeRepo.split("/", limit = 2)
+                    val cancelRes = withContext(Dispatchers.IO) {
+                        GitHubCiManager.cancelWorkflowRun(owner, repo, activeRunId, token)
+                    }
+                    BuildSessionBus.appendLog("> Task :github:cancelRun — ${cancelRes.message}")
+                    showMessage(cancelRes.message)
+                }
+            }
+        }
     }
 
     fun clearBuildLogs() {
@@ -1764,13 +1820,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun loadIconSourceBitmap(uri: Uri, displayName: String) {
         viewModelScope.launch {
-            val bmp = withContext(Dispatchers.IO) {
-                runCatching {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                }.getOrNull()
-            }
+            val bmp = decodeLocalImageOrSvgBitmap(uri, displayName)
             if (bmp != null) {
                 _uiState.update {
                     it.copy(
@@ -1779,30 +1829,50 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             } else {
-                showMessage("Could not decode selected image")
+                showMessage("Could not decode selected local image/SVG")
             }
         }
     }
 
-    fun generateProjectAdaptiveIcons(backgroundHex: String, foregroundScale: Float) {
+    fun generateProjectAdaptiveIcons(config: AppIconTransformConfig) {
         val state = _uiState.value
         val project = state.activeProject ?: return
         val bmp = state.selectedIconBitmap ?: run {
-            showMessage("Pick a source image first")
+            showMessage("Upload or pick a local image first")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isGeneratingIcons = true) }
+            val root = File(project.rootPath)
             val res = runCatching {
-                AppIconGenerator.generateAdaptiveIcons(
+                val report = AppIconGenerator.generateAdaptiveIcons(
                     sourceBitmap = bmp,
-                    workspaceDir = File(project.rootPath),
-                    backgroundHex = backgroundHex,
-                    foregroundScale = foregroundScale
+                    workspaceDir = root,
+                    config = config
+                )
+                if (report.xmlTextMutations.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        undoManager.applyBatch(
+                            label = "Generate Adaptive Icons",
+                            mutations = report.xmlTextMutations,
+                            readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                            writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                        )
+                    }
+                }
+                report
+            }
+            _uiState.update {
+                it.copy(
+                    isGeneratingIcons = false,
+                    canUndo = undoManager.canUndo,
+                    canRedo = undoManager.canRedo,
+                    undoCount = undoManager.undoCount,
+                    redoCount = undoManager.redoCount
                 )
             }
-            _uiState.update { it.copy(isGeneratingIcons = false) }
             res.onSuccess { report ->
+                reloadOpenTabs(report.xmlTextMutations.keys)
                 refreshFileTree()
                 dismissSheet()
                 showMessage("Generated ${report.generatedRelativePaths.size} icon assets (${report.densityCount} densities)")
@@ -2220,6 +2290,15 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 dismissSheet()
                 saveActiveFile()
             }
+            IdeCommandId.OPEN_AUTOPILOT_HUB -> openSheet(ActiveModalSheet.AUTOPILOT_HUB)
+            IdeCommandId.OPEN_WORKFLOW_PACKS -> openSheet(ActiveModalSheet.WORKFLOW_PACKS)
+            IdeCommandId.OPEN_STEP_BY_STEP_GUIDE -> {
+                dismissSheet()
+                openGuide(GuideScreenId.EDITOR)
+            }
+            IdeCommandId.OPEN_SVG_STUDIO -> openSheet(ActiveModalSheet.SVG_STUDIO)
+            IdeCommandId.OPEN_SPLASH_STUDIO -> openSheet(ActiveModalSheet.SPLASH_STUDIO)
+            IdeCommandId.OPEN_BUILD_FEATURES -> openSheet(ActiveModalSheet.BUILD_FEATURES)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP -> dismissSheet()
         }
@@ -2229,6 +2308,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val result = ApkInstallerHelper.installApk(getApplication(), File(artifactPath))
         when (result) {
             ApkInstallLaunchResult.InstallerOpened -> {
+                markMilestoneCompleted(BeginnerMilestone.TEST_APK)
                 showMessage("Opened Android Package Installer for ${File(artifactPath).name}")
                 recordAlert("APK Installer Launched", File(artifactPath).name, ActiveModalSheet.PRO_BUILD_DASHBOARD)
             }
@@ -2307,6 +2387,930 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearLogcatEntries() {
         _uiState.update { it.copy(logcatEntries = emptyList()) }
+    }
+
+    // === Stage 7: Bilingual Step-by-Step Guide, Error Helper, 1-Click Autopilot & Workflow Packs ===
+
+    fun openGuide(screenId: GuideScreenId) {
+        _uiState.update { it.copy(activeGuideScreen = screenId) }
+    }
+
+    fun dismissGuide() {
+        _uiState.update { it.copy(activeGuideScreen = null) }
+    }
+
+    fun setGuideLanguage(language: GuideLanguage) {
+        _uiState.update { it.copy(guideLanguage = language) }
+        viewModelScope.launch {
+            prefsStore.setGuideLanguage(language)
+        }
+    }
+
+    fun markMilestoneCompleted(milestone: BeginnerMilestone) {
+        viewModelScope.launch {
+            prefsStore.markMilestoneCompleted(milestone)
+        }
+    }
+
+    fun buildScrubbedGeminiErrorBundle(
+        sourceType: ErrorSourceType,
+        rawLines: List<String>
+    ): String {
+        val state = _uiState.value
+        val mode = "${state.projectGitHubConfig.defaultBuildMode.label} (${state.selectedBuildType.label})"
+        return ErrorDiagnosticsFormatter.formatForGemini(
+            sourceType = sourceType,
+            projectName = state.activeProject?.name ?: "PatchForge Workspace",
+            activeFilePath = state.activeTabPath,
+            activeLine = state.cursorLine,
+            buildMode = mode,
+            targetSdk = state.releaseInfo?.targetSdk ?: state.projectGitHubConfig.targetSdk,
+            rawErrorLines = rawLines
+        )
+    }
+
+    fun runAutopilotPlayStoreAudit() {
+        val state = _uiState.value
+        val project = state.activeProject ?: run {
+            showMessage("No active workspace to audit")
+            return
+        }
+        val initialSteps = AutopilotOrchestrator.buildInitialSteps(AutopilotPipelineType.IMPORT_AND_AUDIT)
+        _uiState.update {
+            it.copy(
+                autopilotState = AutopilotRunState(
+                    activePipeline = AutopilotPipelineType.IMPORT_AND_AUDIT,
+                    steps = initialSteps.mapIndexed { idx, s ->
+                        if (idx == 0) s.copy(status = AutopilotStepStatus.RUNNING) else s
+                    },
+                    isRunning = true
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val report = withContext(Dispatchers.IO) {
+                val paths = ZipWorkspaceManager.listAllRelativeFilePaths(root)
+                AutopilotOrchestrator.runSixPointPlayStoreAudit(
+                    workspaceRoot = root,
+                    allRelativePaths = paths,
+                    hasLocalKeystoreConfigured = state.keystoreMetadata != null,
+                    initialApplicationId = project.initialApplicationId
+                )
+            }
+            markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
+            val finishedSteps = initialSteps.mapIndexed { idx, step ->
+                when (idx) {
+                    0 -> step.copy(status = AutopilotStepStatus.DONE, detail = project.name)
+                    1 -> step.copy(status = AutopilotStepStatus.DONE, detail = report.gradleFilePath ?: "Scanned")
+                    2 -> step.copy(
+                        status = if (report.failCount == 0) AutopilotStepStatus.DONE else AutopilotStepStatus.WARNING,
+                        detail = "${report.passCount} Pass, ${report.warnCount} Warn, ${report.failCount} Fail"
+                    )
+                    else -> step.copy(
+                        status = if (report.isPlayStoreReady) AutopilotStepStatus.DONE else AutopilotStepStatus.WARNING,
+                        detail = if (report.isPlayStoreReady) "Play Store Ready" else "Fix red checks before release"
+                    )
+                }
+            }
+            val summary = if (report.isPlayStoreReady) {
+                "6-Point Play Store Audit PASSED (${report.passCount}/6 green)"
+            } else {
+                "Audit found ${report.failCount} blocker(s) and ${report.warnCount} warning(s)."
+            }
+            _uiState.update {
+                it.copy(
+                    autopilotState = AutopilotRunState(
+                        activePipeline = AutopilotPipelineType.IMPORT_AND_AUDIT,
+                        steps = finishedSteps,
+                        isRunning = false,
+                        summaryMessage = summary,
+                        auditReport = report
+                    )
+                )
+            }
+            recordAlert("Play Store 6-Point Audit", summary, ActiveModalSheet.AUTOPILOT_HUB)
+        }
+    }
+
+    fun runAutopilotImportGitHubAndAudit(repoUrl: String, branch: String?) {
+        importProjectFromGitHub(repoUrl, branch)
+        markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
+        viewModelScope.launch {
+            delay(1800L)
+            runAutopilotPlayStoreAudit()
+        }
+    }
+
+    fun runAutopilotImportZipAndAudit(uri: Uri, displayName: String) {
+        importProjectFromZip(uri, displayName)
+        markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
+        viewModelScope.launch {
+            delay(900L)
+            runAutopilotPlayStoreAudit()
+        }
+    }
+
+    fun runAutopilotOneClickAiPatch(rawText: String, autoHeal: Boolean, applyImmediately: Boolean) {
+        val steps = AutopilotOrchestrator.buildInitialSteps(AutopilotPipelineType.AI_PATCH)
+        _uiState.update {
+            it.copy(
+                rawAiInput = rawText,
+                autopilotState = AutopilotRunState(
+                    activePipeline = AutopilotPipelineType.AI_PATCH,
+                    steps = steps.mapIndexed { i, s -> if (i == 0) s.copy(status = AutopilotStepStatus.RUNNING) else s },
+                    isRunning = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            parseAiResponse(rawText)
+            delay(280L)
+            val parsedCount = _uiState.value.chunks.size
+            if (parsedCount == 0) {
+                _uiState.update {
+                    it.copy(
+                        autopilotState = AutopilotRunState(
+                            activePipeline = AutopilotPipelineType.AI_PATCH,
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == 0) s.copy(status = AutopilotStepStatus.FAILED, detail = "No code chunks found") else s
+                            },
+                            isRunning = false,
+                            errorSummary = "Could not detect Find/Replace or Diff chunks in pasted AI text."
+                        )
+                    )
+                }
+                return@launch
+            }
+            if (autoHeal) {
+                autoFixAllChunks()
+                delay(280L)
+            }
+            val currentChunks = _uiState.value.chunks
+            val distinctFiles = currentChunks.mapNotNull { it.targetFilePath }.distinct().size
+            if (applyImmediately) {
+                applyAllChunksAtomically()
+                markMilestoneCompleted(BeginnerMilestone.AI_PATCH)
+            }
+            val doneSteps = steps.mapIndexed { i, s ->
+                when (i) {
+                    0 -> s.copy(status = AutopilotStepStatus.DONE, detail = "$parsedCount chunk(s) parsed")
+                    1 -> s.copy(status = AutopilotStepStatus.DONE, detail = if (autoHeal) "Auto-heal executed" else "Manual review")
+                    2 -> s.copy(status = AutopilotStepStatus.DONE, detail = "$distinctFiles target file(s)")
+                    else -> s.copy(
+                        status = if (applyImmediately) AutopilotStepStatus.DONE else AutopilotStepStatus.WARNING,
+                        detail = if (applyImmediately) "Applied with 1-tap Atomic Undo" else "Staged for manual review"
+                    )
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    autopilotState = AutopilotRunState(
+                        activePipeline = AutopilotPipelineType.AI_PATCH,
+                        steps = doneSteps,
+                        isRunning = false,
+                        summaryMessage = "$distinctFiles file(s), $parsedCount chunk(s) ${if (applyImmediately) "applied atomically!" else "ready in AI Patcher."}"
+                    )
+                )
+            }
+        }
+    }
+
+    fun runAutopilotTestApk(builderOverride: DefaultBuildMode?) {
+        val state = _uiState.value
+        val decision = AutopilotOrchestrator.selectBestBuilder(
+            isLocalArm64ToolchainReady = state.isLocalArm64ToolchainReady,
+            isOnline = state.isOnline,
+            hasGitHubConfigured = state.githubConfig.hasTokenSaved,
+            manualOverride = builderOverride
+        )
+        val steps = AutopilotOrchestrator.buildInitialSteps(AutopilotPipelineType.TEST_APK)
+        if (!decision.canProceed) {
+            _uiState.update {
+                it.copy(
+                    autopilotState = AutopilotRunState(
+                        activePipeline = AutopilotPipelineType.TEST_APK,
+                        steps = steps.mapIndexed { i, s ->
+                            if (i == 0) s.copy(status = AutopilotStepStatus.FAILED, detail = decision.reason) else s
+                        },
+                        isRunning = false,
+                        errorSummary = decision.reason
+                    )
+                )
+            }
+            showMessage(decision.reason)
+            return
+        }
+
+        setSelectedBuildType(BuildType.DEBUG_APK)
+        updateProjectGitHubConfig(
+            state.projectGitHubConfig.copy(
+                defaultBuildMode = decision.selectedMode,
+                format = "apk",
+                variant = "debug"
+            )
+        )
+        _uiState.update {
+            it.copy(
+                autopilotState = AutopilotRunState(
+                    activePipeline = AutopilotPipelineType.TEST_APK,
+                    steps = steps.mapIndexed { i, s ->
+                        when (i) {
+                            0 -> s.copy(status = AutopilotStepStatus.DONE, detail = decision.reason)
+                            1 -> s.copy(status = AutopilotStepStatus.RUNNING, detail = "Compiling app-debug.apk…")
+                            else -> s
+                        }
+                    },
+                    isRunning = true,
+                    summaryMessage = decision.reason
+                )
+            )
+        }
+        applySelectedWorkflowPackIfAnyThenBuild(decision.selectedMode)
+    }
+
+    fun runAutopilotPlayStoreAab(builderOverride: DefaultBuildMode?, autoBumpVersion: Boolean) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val steps = AutopilotOrchestrator.buildInitialSteps(AutopilotPipelineType.PLAY_STORE_AAB)
+        _uiState.update {
+            it.copy(
+                autopilotState = AutopilotRunState(
+                    activePipeline = AutopilotPipelineType.PLAY_STORE_AAB,
+                    steps = steps.mapIndexed { i, s ->
+                        if (i == 0) s.copy(status = AutopilotStepStatus.RUNNING) else s
+                    },
+                    isRunning = true
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val report = withContext(Dispatchers.IO) {
+                val paths = ZipWorkspaceManager.listAllRelativeFilePaths(root)
+                AutopilotOrchestrator.runSixPointPlayStoreAudit(
+                    workspaceRoot = root,
+                    allRelativePaths = paths,
+                    hasLocalKeystoreConfigured = state.keystoreMetadata != null,
+                    initialApplicationId = project.initialApplicationId
+                )
+            }
+
+            if (report.failCount > 0) {
+                val failedReasons = report.items.filter { it.severity == AuditSeverity.FAIL }
+                    .joinToString("\n") { "${it.title}: ${it.detail}" }
+                _uiState.update {
+                    it.copy(
+                        autopilotState = AutopilotRunState(
+                            activePipeline = AutopilotPipelineType.PLAY_STORE_AAB,
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == 0) s.copy(status = AutopilotStepStatus.FAILED, detail = "${report.failCount} audit blocker(s)") else s
+                            },
+                            isRunning = false,
+                            auditReport = report,
+                            errorSummary = "Play Store Pre-Flight Audit blocked release:\n$failedReasons"
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            if (autoBumpVersion && report.currentVersionCode != null) {
+                val nextCode = report.currentVersionCode + 1
+                val nextName = GradleReleaseHelper.suggestNextVersionName(report.currentVersionName)
+                previewVersionBump(nextCode, nextName)
+                _uiState.update {
+                    it.copy(
+                        autopilotState = AutopilotRunState(
+                            activePipeline = AutopilotPipelineType.PLAY_STORE_AAB,
+                            steps = steps.mapIndexed { i, s ->
+                                when (i) {
+                                    0 -> s.copy(status = AutopilotStepStatus.DONE, detail = "6-Point Audit Passed")
+                                    1 -> s.copy(
+                                        status = AutopilotStepStatus.WARNING,
+                                        detail = "Ready to bump versionCode ${report.currentVersionCode} -> $nextCode ($nextName)"
+                                    )
+                                    else -> s
+                                }
+                            },
+                            isRunning = false,
+                            auditReport = report,
+                            awaitingReleaseBumpConfirm = true,
+                            summaryMessage = "Tap Confirm below to bump versionCode + 1 and build signed .aab."
+                        )
+                    )
+                }
+            } else {
+                confirmAutopilotReleaseBumpAndBuild(builderOverride, performBump = false)
+            }
+        }
+    }
+
+    fun confirmAutopilotReleaseBumpAndBuild(
+        builderOverride: DefaultBuildMode?,
+        performBump: Boolean = true
+    ) {
+        if (performBump && _uiState.value.versionBumpPreview != null) {
+            confirmVersionBump()
+        }
+        val state = _uiState.value
+        val decision = AutopilotOrchestrator.selectBestBuilder(
+            isLocalArm64ToolchainReady = state.isLocalArm64ToolchainReady,
+            isOnline = state.isOnline,
+            hasGitHubConfigured = state.githubConfig.hasTokenSaved,
+            manualOverride = builderOverride
+        )
+        val steps = AutopilotOrchestrator.buildInitialSteps(AutopilotPipelineType.PLAY_STORE_AAB)
+        if (!decision.canProceed) {
+            _uiState.update {
+                it.copy(
+                    autopilotState = it.autopilotState.copy(
+                        isRunning = false,
+                        awaitingReleaseBumpConfirm = false,
+                        errorSummary = decision.reason
+                    )
+                )
+            }
+            showMessage(decision.reason)
+            return
+        }
+
+        setSelectedBuildType(BuildType.RELEASE_AAB)
+        updateProjectGitHubConfig(
+            state.projectGitHubConfig.copy(
+                defaultBuildMode = decision.selectedMode,
+                format = "aab",
+                variant = "release"
+            )
+        )
+        _uiState.update {
+            it.copy(
+                autopilotState = it.autopilotState.copy(
+                    activePipeline = AutopilotPipelineType.PLAY_STORE_AAB,
+                    steps = steps.mapIndexed { i, s ->
+                        when (i) {
+                            0 -> s.copy(status = AutopilotStepStatus.DONE, detail = "6-Point Audit Passed")
+                            1 -> s.copy(status = AutopilotStepStatus.DONE, detail = if (performBump) "Bumped versionCode + 1" else "Kept existing version")
+                            2 -> s.copy(status = AutopilotStepStatus.RUNNING, detail = decision.reason)
+                            else -> s
+                        }
+                    },
+                    isRunning = true,
+                    awaitingReleaseBumpConfirm = false,
+                    errorSummary = null
+                )
+            )
+        }
+        applySelectedWorkflowPackIfAnyThenBuild(decision.selectedMode)
+    }
+
+    private fun applySelectedWorkflowPackIfAnyThenBuild(mode: DefaultBuildMode) {
+        val selectedPackId = _uiState.value.selectedWorkflowPackId
+        val pack = _uiState.value.installedWorkflowPacks.firstOrNull { it.manifest.id == selectedPackId && it.enabled }
+        viewModelScope.launch {
+            if (pack != null && mode == DefaultBuildMode.GITHUB) {
+                applyWorkflowPackToActiveProjectSuspend(pack)
+            }
+            if (mode == DefaultBuildMode.LOCAL) {
+                startLocalOfflineBuild(null, null)
+            } else {
+                startAutoGitHubCiBuild()
+            }
+        }
+    }
+
+    private fun handleAutopilotBuildCompletion(result: BuildPluginResult) {
+        val artifactPath = result.outputArtifactPath
+        if (result.success && artifactPath != null) {
+            if (ApkInstallerHelper.isApkPath(artifactPath)) {
+                markMilestoneCompleted(BeginnerMilestone.TEST_APK)
+            } else if (artifactPath.lowercase().endsWith(".aab")) {
+                markMilestoneCompleted(BeginnerMilestone.PLAY_STORE_AAB)
+            }
+        }
+
+        val currentAutopilot = _uiState.value.autopilotState
+        val pipeline = currentAutopilot.activePipeline ?: return
+        if (pipeline != AutopilotPipelineType.TEST_APK && pipeline != AutopilotPipelineType.PLAY_STORE_AAB) return
+
+        viewModelScope.launch {
+            val elfReport = if (result.success && artifactPath != null && File(artifactPath).exists()) {
+                withContext(Dispatchers.IO) {
+                    AutopilotOrchestrator.verifyArtifact16KbAlignment(File(artifactPath))
+                }
+            } else null
+
+            val updatedSteps = currentAutopilot.steps.mapIndexed { idx, step ->
+                when (pipeline) {
+                    AutopilotPipelineType.TEST_APK -> when (idx) {
+                        0 -> step.copy(status = AutopilotStepStatus.DONE)
+                        1 -> step.copy(
+                            status = if (result.success) AutopilotStepStatus.DONE else AutopilotStepStatus.FAILED,
+                            detail = result.summaryMessage
+                        )
+                        2 -> step.copy(
+                            status = if (result.success && artifactPath != null) AutopilotStepStatus.DONE else AutopilotStepStatus.FAILED,
+                            detail = artifactPath?.substringAfterLast('/') ?: "No artifact"
+                        )
+                        else -> step.copy(
+                            status = if (result.success && ApkInstallerHelper.isApkPath(artifactPath)) AutopilotStepStatus.DONE else AutopilotStepStatus.PENDING,
+                            detail = if (result.success && ApkInstallerHelper.isApkPath(artifactPath)) "Launching Installer…" else ""
+                        )
+                    }
+                    AutopilotPipelineType.PLAY_STORE_AAB -> when (idx) {
+                        0, 1 -> step.copy(status = AutopilotStepStatus.DONE)
+                        2 -> step.copy(
+                            status = if (result.success) AutopilotStepStatus.DONE else AutopilotStepStatus.FAILED,
+                            detail = result.summaryMessage
+                        )
+                        else -> {
+                            val elfOk = elfReport?.isCompliant16Kb ?: true
+                            step.copy(
+                                status = if (result.success && elfOk) AutopilotStepStatus.DONE else AutopilotStepStatus.WARNING,
+                                detail = if (elfReport != null) {
+                                    "16 KB ELF: ${if (elfOk) "PASS" else "FAIL"} (${elfReport.checkedLibraries.size} .so checked)"
+                                } else result.summaryMessage
+                            )
+                        }
+                    }
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    autopilotState = currentAutopilot.copy(
+                        steps = updatedSteps,
+                        isRunning = false,
+                        elfReport = elfReport,
+                        readyArtifactPath = if (result.success) artifactPath else null,
+                        summaryMessage = if (result.success) result.summaryMessage else null,
+                        errorSummary = if (!result.success) result.summaryMessage else null
+                    )
+                )
+            }
+
+            if (pipeline == AutopilotPipelineType.TEST_APK && result.success &&
+                artifactPath != null && ApkInstallerHelper.isApkPath(artifactPath)
+            ) {
+                installBuiltApk(artifactPath)
+            }
+        }
+    }
+
+    // === Custom Workflow Pack ZIP Loader ===
+
+    fun refreshWorkflowPacks() {
+        viewModelScope.launch {
+            val packs = withContext(Dispatchers.IO) { workflowPackManager.listInstalledPacks() }
+            _uiState.update { state ->
+                val stillValid = state.selectedWorkflowPackId?.takeIf { id ->
+                    packs.any { it.manifest.id == id && it.enabled }
+                }
+                state.copy(
+                    installedWorkflowPacks = packs,
+                    selectedWorkflowPackId = stillValid
+                )
+            }
+        }
+    }
+
+    fun selectWorkflowPack(packId: String?) {
+        _uiState.update { it.copy(selectedWorkflowPackId = packId) }
+    }
+
+    fun importWorkflowPackFromCdn(rawUrl: String, expectedSha256: String?) {
+        if (!_uiState.value.isOnline) {
+            showMessage("Device is offline — connect to download from GitHub CDN, or import a Local ZIP.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingWorkflowPack = true, workflowPackDownloadProgress = 0) }
+            val result = workflowPackManager.importFromCdnUrl(
+                rawUrl = rawUrl,
+                expectedSha256 = expectedSha256,
+                onProgressPercent = { pct ->
+                    _uiState.update { it.copy(workflowPackDownloadProgress = pct) }
+                }
+            )
+            _uiState.update { it.copy(isImportingWorkflowPack = false, workflowPackDownloadProgress = 0) }
+            result.onSuccess { pack ->
+                refreshWorkflowPacks()
+                showMessage("Installed Workflow Pack: ${pack.manifest.name} v${pack.manifest.version}")
+                recordAlert("Workflow Pack Installed", "${pack.manifest.name} (${pack.manifest.buildFormat.label})", ActiveModalSheet.WORKFLOW_PACKS)
+            }.onFailure { err ->
+                showMessage("Workflow Pack rejected: ${err.message ?: "Validation failed"}")
+            }
+        }
+    }
+
+    fun importWorkflowPackFromLocalZip(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingWorkflowPack = true, workflowPackDownloadProgress = 40) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not open selected ZIP file")
+                    stream.use { input ->
+                        workflowPackManager.importFromZipStream(input, displayName).getOrThrow()
+                    }
+                }
+            }
+            _uiState.update { it.copy(isImportingWorkflowPack = false, workflowPackDownloadProgress = 0) }
+            result.onSuccess { pack ->
+                refreshWorkflowPacks()
+                showMessage("Installed Local Workflow Pack: ${pack.manifest.name} v${pack.manifest.version}")
+                recordAlert("Local Workflow Pack Installed", pack.manifest.name, ActiveModalSheet.WORKFLOW_PACKS)
+            }.onFailure { err ->
+                showMessage("Local Workflow Pack rejected: ${err.message ?: "Invalid archive"}")
+            }
+        }
+    }
+
+    fun toggleWorkflowPackEnabled(packId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                workflowPackManager.setPackEnabled(packId, enabled)
+            }
+            refreshWorkflowPacks()
+        }
+    }
+
+    fun deleteWorkflowPack(packId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                workflowPackManager.deletePack(packId)
+            }
+            refreshWorkflowPacks()
+            showMessage("Deleted workflow pack $packId")
+        }
+    }
+
+    fun applyWorkflowPackToActiveProject(pack: InstalledWorkflowPack) {
+        viewModelScope.launch {
+            val appliedPath = applyWorkflowPackToActiveProjectSuspend(pack)
+            if (appliedPath != null) {
+                showMessage("Applied ${pack.manifest.name} -> $appliedPath (1-tap Undo ready)")
+                recordAlert("Workflow Applied", "$appliedPath (${pack.manifest.name})", ActiveModalSheet.PRO_BUILD_DASHBOARD)
+            } else {
+                showMessage("Could not apply workflow pack — verify an active project is open.")
+            }
+        }
+    }
+
+    private suspend fun applyWorkflowPackToActiveProjectSuspend(pack: InstalledWorkflowPack): String? {
+        val project = _uiState.value.activeProject ?: return null
+        val mutation = withContext(Dispatchers.IO) {
+            workflowPackManager.buildApplyWorkflowMutation(pack)
+        } ?: return null
+        val (relPath, yaml) = mutation
+        val root = File(project.rootPath)
+        withContext(Dispatchers.IO) {
+            undoManager.applyBatch(
+                label = "Apply Workflow Pack ${pack.manifest.name}",
+                mutations = mapOf(relPath to yaml),
+                readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+            )
+        }
+        reloadOpenTabs(setOf(relPath))
+        refreshFileTree()
+        _uiState.update {
+            it.copy(
+                canUndo = undoManager.canUndo,
+                canRedo = undoManager.canRedo,
+                undoCount = undoManager.undoCount,
+                redoCount = undoManager.redoCount
+            )
+        }
+        return relPath
+    }
+
+    // === Stage 8: SVG Studio, Direct-File Icon, Splash Studio & App/Build Features ===
+
+    private suspend fun decodeLocalImageOrSvgBitmap(uri: Uri, displayName: String): android.graphics.Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = getApplication<Application>().contentResolver
+                val mime = resolver.getType(uri).orEmpty()
+                val isSvg = displayName.endsWith(".svg", ignoreCase = true) ||
+                    mime.contains("svg", ignoreCase = true)
+                if (isSvg) {
+                    val xml = resolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
+                        ?: return@runCatching null
+                    val doc = SvgToVectorConverter.parseSvg(xml).getOrNull() ?: return@runCatching null
+                    SvgBitmapRenderer.renderToBitmap(doc, 512)
+                } else {
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                }
+            }.getOrNull()
+        }
+
+    private fun preloadSvgStudioFromActiveTabIfSvg() {
+        val tab = _uiState.value.activeTab ?: return
+        if (tab.relativePath.endsWith(".svg", ignoreCase = true)) {
+            _uiState.update {
+                it.copy(
+                    svgStudioXml = tab.content,
+                    svgStudioFileName = tab.fileName
+                )
+            }
+        }
+    }
+
+    fun loadWorkspaceSvgIntoStudio(relativePath: String) {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val content = withContext(Dispatchers.IO) {
+                runCatching { ZipWorkspaceManager.readFileUtf8(File(project.rootPath), relativePath) }.getOrNull()
+            }
+            if (content != null) {
+                _uiState.update {
+                    it.copy(
+                        svgStudioXml = content,
+                        svgStudioFileName = relativePath.substringAfterLast('/')
+                    )
+                }
+            } else {
+                showMessage("Could not read $relativePath")
+            }
+        }
+    }
+
+    fun loadLocalSvgIntoStudio(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            val xml = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (!xml.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        svgStudioXml = xml,
+                        svgStudioFileName = displayName
+                    )
+                }
+            } else {
+                showMessage("Could not read selected .svg file")
+            }
+        }
+    }
+
+    fun saveVectorDrawableFromSvgStudio(sanitizedName: String, vectorXml: String) {
+        val project = _uiState.value.activeProject ?: return
+        val safeName = SvgToVectorConverter.sanitizeDrawableResourceName(sanitizedName)
+        val relPath = "app/src/main/res/drawable/$safeName.xml"
+        viewModelScope.launch {
+            val root = File(project.rootPath)
+            withContext(Dispatchers.IO) {
+                undoManager.applyBatch(
+                    label = "SVG -> Vector ($safeName.xml)",
+                    mutations = mapOf(relPath to vectorXml),
+                    readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                    writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                )
+            }
+            reloadOpenTabs(setOf(relPath))
+            refreshFileTree()
+            _uiState.update {
+                it.copy(
+                    canUndo = undoManager.canUndo,
+                    canRedo = undoManager.canRedo,
+                    undoCount = undoManager.undoCount,
+                    redoCount = undoManager.redoCount
+                )
+            }
+            dismissSheet()
+            openFile(relPath)
+            showMessage("Saved Android Vector Drawable -> $relPath (1-tap Undo ready)")
+            recordAlert("Vector Drawable Exported", relPath, null)
+        }
+    }
+
+    private fun preloadSplashAppIconPreview() {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                val root = File(project.rootPath)
+                val candidates = listOf(
+                    "app/src/main/res/drawable/ic_launcher_foreground.png",
+                    "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+                    "app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+                    "app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+                    "app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp"
+                )
+                candidates.firstNotNullOfOrNull { rel ->
+                    val f = File(root, rel)
+                    if (f.isFile) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+                }
+            }
+            _uiState.update { it.copy(splashAppIconPreviewBitmap = bmp ?: it.selectedIconBitmap) }
+        }
+    }
+
+    fun loadSplashCustomLogo(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            val bmp = decodeLocalImageOrSvgBitmap(uri, displayName)
+            if (bmp != null) {
+                _uiState.update {
+                    it.copy(
+                        splashCustomLogoBitmap = bmp,
+                        splashCustomLogoFileName = displayName
+                    )
+                }
+            } else {
+                showMessage("Could not decode splash logo file")
+            }
+        }
+    }
+
+    fun applySplashScreen(config: SplashConfig) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isApplyingSplash = true) }
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val allPaths = withContext(Dispatchers.IO) { ZipWorkspaceManager.listAllRelativeFilePaths(root) }
+
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val mutations = LinkedHashMap<String, String>()
+                    var iconRef = "@mipmap/ic_launcher"
+
+                    // Optional custom local splash logo PNG
+                    if (config.logoSource == SplashLogoSource.LOCAL_FILE && state.splashCustomLogoBitmap != null) {
+                        val logoTarget = ZipWorkspaceManager.validateZipEntryDestination(
+                            root,
+                            "app/src/main/res/drawable/ic_splash_logo.png"
+                        )
+                        logoTarget.parentFile?.mkdirs()
+                        FileOutputStream(logoTarget).use { fos ->
+                            state.splashCustomLogoBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos)
+                        }
+                        iconRef = "@drawable/ic_splash_logo"
+                    }
+
+                    // Light & Dark Themes XML
+                    val lightThemePath = "app/src/main/res/values/themes.xml"
+                    val darkThemePath = "app/src/main/res/values-night/themes.xml"
+                    val existingLight = runCatching { ZipWorkspaceManager.readFileUtf8(root, lightThemePath) }.getOrNull()
+                    val existingDark = runCatching { ZipWorkspaceManager.readFileUtf8(root, darkThemePath) }.getOrNull()
+                    val postTheme = SplashConfigInjector.detectPostSplashThemeName(existingLight)
+
+                    mutations[lightThemePath] = SplashConfigInjector.buildLightThemesXml(existingLight, config, postTheme, iconRef)
+                    mutations[darkThemePath] = SplashConfigInjector.buildDarkThemesXml(existingDark, config, postTheme, iconRef)
+
+                    if (config.useLightGradient) {
+                        mutations["app/src/main/res/drawable/bg_splash_light_gradient.xml"] =
+                            SplashConfigInjector.buildLightGradientDrawableXml(config)
+                    }
+
+                    // Safe AndroidManifest.xml launcher activity theme update
+                    val manifestPath = allPaths.firstOrNull { it.equals("app/src/main/AndroidManifest.xml", ignoreCase = true) }
+                        ?: allPaths.firstOrNull { it.endsWith("AndroidManifest.xml", ignoreCase = true) }
+                    if (manifestPath != null) {
+                        val origManifest = ZipWorkspaceManager.readFileUtf8(root, manifestPath)
+                        val updatedManifest = SplashConfigInjector.updateManifestLauncherTheme(origManifest)
+                        if (updatedManifest != origManifest) mutations[manifestPath] = updatedManifest
+                    }
+
+                    // Opt-in idempotent Gradle dependency injection
+                    if (config.addGradleDependency) {
+                        val gradlePath = GradleReleaseHelper.findAppGradlePath(allPaths)
+                        if (gradlePath != null) {
+                            val origGradle = ZipWorkspaceManager.readFileUtf8(root, gradlePath)
+                            val updatedGradle = SplashConfigInjector.injectSplashDependencyIntoGradle(
+                                gradleContent = origGradle,
+                                isKotlinDsl = gradlePath.endsWith(".kts", ignoreCase = true)
+                            )
+                            if (updatedGradle != origGradle) mutations[gradlePath] = updatedGradle
+                        }
+                    }
+
+                    // Opt-in idempotent MainActivity installSplashScreen() injection
+                    if (config.injectInstallSplashScreen) {
+                        val mainActPath = allPaths.firstOrNull {
+                            it.endsWith("/MainActivity.kt", ignoreCase = true) || it.equals("MainActivity.kt", ignoreCase = true)
+                        }
+                        if (mainActPath != null) {
+                            val origAct = ZipWorkspaceManager.readFileUtf8(root, mainActPath)
+                            val updatedAct = SplashConfigInjector.injectInstallSplashScreenIntoMainActivity(origAct, config)
+                            if (updatedAct != origAct) mutations[mainActPath] = updatedAct
+                        }
+                    }
+
+                    undoManager.applyBatch(
+                        label = "Apply Android 12+ Splash Studio",
+                        mutations = mutations,
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                    mutations.keys.toSet()
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    isApplyingSplash = false,
+                    canUndo = undoManager.canUndo,
+                    canRedo = undoManager.canRedo,
+                    undoCount = undoManager.undoCount,
+                    redoCount = undoManager.redoCount
+                )
+            }
+            result.onSuccess { touched ->
+                reloadOpenTabs(touched)
+                refreshFileTree()
+                dismissSheet()
+                showMessage("Splash Studio applied (${touched.size} file(s) updated with 1-tap Undo)")
+                recordAlert("Splash Screen Configured", "${touched.size} file(s) updated", null)
+            }.onFailure { err ->
+                showMessage("Splash setup failed: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    private fun refreshBuildFeaturesFromGradle() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        viewModelScope.launch {
+            val root = File(project.rootPath)
+            val parsed = withContext(Dispatchers.IO) {
+                val paths = ZipWorkspaceManager.listAllRelativeFilePaths(root)
+                val gradlePath = GradleReleaseHelper.findAppGradlePath(paths)
+                if (gradlePath == null) {
+                    null to BuildFeaturesConfig(javaCiVersion = state.projectGitHubConfig.javaVersion)
+                } else {
+                    val content = runCatching { ZipWorkspaceManager.readFileUtf8(root, gradlePath) }.getOrDefault("")
+                    gradlePath to BuildFeaturesGradleEditor.parse(content, state.projectGitHubConfig.javaVersion)
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    buildFeaturesGradlePath = parsed.first,
+                    buildFeaturesConfig = parsed.second
+                )
+            }
+        }
+    }
+
+    fun saveBuildFeatures(config: BuildFeaturesConfig) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val gradlePath = state.buildFeaturesGradlePath ?: run {
+            showMessage("No app/build.gradle(.kts) found in workspace")
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val result = withContext(Dispatchers.IO) {
+                val original = ZipWorkspaceManager.readFileUtf8(root, gradlePath)
+                BuildFeaturesGradleEditor.applyUpdates(
+                    gradleContent = original,
+                    config = config,
+                    isKotlinDsl = gradlePath.endsWith(".kts", ignoreCase = true)
+                ).map { updated ->
+                    if (updated != original) {
+                        undoManager.applyBatch(
+                            label = "Update Build Features",
+                            mutations = mapOf(gradlePath to updated),
+                            readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                            writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                        )
+                    }
+                    updated != original
+                }
+            }
+
+            result.onSuccess { changed ->
+                val updatedGh = state.projectGitHubConfig.copy(javaVersion = config.javaCiVersion)
+                updateProjectGitHubConfig(updatedGh)
+                if (changed) {
+                    reloadOpenTabs(setOf(gradlePath))
+                }
+                _uiState.update {
+                    it.copy(
+                        buildFeaturesConfig = config,
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                refreshReleaseInfo()
+                dismissSheet()
+                showMessage("Saved App & Build Features (Java ${config.javaCiVersion}, 1-tap Undo ready)")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Invalid Gradle build feature values")
+            }
+        }
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {

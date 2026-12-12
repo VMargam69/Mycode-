@@ -15,7 +15,10 @@ data class BuildConsoleState(
     val stepTotal: Int = 8,
     val logs: List<BuildLogLine> = emptyList(),
     val lastResult: BuildPluginResult? = null,
-    val totalLinesReceived: Int = 0
+    val totalLinesReceived: Int = 0,
+    val activeGitHubRepo: String? = null,
+    val activeGitHubRunId: Long? = null,
+    val isCancelling: Boolean = false
 )
 
 /**
@@ -50,8 +53,29 @@ object BuildSessionBus {
             stepTotal = 8,
             logs = emptyList(),
             lastResult = null,
-            totalLinesReceived = 0
+            totalLinesReceived = 0,
+            activeGitHubRepo = null,
+            activeGitHubRunId = null,
+            isCancelling = false
         )
+    }
+
+    fun updateActiveGitHubRun(repoFullName: String, runId: Long) {
+        _state.update {
+            it.copy(
+                activeGitHubRepo = repoFullName,
+                activeGitHubRunId = runId
+            )
+        }
+    }
+
+    fun markCancelling() {
+        _state.update {
+            it.copy(
+                isCancelling = true,
+                currentStage = "Cancelling…"
+            )
+        }
     }
 
     fun updateStage(stage: String) {
@@ -101,14 +125,20 @@ object BuildSessionBus {
         _state.update {
             it.copy(
                 isRunning = false,
+                isCancelling = false,
                 stepCurrent = if (result.success) it.stepTotal else it.stepCurrent,
-                currentStage = if (result.success) "Build Succeeded" else "Build Stopped / Failed",
+                currentStage = when {
+                    result.success -> "Build Succeeded"
+                    it.isCancelling || result.summaryMessage.contains("cancel", ignoreCase = true) -> "Cancelled"
+                    else -> "Build Stopped / Failed"
+                },
                 lastResult = result
             )
         }
     }
 
     fun requestCancel() {
+        markCancelling()
         cancelCallback?.invoke()
     }
 

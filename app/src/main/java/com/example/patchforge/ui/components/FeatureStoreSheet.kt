@@ -51,6 +51,7 @@ fun FeatureStoreSheet(
     resolvedMavenVersions: Map<String, String>,
     isRefreshingVersions: Boolean,
     onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {},
     onRefreshLatestVersions: () -> Unit,
     onInjectDependency: (FeatureDependency) -> Unit,
     onInjectPermission: (FeaturePermission) -> Unit,
@@ -96,21 +97,30 @@ fun FeatureStoreSheet(
                         )
                     }
                 }
-                FilledTonalButton(
-                    onClick = onRefreshLatestVersions,
-                    enabled = isOnline && !isRefreshingVersions,
-                    modifier = Modifier.testTag("store_refresh_versions_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = when {
-                            isRefreshingVersions -> "Checking…"
-                            isOnline -> "Latest"
-                            else -> "Offline"
-                        },
-                        style = MaterialTheme.typography.labelSmall
+                    GuideHelpIconButton(
+                        onClick = onOpenGuide,
+                        testTag = "feature_store_guide_button"
                     )
+                    FilledTonalButton(
+                        onClick = onRefreshLatestVersions,
+                        enabled = isOnline && !isRefreshingVersions,
+                        modifier = Modifier.testTag("store_refresh_versions_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = when {
+                                isRefreshingVersions -> "Checking…"
+                                isOnline -> "Latest"
+                                else -> "Offline"
+                            },
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
 

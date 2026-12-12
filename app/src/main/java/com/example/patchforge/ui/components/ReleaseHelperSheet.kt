@@ -67,6 +67,7 @@ fun ReleaseHelperSheet(
     bumpPreview: VersionBumpPreview?,
     keystoreMetadata: KeystoreMetadata?,
     onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {},
     onRequestBumpPreview: (newVersionCode: Int, newVersionName: String) -> Unit,
     onConfirmBump: () -> Unit,
     onCancelBump: () -> Unit,
@@ -99,11 +100,21 @@ fun ReleaseHelperSheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Play Store Release Helper",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Play Store Release Helper",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                GuideHelpIconButton(
+                    onClick = onOpenGuide,
+                    testTag = "release_helper_guide_button"
+                )
+            }
 
             if (releaseInfo == null) {
                 Surface(

@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material3.AlertDialog
@@ -54,15 +57,24 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
+import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.guide.GuideScreenId
+import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.ui.components.AiPatcherSheet
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
+import com.example.patchforge.ui.components.AutopilotHubSheet
+import com.example.patchforge.ui.components.BeginnerWalkthroughCard
 import com.example.patchforge.ui.components.BuildConsoleSheet
+import com.example.patchforge.ui.components.BuildFeaturesSheet
 import com.example.patchforge.ui.components.CommandPaletteSheet
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.FeatureStoreSheet
 import com.example.patchforge.ui.components.FileActionsSheet
+import com.example.patchforge.ui.components.GuideOverlaySheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
@@ -73,6 +85,9 @@ import com.example.patchforge.ui.components.QuickSymbolBar
 import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
+import com.example.patchforge.ui.components.SplashStudioSheet
+import com.example.patchforge.ui.components.SvgStudioSheet
+import com.example.patchforge.ui.components.WorkflowPackSheet
 import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
 import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.ui.state.PatchForgeViewModel
@@ -96,6 +111,12 @@ fun PatchForgeIdeScreen(
     var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     var showQuickCreateFileDialog by remember { mutableStateOf(false) }
     var quickCreateFilePath by remember { mutableStateOf("") }
+
+    fun copyScrubbedErrorToGemini(sourceType: ErrorSourceType, rawLines: List<String>) {
+        val bundle = viewModel.buildScrubbedGeminiErrorBundle(sourceType, rawLines)
+        clipboardManager.setText(AnnotatedString(bundle))
+        viewModel.showMessage("Copied secret-scrubbed Error Bundle — paste directly into Gemini!")
+    }
 
     // Auto-dismiss status banner after 3.5 seconds
     LaunchedEffect(state.statusBannerMessage) {
@@ -141,6 +162,25 @@ fun PatchForgeIdeScreen(
         if (uri != null) {
             val name = queryDisplayName(context, uri) ?: "imported_project.zip"
             viewModel.importProjectFromZip(uri, name)
+            viewModel.markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
+        }
+    }
+
+    val importAutopilotZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "imported_project.zip"
+            viewModel.runAutopilotImportZipAndAudit(uri, name)
+        }
+    }
+
+    val importWorkflowPackZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "workflow_pack.zip"
+            viewModel.importWorkflowPackFromLocalZip(uri, name)
         }
     }
 
@@ -151,6 +191,7 @@ fun PatchForgeIdeScreen(
             val name = treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
                 ?: "imported_folder"
             viewModel.importProjectFromFolder(treeUri, name)
+            viewModel.markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
         }
     }
 
@@ -202,9 +243,37 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    // Stage 8 SAF Direct Local File Pickers (PNG/JPG/WebP/SVG for App Icon, SVG Studio & Splash Studio)
+    val uploadDirectIconFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "local_icon.png"
+            viewModel.loadIconSourceBitmap(uri, name)
+        }
+    }
+
+    val importLocalSvgLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "vector.svg"
+            viewModel.loadLocalSvgIntoStudio(uri, name)
+        }
+    }
+
+    val uploadSplashLogoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "splash_logo.png"
+            viewModel.loadSplashCustomLogo(uri, name)
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen, // Avoid horizontal swipe conflict with code editor scrolling
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             ProjectExplorerDrawer(
                 selectedRailTab = state.selectedDrawerRailTab,
@@ -237,6 +306,7 @@ fun PatchForgeIdeScreen(
                 onImportFromGitHub = { repoUrl, branch ->
                     scope.launch { drawerState.close() }
                     viewModel.importProjectFromGitHub(repoUrl, branch)
+                    viewModel.markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
                 },
                 onOpenProjectWizard = {
                     scope.launch { drawerState.close() }
@@ -264,7 +334,11 @@ fun PatchForgeIdeScreen(
                     scope.launch { drawerState.close() }
                     viewModel.openSheet(sheet)
                 },
-                onClearAlerts = viewModel::clearAlerts
+                onClearAlerts = viewModel::clearAlerts,
+                onOpenGitHubImportGuide = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openGuide(GuideScreenId.GITHUB_IMPORT)
+                }
             )
         }
     ) {
@@ -305,6 +379,9 @@ fun PatchForgeIdeScreen(
                 onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
                 onOpenPlugins = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
                 onOpenBuildConsole = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
+                onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
+                onOpenWorkflowPacks = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
                     showQuickCreateFileDialog = true
@@ -343,9 +420,21 @@ fun PatchForgeIdeScreen(
                     }
                     else -> {
                         EmptyEditorWorkspaceState(
+                            completedMilestones = state.completedMilestones,
+                            guideLanguage = state.guideLanguage,
                             onOpenExplorer = { scope.launch { drawerState.open() } },
                             onImportZip = {
                                 importZipLauncher.launch(arrayOf("application/zip", "*/*"))
+                            },
+                            onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
+                            onOpenGuide = { viewModel.openGuide(GuideScreenId.AUTOPILOT_HUB) },
+                            onSelectMilestone = { milestone ->
+                                when (milestone) {
+                                    BeginnerMilestone.IMPORT_PROJECT -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
+                                    BeginnerMilestone.AI_PATCH -> viewModel.openSheet(ActiveModalSheet.AI_PATCHER)
+                                    BeginnerMilestone.TEST_APK -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                                    BeginnerMilestone.PLAY_STORE_AAB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
+                                }
                             }
                         )
                     }
@@ -462,7 +551,12 @@ fun PatchForgeIdeScreen(
                 bilingualOdiaEnabled = state.bilingualOdiaEnabled,
                 isNativeCppEngineActive = state.isUsingNativeEngine,
                 allWorkspacePaths = state.allRelativeFilePaths,
+                guideLanguage = state.guideLanguage,
                 onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.AI_PATCHER) },
+                onCopyErrorForGemini = { detail ->
+                    copyScrubbedErrorToGemini(ErrorSourceType.AI_PATCH, detail.lines())
+                },
                 onRawInputChanged = viewModel::updateRawAiInput,
                 onParseAiResponse = viewModel::parseAiResponse,
                 onToggleFlexibleIndent = viewModel::toggleFlexibleIndent,
@@ -475,7 +569,10 @@ fun PatchForgeIdeScreen(
                 onAutoSort = viewModel::autoSortChunks,
                 onFixAllChunks = viewModel::autoFixAllChunks,
                 onApplySingleChunk = viewModel::applySingleChunk,
-                onApplyAllChunks = viewModel::applyAllChunksAtomically,
+                onApplyAllChunks = {
+                    viewModel.applyAllChunksAtomically()
+                    viewModel.markMilestoneCompleted(BeginnerMilestone.AI_PATCH)
+                },
                 onSelectFuzzyCandidate = viewModel::selectFuzzyCandidate,
                 onDiagnosticFixLine = viewModel::diagnosticFixLine,
                 onDiagnosticInsertLine = viewModel::diagnosticInsertLine,
@@ -507,6 +604,7 @@ fun PatchForgeIdeScreen(
                 bumpPreview = state.versionBumpPreview,
                 keystoreMetadata = state.keystoreMetadata,
                 onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.RELEASE_HELPER) },
                 onRequestBumpPreview = viewModel::previewVersionBump,
                 onConfirmBump = viewModel::confirmVersionBump,
                 onCancelBump = viewModel::cancelVersionBumpPreview,
@@ -552,6 +650,7 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.BUILD_CONSOLE -> {
             BuildConsoleSheet(
                 consoleState = state.buildConsole,
+                guideLanguage = state.guideLanguage,
                 onDismiss = viewModel::dismissSheet,
                 onCancelBuild = viewModel::cancelActiveBuild,
                 onClearLogs = viewModel::clearBuildLogs,
@@ -560,6 +659,14 @@ fun PatchForgeIdeScreen(
                 onExportArtifact = { artifactPath, suggestedName ->
                     pendingArtifactExportPath = artifactPath
                     exportArtifactLauncher.launch(suggestedName)
+                },
+                onCopyErrorForGemini = {
+                    val errLines = state.buildConsole.logs
+                        .filter { it.severity == LogSeverity.ERROR || it.severity == LogSeverity.WARN }
+                        .takeLast(35)
+                        .map { it.text }
+                        .ifEmpty { listOf(state.buildConsole.lastResult?.summaryMessage ?: "Build failed") }
+                    copyScrubbedErrorToGemini(ErrorSourceType.BUILD, errLines)
                 }
             )
         }
@@ -572,7 +679,21 @@ fun PatchForgeIdeScreen(
                 releaseInfo = state.releaseInfo,
                 consoleState = state.buildConsole,
                 buildHistory = state.buildHistory,
+                guideLanguage = state.guideLanguage,
+                installedWorkflowPacks = state.installedWorkflowPacks,
+                selectedWorkflowPackId = state.selectedWorkflowPackId,
                 onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.PRO_BUILD_DASHBOARD) },
+                onSelectWorkflowPack = viewModel::selectWorkflowPack,
+                onOpenWorkflowPacks = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
+                onCopyErrorForGemini = {
+                    val errLines = state.buildConsole.logs
+                        .filter { it.severity == LogSeverity.ERROR }
+                        .takeLast(30)
+                        .map { it.text }
+                        .ifEmpty { listOf(state.buildConsole.lastResult?.summaryMessage ?: "Build failed") }
+                    copyScrubbedErrorToGemini(ErrorSourceType.BUILD, errLines)
+                },
                 onUpdateProjectGitHubConfig = viewModel::updateProjectGitHubConfig,
                 onSelectBuildType = viewModel::setSelectedBuildType,
                 onRunLocalBuild = { launchLocalBuildWithNotificationCheck(null, null) },
@@ -580,6 +701,14 @@ fun PatchForgeIdeScreen(
                 onStopBuild = viewModel::cancelActiveBuild,
                 onShowLogs = { viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE) },
                 onOpenPluginStudio = { viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER) },
+                onOpenBuildFeatures = { viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES) },
+                onOpenGitHubActionsUrl = { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.onFailure {
+                        viewModel.showMessage("Could not open browser for $url")
+                    }
+                },
                 onInstallApk = viewModel::installBuiltApk,
                 onExportArtifact = { artifactPath, suggestedName ->
                     pendingArtifactExportPath = artifactPath
@@ -590,18 +719,27 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.PROJECT_WIZARD -> {
             ProjectWizardSheet(
                 onDismiss = viewModel::dismissSheet,
-                onCreateProject = viewModel::createProjectFromWizard
+                onCreateProject = { spec ->
+                    viewModel.createProjectFromWizard(spec)
+                    viewModel.markMilestoneCompleted(BeginnerMilestone.IMPORT_PROJECT)
+                }
             )
         }
         ActiveModalSheet.APP_ICON_GENERATOR -> {
             AppIconGeneratorSheet(
+                appDisplayName = state.activeProject?.name ?: "My App",
                 selectedBitmap = state.selectedIconBitmap,
                 selectedFileName = state.selectedIconFileName,
                 isGenerating = state.isGeneratingIcons,
                 onDismiss = viewModel::dismissSheet,
-                onPickImage = {
+                onPickImageGallery = {
                     pickIconImageLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onUploadDirectLocalFile = {
+                    uploadDirectIconFileLauncher.launch(
+                        arrayOf("image/png", "image/jpeg", "image/webp", "image/svg+xml")
                     )
                 },
                 onGenerateIcons = viewModel::generateProjectAdaptiveIcons
@@ -613,6 +751,7 @@ fun PatchForgeIdeScreen(
                 resolvedMavenVersions = state.resolvedMavenVersions,
                 isRefreshingVersions = state.isRefreshingMavenVersions,
                 onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.FEATURE_STORE) },
                 onRefreshLatestVersions = viewModel::refreshMavenLatestVersions,
                 onInjectDependency = viewModel::injectStoreDependency,
                 onInjectPermission = viewModel::injectStorePermission,
@@ -623,7 +762,8 @@ fun PatchForgeIdeScreen(
             XmlLayoutPreviewSheet(
                 fileName = state.activeTab?.fileName ?: "layout.xml",
                 parseResult = state.xmlPreviewResult,
-                onDismiss = viewModel::dismissSheet
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.XML_PREVIEW) }
             )
         }
         ActiveModalSheet.COMMAND_PALETTE -> {
@@ -685,7 +825,8 @@ fun PatchForgeIdeScreen(
                         }
                         context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
                     }
-                }
+                },
+                onOpenInSvgStudio = { viewModel.openSheet(ActiveModalSheet.SVG_STUDIO) }
             )
         }
         ActiveModalSheet.RUNNING_PROCESSES -> {
@@ -706,69 +847,190 @@ fun PatchForgeIdeScreen(
                 entries = state.logcatEntries,
                 isStreaming = state.isLogcatStreaming,
                 isPaused = state.isLogcatPaused,
+                guideLanguage = state.guideLanguage,
                 onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.LOGCAT_VIEWER) },
                 onTogglePause = viewModel::toggleLogcatPaused,
                 onClear = viewModel::clearLogcatEntries,
                 onCopyLogs = { text ->
                     clipboardManager.setText(AnnotatedString(text))
                     viewModel.showMessage("Copied filtered Logcat output")
                 },
+                onCopyErrorForGemini = { errLines ->
+                    copyScrubbedErrorToGemini(ErrorSourceType.LOGCAT_CRASH, errLines)
+                },
                 onJumpToStacktrace = { fileName, line ->
                     viewModel.openErrorLocation(fileName, line)
                 }
             )
         }
+        ActiveModalSheet.AUTOPILOT_HUB -> {
+            AutopilotHubSheet(
+                workspaceName = state.activeProject?.name ?: "PatchForge Workspace",
+                isOnline = state.isOnline,
+                isLocalToolchainReady = state.isLocalArm64ToolchainReady,
+                hasGitHubPat = state.githubConfig.hasTokenSaved,
+                runState = state.autopilotState,
+                installedWorkflowPacks = state.installedWorkflowPacks,
+                selectedWorkflowPackId = state.selectedWorkflowPackId,
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.AUTOPILOT_HUB) },
+                onSelectWorkflowPack = viewModel::selectWorkflowPack,
+                onOpenWorkflowPacksSheet = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
+                onRunAuditCurrentWorkspace = viewModel::runAutopilotPlayStoreAudit,
+                onImportGitHubAndAudit = viewModel::runAutopilotImportGitHubAndAudit,
+                onImportZipAndAudit = {
+                    importAutopilotZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                },
+                onRunOneClickAiPatch = viewModel::runAutopilotOneClickAiPatch,
+                onOpenFullAiPatcher = { viewModel.openSheet(ActiveModalSheet.AI_PATCHER) },
+                onRunOneClickTestApk = viewModel::runAutopilotTestApk,
+                onRunOneClickPlayStoreAab = viewModel::runAutopilotPlayStoreAab,
+                onConfirmReleaseBumpAndBuild = { override ->
+                    viewModel.confirmAutopilotReleaseBumpAndBuild(override)
+                },
+                onInstallApk = viewModel::installBuiltApk,
+                onExportArtifact = { artifactPath, suggestedName ->
+                    pendingArtifactExportPath = artifactPath
+                    exportArtifactLauncher.launch(suggestedName)
+                },
+                onCopyErrorForGemini = { err ->
+                    copyScrubbedErrorToGemini(ErrorSourceType.BUILD, err.lines())
+                }
+            )
+        }
+        ActiveModalSheet.WORKFLOW_PACKS -> {
+            WorkflowPackSheet(
+                isOnline = state.isOnline,
+                installedPacks = state.installedWorkflowPacks,
+                isImporting = state.isImportingWorkflowPack,
+                downloadProgressPercent = state.workflowPackDownloadProgress,
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.WORKFLOW_PACKS) },
+                onImportFromCdnUrl = viewModel::importWorkflowPackFromCdn,
+                onImportLocalZip = {
+                    importWorkflowPackZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                },
+                onTogglePackEnabled = viewModel::toggleWorkflowPackEnabled,
+                onApplyPackToProject = viewModel::applyWorkflowPackToActiveProject,
+                onDeletePack = viewModel::deleteWorkflowPack
+            )
+        }
+        ActiveModalSheet.SVG_STUDIO -> {
+            SvgStudioSheet(
+                initialSvgXml = state.svgStudioXml,
+                initialFileName = state.svgStudioFileName,
+                workspaceSvgPaths = state.allRelativeFilePaths.filter { it.endsWith(".svg", ignoreCase = true) },
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.SVG_STUDIO) },
+                onImportLocalSvg = { importLocalSvgLauncher.launch(arrayOf("image/svg+xml", "text/xml", "*/*")) },
+                onLoadWorkspaceSvg = viewModel::loadWorkspaceSvgIntoStudio,
+                onSaveVectorDrawable = viewModel::saveVectorDrawableFromSvgStudio
+            )
+        }
+        ActiveModalSheet.SPLASH_STUDIO -> {
+            SplashStudioSheet(
+                appIconBitmap = state.splashAppIconPreviewBitmap,
+                customLogoBitmap = state.splashCustomLogoBitmap,
+                customLogoFileName = state.splashCustomLogoFileName,
+                isApplying = state.isApplyingSplash,
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.SPLASH_STUDIO) },
+                onUploadLocalLogoFile = {
+                    uploadSplashLogoLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp", "image/svg+xml"))
+                },
+                onApplySplashScreen = viewModel::applySplashScreen
+            )
+        }
+        ActiveModalSheet.BUILD_FEATURES -> {
+            BuildFeaturesSheet(
+                gradleFilePath = state.buildFeaturesGradlePath,
+                initialConfig = state.buildFeaturesConfig,
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.BUILD_FEATURES) },
+                onSaveFeatures = viewModel::saveBuildFeatures
+            )
+        }
         ActiveModalSheet.NONE -> Unit
+    }
+
+    // Contextual Bilingual Step-by-Step Guide Overlay (can open above any active sheet)
+    state.activeGuideScreen?.let { guideScreenId ->
+        GuideOverlaySheet(
+            screenId = guideScreenId,
+            guideLanguage = state.guideLanguage,
+            onSelectLanguage = viewModel::setGuideLanguage,
+            onDismiss = viewModel::dismissGuide
+        )
     }
 }
 
 @Composable
 private fun EmptyEditorWorkspaceState(
+    completedMilestones: Set<BeginnerMilestone>,
+    guideLanguage: GuideLanguage,
     onOpenExplorer: () -> Unit,
-    onImportZip: () -> Unit
+    onImportZip: () -> Unit,
+    onOpenAutopilot: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onSelectMilestone: (BeginnerMilestone) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
     ) {
         Icon(
             imageVector = Icons.Default.Code,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier.size(48.dp)
         )
-        Spacer(Modifier.height(14.dp))
         Text(
             text = "PatchForge IDE",
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(Modifier.height(6.dp))
         Text(
-            text = "Open a file from the Project Explorer or import an Android Gradle ZIP project.",
+            text = "Open a file, launch 1-Click Autopilot, or follow the 4-step guide below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onOpenAutopilot,
+                modifier = Modifier.testTag("empty_open_autopilot_button")
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(4.dp))
+                Text("⚡ Autopilot")
+            }
             Button(
                 onClick = onOpenExplorer,
                 modifier = Modifier.testTag("empty_open_explorer_button")
             ) {
-                Text("Project Explorer")
+                Text("Files")
             }
             Button(
                 onClick = onImportZip,
                 modifier = Modifier.testTag("empty_import_zip_button")
             ) {
-                Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Import ZIP")
+                Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(4.dp))
+                Text("ZIP")
             }
         }
+        Spacer(Modifier.height(4.dp))
+        BeginnerWalkthroughCard(
+            completedMilestones = completedMilestones,
+            guideLanguage = guideLanguage,
+            onSelectMilestone = onSelectMilestone,
+            onOpenAutopilot = onOpenAutopilot,
+            onOpenGuide = onOpenGuide
+        )
     }
 }
 

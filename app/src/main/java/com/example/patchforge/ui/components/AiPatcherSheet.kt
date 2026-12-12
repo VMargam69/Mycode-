@@ -51,6 +51,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
 import com.example.patchforge.parser.OverlapWarning
@@ -69,7 +71,10 @@ fun AiPatcherSheet(
     bilingualOdiaEnabled: Boolean,
     isNativeCppEngineActive: Boolean,
     allWorkspacePaths: List<String>,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {},
+    onCopyErrorForGemini: (String) -> Unit = {},
     onRawInputChanged: (String) -> Unit,
     onParseAiResponse: (String) -> Unit,
     onToggleFlexibleIndent: (Boolean) -> Unit,
@@ -155,7 +160,14 @@ fun AiPatcherSheet(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuideHelpIconButton(
+                        onClick = onOpenGuide,
+                        testTag = "ai_patcher_guide_button"
+                    )
                     FilterChip(
                         selected = bilingualOdiaEnabled,
                         onClick = { onToggleBilingualOdia(!bilingualOdiaEnabled) },
@@ -507,6 +519,18 @@ fun AiPatcherSheet(
                             onDeleteLine = { delIdx -> onDiagnosticDeleteLine(chunk.id, delIdx) },
                             onExpandContext = { onDiagnosticExpandContext(chunk.id) },
                             onAutoFixEntireBlock = { onAutoFixChunk(chunk.id) }
+                        )
+                        val diagBadges = eval.diagnostic.badges.joinToString(", ") { it.name }.ifBlank { "LINE_MISMATCH" }
+                        PlainLanguageErrorHelperBanner(
+                            sourceType = ErrorSourceType.AI_PATCH,
+                            rawErrorText = "Chunk '${chunk.title}' (${chunk.targetFilePath ?: "unassigned"}) status=${eval.status}: $diagBadges",
+                            guideLanguage = guideLanguage,
+                            onCopyErrorForGemini = {
+                                onCopyErrorForGemini(
+                                    "AI Patch mismatch in ${chunk.targetFilePath ?: "active file"} for chunk '${chunk.title}' ($diagBadges):\n\nFind block:\n${chunk.findCode}"
+                                )
+                            },
+                            testTag = "ai_patcher_copy_error_gemini_button"
                         )
                     }
 

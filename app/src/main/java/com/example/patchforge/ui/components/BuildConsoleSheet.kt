@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildLogLine
@@ -61,12 +63,14 @@ import java.io.File
 @Composable
 fun BuildConsoleSheet(
     consoleState: BuildConsoleState,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     onDismiss: () -> Unit,
     onCancelBuild: () -> Unit,
     onClearLogs: () -> Unit,
     onJumpToError: (filePath: String, line1Based: Int) -> Unit,
     onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
-    onInstallApk: (artifactPath: String) -> Unit
+    onInstallApk: (artifactPath: String) -> Unit,
+    onCopyErrorForGemini: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
@@ -241,6 +245,21 @@ fun BuildConsoleSheet(
                                     }
                                 }
                             }
+                        }
+
+                        if (!result.success) {
+                            val errorSnippet = consoleState.logs
+                                .filter { it.severity == LogSeverity.ERROR }
+                                .takeLast(5)
+                                .joinToString("\n") { it.text }
+                                .ifBlank { result.summaryMessage }
+                            PlainLanguageErrorHelperBanner(
+                                sourceType = ErrorSourceType.BUILD,
+                                rawErrorText = errorSnippet,
+                                guideLanguage = guideLanguage,
+                                onCopyErrorForGemini = onCopyErrorForGemini,
+                                testTag = "console_copy_error_gemini_button"
+                            )
                         }
                     }
                 }

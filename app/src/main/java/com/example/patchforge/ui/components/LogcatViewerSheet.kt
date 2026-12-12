@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.patchforge.guide.ErrorSourceType
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.logcat.LogcatLevel
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -60,7 +62,7 @@ import com.example.ui.theme.JetBrainsMonoFamily
  * Built-In Live Logcat & Crash Viewer (3,000-line ring buffer on Dispatchers.IO).
  * - Severity filter chips (`V`, `D`, `I`, `W`, `E`), live search, Pause/Clear/Copy.
  * - Tap-to-Jump on any Kotlin/Java stacktrace line (`MainActivity.kt:42`).
- * - Clear, honest Android per-app logcat sandbox notice.
+ * - Clear, honest Android per-app logcat sandbox notice + 1-Tap Copy Error for Gemini.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,10 +70,13 @@ fun LogcatViewerSheet(
     entries: List<LogcatEntry>,
     isStreaming: Boolean,
     isPaused: Boolean,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {},
     onTogglePause: () -> Unit,
     onClear: () -> Unit,
     onCopyLogs: (String) -> Unit,
+    onCopyErrorForGemini: (List<String>) -> Unit = {},
     onJumpToStacktrace: (fileName: String, line1Based: Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -157,7 +162,24 @@ fun LogcatViewerSheet(
                     ) {
                         Icon(Icons.Default.CleaningServices, contentDescription = "Clear logs")
                     }
+                    GuideHelpIconButton(
+                        onClick = onOpenGuide,
+                        testTag = "logcat_guide_button"
+                    )
                 }
+            }
+
+            val errorLines = remember(filtered) {
+                filtered.filter { it.level.priority >= LogcatLevel.ERROR.priority }.takeLast(25).map { it.rawLine }
+            }
+            if (errorLines.isNotEmpty()) {
+                PlainLanguageErrorHelperBanner(
+                    sourceType = ErrorSourceType.LOGCAT_CRASH,
+                    rawErrorText = errorLines.joinToString("\n"),
+                    guideLanguage = guideLanguage,
+                    onCopyErrorForGemini = { onCopyErrorForGemini(errorLines) },
+                    testTag = "logcat_copy_error_gemini_button"
+                )
             }
 
             // Honest Android per-app sandbox notice

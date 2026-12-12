@@ -81,7 +81,8 @@ private enum class PreviewDevicePreset(val label: String, val previewDp: Float) 
 fun XmlLayoutPreviewSheet(
     fileName: String,
     parseResult: XmlPreviewParseResult,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var devicePreset by remember { mutableStateOf(PreviewDevicePreset.PHONE) }
@@ -131,6 +132,10 @@ fun XmlLayoutPreviewSheet(
                         )
                     }
                 }
+                GuideHelpIconButton(
+                    onClick = onOpenGuide,
+                    testTag = "xml_preview_guide_button"
+                )
             }
 
             // Responsive Device Frame + Blueprint + Light/Dark Controls

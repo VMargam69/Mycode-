@@ -1,7 +1,11 @@
 package com.example.patchforge.ui.state
 
 import android.graphics.Bitmap
+import com.example.patchforge.autopilot.AutopilotRunState
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.guide.GuideScreenId
 import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.OverlapWarning
@@ -17,6 +21,7 @@ import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.plugin.toolchain.ToolchainStatus
 import com.example.patchforge.preview.XmlLayoutPreviewParser
 import com.example.patchforge.preview.XmlPreviewParseResult
+import com.example.patchforge.release.BuildFeaturesConfig
 import com.example.patchforge.release.GradleReleaseInfo
 import com.example.patchforge.release.KeystoreMetadata
 import com.example.patchforge.release.ReleaseGuardrailCheck
@@ -25,6 +30,7 @@ import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
+import com.example.patchforge.workflows.InstalledWorkflowPack
 import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
@@ -45,7 +51,12 @@ enum class ActiveModalSheet {
     COMMAND_PALETTE,
     FILE_ACTIONS,
     RUNNING_PROCESSES,
-    LOGCAT_VIEWER
+    LOGCAT_VIEWER,
+    AUTOPILOT_HUB,
+    WORKFLOW_PACKS,
+    SVG_STUDIO,
+    SPLASH_STUDIO,
+    BUILD_FEATURES
 }
 
 data class PatchForgeUiState(
@@ -120,7 +131,27 @@ data class PatchForgeUiState(
     val alerts: List<IdeAlertItem> = emptyList(),
     val logcatEntries: List<LogcatEntry> = emptyList(),
     val isLogcatStreaming: Boolean = false,
-    val isLogcatPaused: Boolean = false
+    val isLogcatPaused: Boolean = false,
+
+    // Stage 7: 1-Click Autopilot, Bilingual Guide, Beginner Milestones & Custom Workflow Packs
+    val guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
+    val activeGuideScreen: GuideScreenId? = null,
+    val completedMilestones: Set<BeginnerMilestone> = emptySet(),
+    val autopilotState: AutopilotRunState = AutopilotRunState(),
+    val installedWorkflowPacks: List<InstalledWorkflowPack> = emptyList(),
+    val selectedWorkflowPackId: String? = null,
+    val isImportingWorkflowPack: Boolean = false,
+    val workflowPackDownloadProgress: Int = 0,
+
+    // Stage 8: SVG Studio, Splash Studio & App/Build Features
+    val svgStudioXml: String? = null,
+    val svgStudioFileName: String? = null,
+    val splashAppIconPreviewBitmap: Bitmap? = null,
+    val splashCustomLogoBitmap: Bitmap? = null,
+    val splashCustomLogoFileName: String? = null,
+    val isApplyingSplash: Boolean = false,
+    val buildFeaturesConfig: BuildFeaturesConfig = BuildFeaturesConfig(),
+    val buildFeaturesGradlePath: String? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -133,4 +164,8 @@ data class PatchForgeUiState(
 
     val dirtyTabPaths: Set<String>
         get() = openTabs.filter { it.isDirty }.mapTo(LinkedHashSet()) { it.relativePath }
+
+    val isLocalArm64ToolchainReady: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.OPENJDK_17 && it.isInstalled } &&
+            toolchainStatuses.any { it.slot == ToolchainSlot.ANDROID_SDK_ARM64 && it.isInstalled }
 }
