@@ -163,6 +163,56 @@ class SecureTokenStore(private val context: Context) {
         return runCatching { decrypt(encoded) }.getOrNull()
     }
 
+    /**
+     * Stage 14: Generic hardware-backed AES-256-GCM secret storage (used by FTP/FTPS/SFTP passwords & SSH keys).
+     * Plaintext secrets are NEVER logged or stored unencrypted.
+     */
+    suspend fun saveEncryptedSecret(secretId: String, plaintext: String) {
+        val safeId = secretId.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        if (safeId.isEmpty() || plaintext.isEmpty()) return
+        val prefKey = stringPreferencesKey("sec_enc_$safeId")
+        val cipherText = encrypt(plaintext)
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[prefKey] = cipherText
+        }
+    }
+
+    suspend fun readEncryptedSecret(secretId: String): String? {
+        val safeId = secretId.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        if (safeId.isEmpty()) return null
+        val prefKey = stringPreferencesKey("sec_enc_$safeId")
+        val encoded = context.githubSecureDataStore.data.first()[prefKey] ?: return null
+        return runCatching { decrypt(encoded) }.getOrNull()
+    }
+
+    suspend fun deleteEncryptedSecret(secretId: String) {
+        val safeId = secretId.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        if (safeId.isEmpty()) return
+        val prefKey = stringPreferencesKey("sec_enc_$safeId")
+        context.githubSecureDataStore.edit { prefs ->
+            prefs.remove(prefKey)
+        }
+    }
+
+    suspend fun hasEncryptedSecret(secretId: String): Boolean {
+        val safeId = secretId.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        if (safeId.isEmpty()) return false
+        val prefKey = stringPreferencesKey("sec_enc_$safeId")
+        return !context.githubSecureDataStore.data.first()[prefKey].isNullOrBlank()
+    }
+
+    suspend fun saveRemoteProfilesJson(json: String) {
+        val prefKey = stringPreferencesKey("remote_server_profiles_json")
+        context.githubSecureDataStore.edit { prefs ->
+            prefs[prefKey] = json
+        }
+    }
+
+    suspend fun readRemoteProfilesJson(): String? {
+        val prefKey = stringPreferencesKey("remote_server_profiles_json")
+        return context.githubSecureDataStore.data.first()[prefKey]
+    }
+
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey

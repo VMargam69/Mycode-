@@ -224,7 +224,97 @@ object JvmPatchEngine {
                 i++
             }
         }
+        if (results.isNotEmpty()) return results
+
+        // 3. Stage 13 Collapsed-Line Copy Rescue:
+        // When Android copy-paste flattens multi-line code into a single space-separated line,
+        // safely match exact contiguous whitespace-separated tokens back to the original multi-line span.
+        if (!findBlock.contains('\n')) {
+            return findCollapsedWhitespaceOccurrences(content, findBlock)
+        }
         return results
+    }
+
+    private data class TokenSpan(
+        val text: String,
+        val startOffset: Int,
+        val endOffset: Int
+    )
+
+    /**
+     * Stage 13 Collapsed-Line Copy Rescue:
+     * Tokenizes [singleLineFind] and [content] by any whitespace run, finds exact contiguous
+     * token sequences, and maps each match back to the exact original multi-line character span.
+     */
+    fun findCollapsedWhitespaceOccurrences(
+        content: String,
+        singleLineFind: String
+    ): List<MatchOccurrence> {
+        val results = ArrayList<MatchOccurrence>()
+        if (content.isEmpty() || singleLineFind.isEmpty() || singleLineFind.contains('\n')) return results
+
+        val needleTokens = tokenizeByAnyWhitespace(singleLineFind)
+        // Require at least 2 tokens so single bare identifiers never trigger collapsed-line matching
+        if (needleTokens.size < 2) return results
+
+        val fileTokens = tokenizeByAnyWhitespace(content)
+        if (needleTokens.size > fileTokens.size) return results
+
+        val m = needleTokens.size
+        val n = fileTokens.size
+        var i = 0
+        while (i + m <= n) {
+            var matched = true
+            for (j in 0 until m) {
+                if (fileTokens[i + j].text != needleTokens[j].text) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) {
+                var startOff = fileTokens[i].startOffset
+                val endOff = fileTokens[i + m - 1].endOffset
+                // Include leading horizontal indent if first matched token begins its line
+                var back = startOff
+                while (back > 0 && isHorizWs(content[back - 1])) back--
+                if (back == 0 || content[back - 1] == '\n') {
+                    startOff = back
+                }
+                val startLine = offsetToLine1Based(content, startOff)
+                val endLine = offsetToLine1Based(content, max(startOff, endOff - 1))
+                results.add(
+                    MatchOccurrence(
+                        startOffset = startOff,
+                        length = endOff - startOff,
+                        startLine = startLine,
+                        endLine = endLine,
+                        isFlexible = true
+                    )
+                )
+                i += m
+            } else {
+                i++
+            }
+        }
+        return results
+    }
+
+    private fun tokenizeByAnyWhitespace(text: String): List<TokenSpan> {
+        val tokens = ArrayList<TokenSpan>()
+        val len = text.length
+        var i = 0
+        while (i < len) {
+            while (i < len && isAnyWhitespace(text[i])) i++
+            if (i >= len) break
+            val start = i
+            while (i < len && !isAnyWhitespace(text[i])) i++
+            tokens.add(TokenSpan(text.substring(start, i), start, i))
+        }
+        return tokens
+    }
+
+    private fun isAnyWhitespace(c: Char): Boolean {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u00A0'
     }
 
     fun findFuzzyCandidates(
@@ -550,8 +640,9 @@ object JvmPatchEngine {
         }
 
         var expanded = 0
-        var occs = findOccurrences(content, candidate, true)
-        while (occs.size > 1 && expanded < 4) {
+        var exactOccs = findOccurrences(content, candidate, flexibleIndent = false)
+        var flexOccs = findOccurrences(content, candidate, flexibleIndent = true)
+        while ((exactOccs.size > 1 || flexOccs.size > 1) && expanded < 4) {
             val ns = max(0, sIdx - 1)
             val ne = min(total - 1, eIdx + 1)
             if (ns == sIdx && ne == eIdx) break
@@ -559,7 +650,8 @@ object JvmPatchEngine {
             eIdx = ne
             expanded++
             candidate = sliceRange(sIdx, eIdx)
-            occs = findOccurrences(content, candidate, true)
+            exactOccs = findOccurrences(content, candidate, flexibleIndent = false)
+            flexOccs = findOccurrences(content, candidate, flexibleIndent = true)
         }
 
         return AutoFixResult(
@@ -568,7 +660,7 @@ object JvmPatchEngine {
             healedEndLine = eIdx + 1,
             wasBracketHealed = bracketHealed,
             contextLinesExpanded = expanded,
-            resultingMatchCount = occs.size
+            resultingMatchCount = exactOccs.size
         )
     }
 

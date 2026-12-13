@@ -18,6 +18,7 @@ import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
 import com.example.patchforge.editor.TabManagerLogic
 import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.parser.CodeLanguageDetector
 import com.example.patchforge.extplugins.ExternalGrammarLoader
 import com.example.patchforge.extplugins.ExternalGrammarSpec
 import com.example.patchforge.extplugins.ExternalPluginInstaller
@@ -96,6 +97,8 @@ import com.example.patchforge.plugin.local.BuildHistoryEntry
 import com.example.patchforge.plugin.local.BuildHistoryStore
 import com.example.patchforge.plugin.local.BuildSessionBus
 import com.example.patchforge.plugin.local.LocalSigningCredentials
+import com.example.patchforge.alpine.AlpineEnvironmentManager
+import com.example.patchforge.alpine.AlpineInstallStage
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.preview.XmlLayoutPreviewParser
@@ -103,6 +106,13 @@ import com.example.patchforge.release.BuildFeaturesConfig
 import com.example.patchforge.release.BuildFeaturesGradleEditor
 import com.example.patchforge.release.GradleReleaseHelper
 import com.example.patchforge.release.LocalPreferencesStore
+import com.example.patchforge.remote.RemoteFileEntry
+import com.example.patchforge.remote.RemoteProtocol
+import com.example.patchforge.remote.RemoteServerClient
+import com.example.patchforge.remote.RemoteServerFileOrigin
+import com.example.patchforge.remote.RemoteServerProfile
+import com.example.patchforge.remote.RemoteServerProfileStore
+import com.example.patchforge.remote.RemoteServerValidation
 import com.example.patchforge.splash.SplashConfig
 import com.example.patchforge.splash.SplashConfigInjector
 import com.example.patchforge.splash.SplashLogoSource
@@ -165,6 +175,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
     private val githubTokenStore = SecureTokenStore(application)
+    private val alpineManager = AlpineEnvironmentManager(
+        alpineBaseDir = File(application.filesDir, "alpine"),
+        extraProotSearchDirs = listOf(toolchainManager.slotDir(ToolchainSlot.LINUX_SANDBOX))
+    )
+    private val remoteServerProfileStore = RemoteServerProfileStore(githubTokenStore)
+    private val remoteServerClient = RemoteServerClient()
     private val appLockStore = AppLockStore(application)
     private val undoManager = AtomicUndoManager(maxSnapshots = 25, cacheRootDir = null)
     private val initialAppIds = HashMap<String, String?>()
@@ -220,6 +236,16 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             networkMonitor.isOnline.collect { online ->
                 _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val alpine = alpineManager.inspectState()
+            val remoteProfiles = runCatching { remoteServerProfileStore.loadProfiles() }.getOrDefault(emptyList())
+            _uiState.update { s ->
+                s.copy(
+                    alpineState = alpine,
+                    remoteServerState = s.remoteServerState.copy(profiles = remoteProfiles)
+                )
             }
         }
         viewModelScope.launch {
@@ -605,7 +631,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val tab = OpenEditorTab(
                 relativePath = relativePath,
                 fileName = fileName,
-                language = CodeLanguage.fromFileName(fileName),
+                language = CodeLanguageDetector.detect(code = content, filePath = fileName),
                 content = content,
                 savedContent = content,
                 versionToken = nextVersionToken()
@@ -723,6 +749,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         if (!tab.isDirty) return
         if (tab.remoteOrigin != null) {
             handleSaveRemoteGitHubTab(tab)
+            return
+        }
+        if (tab.remoteServerOrigin != null) {
+            handleSaveRemoteServerTab(tab)
             return
         }
         val project = _uiState.value.activeProject ?: return
@@ -1112,13 +1142,38 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         c.copy(
                             targetFilePath = targetPath,
                             ambiguousCandidates = emptyList(),
-                            language = CodeLanguage.fromFileName(targetPath)
+                            language = CodeLanguageDetector.detect(
+                                code = c.findCode.ifBlank { c.replaceCode },
+                                filePath = targetPath
+                            )
                         )
                     } else c
                 }
             )
         }
         evaluateAllChunks()
+    }
+
+    fun clearAiPatcher() {
+        _uiState.update {
+            it.copy(
+                rawAiInput = "",
+                chunks = emptyList(),
+                selectedChunkId = null,
+                evaluations = emptyMap(),
+                overlapWarnings = emptyList(),
+                selectedCandidateIndexByChunk = emptyMap()
+            )
+        }
+    }
+
+    suspend fun readFileContentForPreview(relativePath: String): String? {
+        val state = _uiState.value
+        state.openTabs.firstOrNull { it.relativePath == relativePath }?.let { return it.content }
+        val project = state.activeProject ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching { ZipWorkspaceManager.readFileUtf8(File(project.rootPath), relativePath) }.getOrNull()
+        }
     }
 
     fun updateChunkCode(chunkId: String, newFind: String, newReplace: String) {
@@ -1442,6 +1497,54 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             refreshReleaseInfo()
             evaluateAllChunks()
             showMessage("Applied Chunk #${chunk.index} to ${target.substringAfterLast('/')} (${updated.length} chars)")
+        }
+    }
+
+    fun applyReplaceAllForChunk(chunkId: String) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
+        val target = chunk.targetFilePath ?: return
+        val eval = state.evaluations[chunkId] ?: return
+        if (eval.occurrences.isEmpty()) {
+            showMessage("Chunk #${chunk.index} has no matches to replace")
+            return
+        }
+
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val root = File(project.rootPath)
+            val replacedCount = withContext(Dispatchers.IO) {
+                var working = ZipWorkspaceManager.readFileUtf8(root, target)
+                val occs = PatchEngine.findOccurrences(working, chunk.findCode, state.flexibleIndentEnabled)
+                if (occs.isEmpty()) return@withContext 0
+                // Apply bottom-to-top so character offsets stay valid across all occurrences
+                for (occ in occs.sortedByDescending { it.startOffset }) {
+                    working = PatchEngine.applyReplacement(working, occ, chunk.findCode, chunk.replaceCode)
+                }
+                undoManager.applyBatch(
+                    label = "Replace All (${occs.size}x) in ${target.substringAfterLast('/')}",
+                    mutations = mapOf(target to working),
+                    readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                    writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                )
+                occs.size
+            }
+            if (replacedCount > 0) {
+                reloadOpenTabs(setOf(target))
+                if (_uiState.value.openTabs.none { it.relativePath == target }) openFile(target)
+                _uiState.update {
+                    it.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                refreshReleaseInfo()
+                evaluateAllChunks()
+                showMessage("Replaced all $replacedCount occurrence(s) in ${target.substringAfterLast('/')}")
+            }
         }
     }
 
@@ -2589,6 +2692,16 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             IdeCommandId.CUSTOMIZE_QUICK_BAR -> openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER)
             IdeCommandId.LSP_SETTINGS -> openSheet(ActiveModalSheet.LSP_SETTINGS)
+            IdeCommandId.OPEN_REMOTE_SERVER -> openRemoteServerSheet()
+            IdeCommandId.SETUP_ALPINE_LINUX -> {
+                dismissSheet()
+                openOrCreateTerminalTab(forceNew = false)
+                setupAlpineLinux()
+            }
+            IdeCommandId.FORMAT_WITH_PLUGIN -> {
+                dismissSheet()
+                formatActiveFileWithAcodePlugin()
+            }
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
@@ -5098,9 +5211,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun launchExternalWebToolPlugin(pluginId: String) {
+    fun launchExternalWebToolPlugin(pluginId: String, autoRunFormatter: Boolean = false) {
         val plugin = _uiState.value.externalPluginStoreState.installedPlugins
-            .firstOrNull { it.id == pluginId && it.pluginType == ExternalPluginType.WEB_TOOL && it.enabled }
+            .firstOrNull {
+                it.id == pluginId &&
+                    (it.pluginType == ExternalPluginType.WEB_TOOL || it.pluginType == ExternalPluginType.ACODE_COMPAT) &&
+                    it.enabled
+            }
         if (plugin == null) {
             showMessage("Plugin '$pluginId' is not enabled.")
             return
@@ -5108,6 +5225,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { s ->
             s.copy(
                 activeSheet = ActiveModalSheet.NONE,
+                autoRunAcodeFormatter = autoRunFormatter,
                 externalPluginStoreState = s.externalPluginStoreState.copy(activeWebToolPlugin = plugin)
             )
         }
@@ -5115,7 +5233,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissExternalWebToolPlugin() {
         _uiState.update { s ->
-            s.copy(externalPluginStoreState = s.externalPluginStoreState.copy(activeWebToolPlugin = null))
+            s.copy(
+                autoRunAcodeFormatter = false,
+                externalPluginStoreState = s.externalPluginStoreState.copy(activeWebToolPlugin = null)
+            )
         }
     }
 
@@ -5296,6 +5417,25 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage("Exported 25+ Language Modes Pack ZIP — tap '+' in Plugin Store to import offline!")
             }.onFailure { err ->
                 showMessage(err.message ?: "Failed to export Language Modes Pack ZIP.")
+            }
+        }
+    }
+
+    fun exportSampleAcodePluginZipToUri(destUri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = externalPluginInstaller.buildSampleAcodeFormatterPluginZipBytes()
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("Could not open destination file for Acode sample plugin ZIP.")
+                }
+            }
+            res.onSuccess {
+                showMessage("Exported Sample Acode-Format Plugin ZIP — tap '+' in Plugin Store to import offline!")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to export Acode sample plugin ZIP.")
             }
         }
     }
@@ -5926,6 +6066,394 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val file = File(root, tab.relativePath)
         lspClientManager.notifyDocumentOpened(file, _uiState.value.lspState.config.languageId, tab.content)
         lspClientManager.requestCompletion(file, _uiState.value.cursorLine, _uiState.value.cursorColumn)
+    }
+
+    // === Stage 14: On-Demand Alpine Linux, Native FTP/FTPS/SFTP Client & Acode Formatter ===
+
+    fun setupAlpineLinux() {
+        val currentStage = _uiState.value.alpineState.stage
+        if (currentStage == AlpineInstallStage.DOWNLOADING || currentStage == AlpineInstallStage.EXTRACTING) return
+        _uiState.update {
+            it.copy(
+                alpineState = it.alpineState.copy(
+                    stage = AlpineInstallStage.DOWNLOADING,
+                    progressPercent = 2,
+                    statusDetail = "Downloading official ARM64 alpine-minirootfs (~3.5 MB)...",
+                    errorMessage = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val res = alpineManager.setupAlpineFromHttps { stage, pct, detail ->
+                _uiState.update { s ->
+                    s.copy(
+                        alpineState = s.alpineState.copy(
+                            stage = stage,
+                            progressPercent = pct,
+                            statusDetail = detail
+                        )
+                    )
+                }
+            }
+            res.onSuccess { updated ->
+                _uiState.update { it.copy(alpineState = updated) }
+                showMessage(updated.statusDetail)
+            }.onFailure { err ->
+                val inspected = withContext(Dispatchers.IO) { alpineManager.inspectState() }
+                val clean = err.message ?: "Alpine Linux setup failed."
+                _uiState.update {
+                    it.copy(
+                        alpineState = inspected.copy(
+                            stage = AlpineInstallStage.ERROR,
+                            errorMessage = clean
+                        )
+                    )
+                }
+                showMessage(clean)
+            }
+        }
+    }
+
+    fun openAlpineShellTab() {
+        val workDir = _uiState.value.activeProject?.rootPath?.let { File(it) } ?: workspacesRoot
+        val extraBins = toolchainManager.collectExecutableBinDirs()
+        val plan = alpineManager.buildShellLaunchPlan(workDir)
+        val session = terminalSessionManager.createSession(
+            workingDir = workDir,
+            extraBinDirs = extraBins,
+            alpineLaunchPlan = plan
+        )
+        val tabKey = "__terminal_${session.sessionId}__"
+        val tab = OpenEditorTab(
+            relativePath = tabKey,
+            fileName = if (plan.useProot) "Alpine Shell" else session.title,
+            language = CodeLanguage.PLAIN,
+            content = "",
+            savedContent = "",
+            tabKind = EditorTabKind.TERMINAL,
+            terminalSessionId = session.sessionId
+        )
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs + tab,
+                activeTabPath = tabKey,
+                terminalSessions = state.terminalSessions + (session.sessionId to session)
+            )
+        }
+    }
+
+    fun uninstallAlpineLinux() {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                alpineManager.uninstallAlpine()
+                alpineManager.inspectState()
+            }
+            _uiState.update { it.copy(alpineState = updated) }
+            showMessage("Alpine Linux environment uninstalled cleanly.")
+        }
+    }
+
+    fun openRemoteServerSheet() {
+        openSheet(ActiveModalSheet.REMOTE_SERVER)
+        viewModelScope.launch {
+            val profiles = runCatching { remoteServerProfileStore.loadProfiles() }.getOrDefault(emptyList())
+            _uiState.update { s ->
+                s.copy(remoteServerState = s.remoteServerState.copy(profiles = profiles, errorMessage = null))
+            }
+        }
+    }
+
+    fun saveRemoteServerProfile(
+        existingId: String?,
+        name: String,
+        protocol: RemoteProtocol,
+        host: String,
+        port: Int,
+        username: String,
+        remoteRootPath: String,
+        usePrivateKey: Boolean,
+        password: String?,
+        privateKeyPem: String?,
+        passphrase: String?
+    ) {
+        viewModelScope.launch {
+            val existingIds = _uiState.value.remoteServerState.profiles.map { it.id }.toSet()
+            val id = existingId ?: RemoteServerValidation.generateSafeProfileId(name, existingIds)
+            val profile = RemoteServerProfile(
+                id = id,
+                name = name,
+                protocol = protocol,
+                host = host,
+                port = port,
+                username = username,
+                remoteRootPath = remoteRootPath,
+                usePrivateKey = usePrivateKey
+            )
+            val updated = remoteServerProfileStore.saveProfile(profile, password, privateKeyPem, passphrase)
+            _uiState.update { s ->
+                s.copy(
+                    remoteServerState = s.remoteServerState.copy(
+                        profiles = updated,
+                        statusMessage = "Saved '${profile.name}' (AES-256-GCM credentials).",
+                        errorMessage = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteRemoteServerProfile(profileId: String) {
+        viewModelScope.launch {
+            val updated = remoteServerProfileStore.deleteProfile(profileId)
+            _uiState.update { s ->
+                val wasActive = s.remoteServerState.activeProfileId == profileId
+                s.copy(
+                    remoteServerState = s.remoteServerState.copy(
+                        profiles = updated,
+                        activeProfileId = if (wasActive) null else s.remoteServerState.activeProfileId,
+                        entries = if (wasActive) emptyList() else s.remoteServerState.entries,
+                        statusMessage = "Server profile removed and credentials wiped.",
+                        errorMessage = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun connectRemoteServerProfile(profileId: String) {
+        val profile = _uiState.value.remoteServerState.profiles.firstOrNull { it.id == profileId } ?: return
+        _uiState.update { s ->
+            s.copy(
+                remoteServerState = s.remoteServerState.copy(
+                    activeProfileId = profile.id,
+                    currentRemotePath = profile.remoteRootPath,
+                    entries = emptyList(),
+                    isLoading = true,
+                    errorMessage = null,
+                    statusMessage = "Connecting to ${profile.protocol.label}://${profile.host}:${profile.port}..."
+                )
+            )
+        }
+        browseRemoteServerDirectory(profile.remoteRootPath)
+    }
+
+    fun disconnectRemoteServer() {
+        _uiState.update { s ->
+            s.copy(
+                remoteServerState = s.remoteServerState.copy(
+                    activeProfileId = null,
+                    entries = emptyList(),
+                    isLoading = false,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun browseRemoteServerDirectory(remotePath: String) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        val norm = RemoteServerValidation.normalizeRemotePath(remotePath)
+        _uiState.update { s ->
+            s.copy(remoteServerState = s.remoteServerState.copy(isLoading = true, errorMessage = null))
+        }
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.listDirectory(profile, creds, norm)
+            res.onSuccess { list ->
+                _uiState.update { s ->
+                    s.copy(
+                        remoteServerState = s.remoteServerState.copy(
+                            currentRemotePath = norm,
+                            entries = list,
+                            isLoading = false,
+                            statusMessage = "Loaded ${list.size} item(s) in $norm",
+                            errorMessage = null
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        remoteServerState = s.remoteServerState.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Failed to list $norm"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun openRemoteServerFile(entry: RemoteFileEntry) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        _uiState.update { s ->
+            s.copy(remoteServerState = s.remoteServerState.copy(isLoading = true, errorMessage = null))
+        }
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.readTextFileUtf8(profile, creds, entry.fullPath)
+            res.onSuccess { text ->
+                val origin = RemoteServerFileOrigin(
+                    profileId = profile.id,
+                    profileName = profile.name,
+                    protocol = profile.protocol,
+                    host = profile.host,
+                    remotePath = entry.fullPath
+                )
+                val tabKey = origin.syntheticTabKey
+                val lang = CodeLanguage.fromFileName(entry.name)
+                val newTab = OpenEditorTab(
+                    relativePath = tabKey,
+                    fileName = entry.name,
+                    language = lang,
+                    content = text,
+                    savedContent = text,
+                    versionToken = nextVersionToken(),
+                    remoteServerOrigin = origin
+                )
+                _uiState.update { s ->
+                    val filtered = s.openTabs.filterNot { it.relativePath == tabKey }
+                    s.copy(
+                        openTabs = filtered + newTab,
+                        activeTabPath = tabKey,
+                        activeSheet = ActiveModalSheet.NONE,
+                        remoteServerState = s.remoteServerState.copy(isLoading = false, errorMessage = null)
+                    )
+                }
+                showMessage("Opened ${origin.tabBadgeLabel}")
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        remoteServerState = s.remoteServerState.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Could not open ${entry.name}"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleSaveRemoteServerTab(tab: OpenEditorTab) {
+        val origin = tab.remoteServerOrigin ?: return
+        val profile = _uiState.value.remoteServerState.profiles.firstOrNull { it.id == origin.profileId }
+        if (profile == null) {
+            showMessage("Server profile '${origin.profileName}' not found.")
+            return
+        }
+        _uiState.update { s ->
+            s.copy(remoteServerState = s.remoteServerState.copy(isSavingRemoteFile = true))
+        }
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.writeTextFileUtf8(profile, creds, origin.remotePath, tab.content)
+            res.onSuccess {
+                _uiState.update { s ->
+                    s.copy(
+                        openTabs = s.openTabs.map { t ->
+                            if (t.relativePath == tab.relativePath) t.copy(savedContent = tab.content) else t
+                        },
+                        remoteServerState = s.remoteServerState.copy(isSavingRemoteFile = false)
+                    )
+                }
+                showMessage("Saved ${origin.tabBadgeLabel}")
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(remoteServerState = s.remoteServerState.copy(isSavingRemoteFile = false))
+                }
+                showMessage("Remote save failed: ${err.message}")
+            }
+        }
+    }
+
+    fun createRemoteServerFile(fileName: String) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        val cleanName = fileName.trim().replace('/', '_').replace('\\', '_')
+        if (cleanName.isEmpty()) return
+        val targetPath = RemoteServerValidation.resolveChildPath(_uiState.value.remoteServerState.currentRemotePath, cleanName)
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.writeTextFileUtf8(profile, creds, targetPath, "")
+            res.onSuccess {
+                openRemoteServerFile(RemoteFileEntry(name = cleanName, fullPath = targetPath, isDirectory = false))
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(remoteServerState = s.remoteServerState.copy(errorMessage = err.message))
+                }
+            }
+        }
+    }
+
+    fun createRemoteServerFolder(folderName: String) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        val currentDir = _uiState.value.remoteServerState.currentRemotePath
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.createDirectory(profile, creds, currentDir, folderName)
+            res.onSuccess {
+                browseRemoteServerDirectory(currentDir)
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(remoteServerState = s.remoteServerState.copy(errorMessage = err.message))
+                }
+            }
+        }
+    }
+
+    fun uploadLocalFileToRemoteServer(relPath: String) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        val project = _uiState.value.activeProject ?: return
+        val localFile = File(project.rootPath, relPath)
+        val currentDir = _uiState.value.remoteServerState.currentRemotePath
+        _uiState.update { s ->
+            s.copy(remoteServerState = s.remoteServerState.copy(isLoading = true, errorMessage = null))
+        }
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.uploadLocalFile(profile, creds, currentDir, localFile)
+            res.onSuccess { uploadedPath ->
+                showMessage("Uploaded to $uploadedPath")
+                browseRemoteServerDirectory(currentDir)
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        remoteServerState = s.remoteServerState.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Upload failed"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteRemoteServerEntry(entry: RemoteFileEntry) {
+        val profile = _uiState.value.remoteServerState.activeProfile ?: return
+        val currentDir = _uiState.value.remoteServerState.currentRemotePath
+        viewModelScope.launch {
+            val creds = remoteServerProfileStore.readCredentials(profile)
+            val res = remoteServerClient.deleteEntry(profile, creds, entry)
+            res.onSuccess {
+                showMessage("Deleted ${entry.name}")
+                browseRemoteServerDirectory(currentDir)
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(remoteServerState = s.remoteServerState.copy(errorMessage = err.message))
+                }
+            }
+        }
+    }
+
+    fun formatActiveFileWithAcodePlugin() {
+        val acodePlugin = _uiState.value.externalPluginStoreState.installedPlugins
+            .firstOrNull { it.enabled && it.pluginType == ExternalPluginType.ACODE_COMPAT }
+        if (acodePlugin == null) {
+            openSheet(ActiveModalSheet.PLUGIN_STORE)
+            showMessage("Install or enable an Acode Compat plugin (try ⋮ > Export Sample Acode-Format Plugin ZIP).")
+            return
+        }
+        launchExternalWebToolPlugin(acodePlugin.id, autoRunFormatter = true)
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {

@@ -592,6 +592,13 @@ class ExternalPluginInstaller(private val pluginsRootDir: File) {
         return packFilesToZip(files)
     }
 
+    /**
+     * Generates a ready-to-import offline Acode-format plugin ZIP (`sample-acode-formatter.zip`)
+     * using standard Acode `plugin.json` (`"main": "main.js"`) + `acode.registerFormatter(...)`.
+     */
+    fun buildSampleAcodeFormatterPluginZipBytes(): ByteArray =
+        com.example.patchforge.extplugins.acode.AcodeCompatAdapter.buildSampleAcodeFormatterZipBytes()
+
     private fun packFilesToZip(files: Map<String, String>): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zos ->

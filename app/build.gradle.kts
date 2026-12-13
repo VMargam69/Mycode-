@@ -169,6 +169,8 @@ dependencies {
   implementation(libs.sora.editor)
   implementation(libs.commons.compress)
   implementation(libs.tukaani.xz)
+  implementation(libs.commons.net)
+  implementation(libs.jsch)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

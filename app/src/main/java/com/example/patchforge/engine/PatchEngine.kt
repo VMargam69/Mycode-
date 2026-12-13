@@ -39,11 +39,16 @@ object PatchEngine {
     ): List<MatchOccurrence> {
         val normContent = normalize(content)
         val normFind = normalize(findBlock)
-        return if (NativePatchEngine.isAvailable) {
+        val primary = if (NativePatchEngine.isAvailable) {
             NativePatchEngine.findOccurrences(normContent, normFind, flexibleIndent)
         } else {
             JvmPatchEngine.findOccurrences(normContent, normFind, flexibleIndent)
         }
+        if (primary.isNotEmpty() || !flexibleIndent || normFind.contains('\n')) {
+            return primary
+        }
+        // Stage 13 Collapsed-Line Copy Rescue (also active when C++17 native engine is loaded)
+        return JvmPatchEngine.findCollapsedWhitespaceOccurrences(normContent, normFind)
     }
 
     fun findFuzzyCandidates(
@@ -83,10 +88,15 @@ object PatchEngine {
         endLine1Based: Int
     ): AutoFixResult {
         val normContent = normalize(content)
-        return if (NativePatchEngine.isAvailable) {
-            NativePatchEngine.autoFixFindBlock(normContent, startLine1Based, endLine1Based)
+        if (!NativePatchEngine.isAvailable) {
+            return JvmPatchEngine.autoFixFindBlock(normContent, startLine1Based, endLine1Based)
+        }
+        val nativeRes = NativePatchEngine.autoFixFindBlock(normContent, startLine1Based, endLine1Based)
+        val exactCount = findOccurrences(normContent, nativeRes.fixedFindBlock, flexibleIndent = false).size
+        return if (exactCount > 1 || nativeRes.resultingMatchCount > 1) {
+            JvmPatchEngine.autoFixFindBlock(normContent, nativeRes.healedStartLine, nativeRes.healedEndLine)
         } else {
-            JvmPatchEngine.autoFixFindBlock(normContent, startLine1Based, endLine1Based)
+            nativeRes.copy(resultingMatchCount = exactCount)
         }
     }
 

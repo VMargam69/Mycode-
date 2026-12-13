@@ -120,6 +120,7 @@ fun PluginStoreSheet(
     onExportSampleJsonFormatterZip: () -> Unit,
     onExportSampleDraculaThemeZip: () -> Unit,
     onExportAdditionalLanguageModesZip: () -> Unit = {},
+    onExportSampleAcodePluginZip: () -> Unit = {},
     onTogglePluginEnabled: (String, Boolean) -> Unit,
     onUninstallPlugin: (String) -> Unit,
     onApplyThemePlugin: (String) -> Unit,
@@ -280,6 +281,14 @@ fun PluginStoreSheet(
                             onClick = {
                                 overflowExpanded = false
                                 onExportAdditionalLanguageModesZip()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export Sample Acode-Format Plugin ZIP", color = ObsidianTextPrimary, fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Extension, null, tint = ObsidianAccentAmber, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                overflowExpanded = false
+                                onExportSampleAcodePluginZip()
                             }
                         )
                         HorizontalDivider(color = ObsidianBorder)
@@ -664,7 +673,7 @@ private fun handleQuickPluginAction(
 ) {
     when (plugin.pluginType) {
         ExternalPluginType.THEME -> onApplyThemePlugin(plugin.id)
-        ExternalPluginType.WEB_TOOL -> onLaunchWebToolPlugin(plugin.id)
+        ExternalPluginType.WEB_TOOL, ExternalPluginType.ACODE_COMPAT -> onLaunchWebToolPlugin(plugin.id)
         ExternalPluginType.SNIPPETS -> onOpenSnippetsPicker()
         ExternalPluginType.WORKFLOW -> onApplyWorkflowPlugin(plugin)
         ExternalPluginType.GRAMMAR, ExternalPluginType.GRAMMAR_PACK -> Unit
@@ -800,7 +809,11 @@ private fun InstalledPluginCard(
                 Text(
                     text = "v${plugin.manifest.version} • ${plugin.pluginType.label} • ${formatBytesCompact(plugin.installedSizeBytes)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isActiveTheme) ObsidianAccentIndigo else ObsidianTextSecondary,
+                    color = when {
+                        isActiveTheme -> ObsidianAccentIndigo
+                        plugin.pluginType == ExternalPluginType.ACODE_COMPAT -> ObsidianAccentAmber
+                        else -> ObsidianTextSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -899,6 +912,22 @@ private fun PluginDetailDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (description.isNotBlank()) {
                     Text(description, color = ObsidianTextPrimary, fontSize = 13.sp)
+                }
+                if (installedPlugin?.pluginType == ExternalPluginType.ACODE_COMPAT ||
+                    (target is PluginDetailTarget.Remote && target.entry.pluginType == ExternalPluginType.ACODE_COMPAT)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ObsidianAccentAmber.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ObsidianAccentAmber.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "Acode Compat (Beta): Runs standard Acode JS plugins (acode.setPluginInit, registerFormatter, editorManager.activeFile, toast) in CodeForge's zero-secret sandbox. Native Cordova/Node APIs remain blocked for safety.",
+                            color = ObsidianAccentAmber,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
                 }
                 Text("Declared Sandbox Permissions", color = ObsidianTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 if (permissions.isEmpty()) {
@@ -1009,7 +1038,8 @@ private fun EmptyPluginListCard(
 private fun defaultIconFor(type: ExternalPluginType?): String = when (type) {
     ExternalPluginType.THEME -> "🎨"
     ExternalPluginType.WEB_TOOL -> "🧩"
-    ExternalPluginType.SNIPPETS -> "⚡"
+    ExternalPluginType.ACODE_COMPAT -> "⚡"
+    ExternalPluginType.SNIPPETS -> "✂️"
     ExternalPluginType.GRAMMAR -> "🔤"
     ExternalPluginType.GRAMMAR_PACK -> "🌐"
     ExternalPluginType.WORKFLOW -> "☁️"

@@ -72,6 +72,7 @@ data class OpenEditorTab(
     val isPinned: Boolean = false,
     val isReadOnly: Boolean = false,
     val remoteOrigin: com.example.patchforge.github.live.RemoteTabOrigin? = null,
+    val remoteServerOrigin: com.example.patchforge.remote.RemoteServerFileOrigin? = null,
     val tabKind: EditorTabKind = EditorTabKind.CODE,
     val terminalSessionId: String? = null,
     val manualGrammarModeId: String? = null,
@@ -82,6 +83,9 @@ data class OpenEditorTab(
 
     val isRemoteGitHubTab: Boolean
         get() = remoteOrigin != null
+
+    val isRemoteServerTab: Boolean
+        get() = remoteServerOrigin != null
 
     val isTerminalTab: Boolean
         get() = tabKind == EditorTabKind.TERMINAL

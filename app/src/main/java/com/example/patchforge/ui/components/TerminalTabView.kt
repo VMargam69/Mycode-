@@ -61,6 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.patchforge.alpine.AlpineEnvironmentState
+import com.example.patchforge.alpine.AlpineInstallStage
 import com.example.patchforge.terminal.TerminalOutputLine
 import com.example.patchforge.terminal.TerminalSessionUiState
 import com.example.ui.theme.AmberAccent
@@ -87,6 +90,10 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun TerminalTabView(
     session: TerminalSessionUiState,
+    alpineState: AlpineEnvironmentState = AlpineEnvironmentState(),
+    onSetupAlpineLinux: () -> Unit = {},
+    onLaunchAlpineShell: () -> Unit = {},
+    onUninstallAlpineLinux: () -> Unit = {},
     onSendCommand: (String) -> Unit,
     onSendRawInput: (String) -> Unit,
     onHistoryPrevious: (String) -> String?,
@@ -234,6 +241,123 @@ fun TerminalTabView(
                         contentDescription = "Terminal help guide",
                         tint = TextSecondary,
                         modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+
+        // Stage 14: On-Demand Alpine Linux ARM64 Compact Status & 1-Tap Setup Strip
+        Surface(
+            color = SlateSurfaceLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("terminal_alpine_strip")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isBusy = alpineState.stage == AlpineInstallStage.DOWNLOADING ||
+                        alpineState.stage == AlpineInstallStage.EXTRACTING
+                    val statusTint = when (alpineState.stage) {
+                        AlpineInstallStage.READY_WITH_PROOT -> EmeraldAccent
+                        AlpineInstallStage.READY_ROOTFS_ONLY -> BadgeCpp
+                        AlpineInstallStage.ERROR -> CrimsonError
+                        else -> AmberAccent
+                    }
+                    Surface(
+                        color = statusTint.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, statusTint.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = when (alpineState.stage) {
+                                AlpineInstallStage.READY_WITH_PROOT -> "Alpine proot"
+                                AlpineInstallStage.READY_ROOTFS_ONLY -> "Alpine Rootfs"
+                                AlpineInstallStage.DOWNLOADING -> "Alpine ${alpineState.progressPercent}%"
+                                AlpineInstallStage.EXTRACTING -> "Extracting…"
+                                AlpineInstallStage.ERROR -> "Alpine Error"
+                                AlpineInstallStage.NOT_INSTALLED -> "Alpine Linux"
+                            },
+                            color = statusTint,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = alpineState.errorMessage ?: alpineState.statusDetail,
+                        color = if (alpineState.errorMessage != null) CrimsonError else TextSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!alpineState.isRootfsInstalled && !isBusy) {
+                        Surface(
+                            onClick = onSetupAlpineLinux,
+                            color = ElectricIndigo.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, ElectricIndigo.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("terminal_setup_alpine_btn")
+                        ) {
+                            Text(
+                                text = "Setup Alpine",
+                                color = TextPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (alpineState.isRootfsInstalled && !isBusy) {
+                        Surface(
+                            onClick = onLaunchAlpineShell,
+                            color = EmeraldAccent.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("terminal_launch_alpine_btn")
+                        ) {
+                            Text(
+                                text = if (alpineState.hasProotBinary) "Alpine Shell" else "Open Shell",
+                                color = EmeraldAccent,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = onUninstallAlpineLinux,
+                            color = CrimsonError.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.4f)),
+                            modifier = Modifier.testTag("terminal_uninstall_alpine_btn")
+                        ) {
+                            Text(
+                                text = "Reset",
+                                color = CrimsonError,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                if (alpineState.stage == AlpineInstallStage.DOWNLOADING ||
+                    alpineState.stage == AlpineInstallStage.EXTRACTING
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (alpineState.progressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = ElectricIndigo,
+                        trackColor = SlateSurfaceContainer
                     )
                 }
             }

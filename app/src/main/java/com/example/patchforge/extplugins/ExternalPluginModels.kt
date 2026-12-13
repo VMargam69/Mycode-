@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 enum class ExternalPluginType(val wireName: String, val label: String, val categoryLabel: String) {
     THEME("theme", "Theme", "Themes"),
     WEB_TOOL("web_tool", "Web Tool", "Tools"),
+    ACODE_COMPAT("acode_compat", "Acode Compat (Beta)", "Acode Compat"),
     SNIPPETS("snippets", "Snippets", "Snippets"),
     GRAMMAR("grammar", "Grammar", "Grammars"),
     GRAMMAR_PACK("grammar_pack", "Language Pack", "Grammars"),
@@ -72,15 +73,30 @@ data class ExternalPluginManifest(
             val obj = ExternalPluginJsonHelpers.parseObjectOrNull(trimmed)
                 ?: return Result.failure(IllegalArgumentException("Invalid plugin.json format: expected JSON object."))
 
+            val isAcodeCompat = com.example.patchforge.extplugins.acode.AcodeCompatAdapter.isAcodeManifestObject(obj)
             val id = with(ExternalPluginJsonHelpers) { obj.str("id").trim() }
             val name = with(ExternalPluginJsonHelpers) { obj.str("name").trim() }
             val version = with(ExternalPluginJsonHelpers) { obj.str("version").trim() }
-            val author = with(ExternalPluginJsonHelpers) { obj.str("author").trim() }
+            val author = if (isAcodeCompat) {
+                com.example.patchforge.extplugins.acode.AcodeCompatAdapter.extractAuthor(obj)
+            } else {
+                with(ExternalPluginJsonHelpers) { obj.str("author").trim() }
+            }
             val description = with(ExternalPluginJsonHelpers) { obj.str("description").trim() }
-            val type = with(ExternalPluginJsonHelpers) { obj.str("type").trim() }
-            val entry = with(ExternalPluginJsonHelpers) { obj.str("entry").trim() }
+            val rawType = with(ExternalPluginJsonHelpers) { obj.str("type").trim() }
+            val type = if (isAcodeCompat && rawType.isEmpty()) ExternalPluginType.ACODE_COMPAT.wireName else rawType
+            val entry = if (isAcodeCompat) {
+                com.example.patchforge.extplugins.acode.AcodeCompatAdapter.extractEntryPath(obj)
+            } else {
+                with(ExternalPluginJsonHelpers) { obj.str("entry").trim() }
+            }
             val icon = with(ExternalPluginJsonHelpers) { obj.str("icon").trim() }
-            val permissions = with(ExternalPluginJsonHelpers) { obj.strList("permissions") }
+            val rawPermissions = with(ExternalPluginJsonHelpers) { obj.strList("permissions") }
+            val permissions = if (isAcodeCompat && rawPermissions.isEmpty()) {
+                com.example.patchforge.extplugins.acode.AcodeCompatAdapter.DEFAULT_ACODE_PERMISSIONS
+            } else {
+                rawPermissions
+            }
             val minAppVersion = with(ExternalPluginJsonHelpers) { obj.str("minAppVersion", "1.0.0").trim() }
             val rawSha = with(ExternalPluginJsonHelpers) { obj.str("sha256").trim() }
 
@@ -103,7 +119,7 @@ data class ExternalPluginManifest(
             val validType = ExternalPluginType.fromWire(type)
                 ?: return Result.failure(
                     IllegalArgumentException(
-                        "Unsupported plugin type '$type'. Allowed: theme, snippets, grammar, grammar_pack, web_tool, workflow."
+                        "Unsupported plugin type '$type'. Allowed: theme, snippets, grammar, grammar_pack, web_tool, acode_compat, workflow."
                     )
                 )
             val cleanEntry = entry.replace('\\', '/')

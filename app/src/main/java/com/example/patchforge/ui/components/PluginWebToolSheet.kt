@@ -46,9 +46,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.extplugins.PatchForgeJsBridge
 import com.example.patchforge.extplugins.PluginAssetPathResolver
+import com.example.patchforge.extplugins.acode.AcodeCompatAdapter
+import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.BadgeCpp
 import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.HairlineBorder
@@ -59,6 +62,7 @@ import com.example.ui.theme.TextSecondary
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.nio.charset.StandardCharsets
 
 /**
  * Sandboxed `web_tool` Plugin Runner hosted in a hardened Android WebView.
@@ -71,6 +75,7 @@ import java.io.FileInputStream
 @Composable
 fun PluginWebToolSheet(
     plugin: InstalledExternalPlugin,
+    autoRunFormatter: Boolean = false,
     readActiveFileName: () -> String,
     readActiveFileContent: () -> String,
     writeActiveFileContent: (String) -> Boolean,
@@ -81,8 +86,13 @@ fun PluginWebToolSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val pluginRoot = remember(plugin.installDirPath) { File(plugin.installDirPath) }
-    val entryUrl = remember(plugin.id, plugin.manifest.entry) {
-        PluginAssetPathResolver.buildEntryUrl(plugin.id, plugin.manifest.entry)
+    val isAcodeCompat = plugin.pluginType == ExternalPluginType.ACODE_COMPAT
+    val entryUrl = remember(plugin.id, plugin.manifest.entry, isAcodeCompat) {
+        if (isAcodeCompat) {
+            PluginAssetPathResolver.buildEntryUrl(plugin.id, AcodeCompatAdapter.VIRTUAL_HOST_HTML)
+        } else {
+            PluginAssetPathResolver.buildEntryUrl(plugin.id, plugin.manifest.entry)
+        }
     }
 
     val jsBridge = remember(plugin.id, plugin.manifest.permissions) {
@@ -96,13 +106,14 @@ fun PluginWebToolSheet(
         )
     }
 
-    val webView = remember(plugin.id) {
+    val webView = remember(plugin.id, autoRunFormatter) {
         createHardenedPluginWebView(
             context = context,
-            pluginId = plugin.id,
+            plugin = plugin,
             pluginRoot = pluginRoot,
             bridge = jsBridge,
-            entryUrl = entryUrl
+            entryUrl = entryUrl,
+            autoRunFormatter = autoRunFormatter
         )
     }
 
@@ -150,12 +161,29 @@ fun PluginWebToolSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "v${plugin.manifest.version} • Sandboxed Web Tool",
+                        text = if (isAcodeCompat) {
+                            "v${plugin.manifest.version} • Acode Compat (Beta) • Sandboxed"
+                        } else {
+                            "v${plugin.manifest.version} • Sandboxed Web Tool"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = if (isAcodeCompat) AmberAccent else TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (isAcodeCompat) {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            webView.evaluateJavascript(
+                                "window.__codeforgeRunAcodeFormatter && window.__codeforgeRunAcodeFormatter();",
+                                null
+                            )
+                        },
+                        modifier = Modifier.testTag("plugin_acode_run_formatter_btn")
+                    ) {
+                        Text("Format", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = EmeraldAccent)
+                    }
                 }
                 IconButton(
                     onClick = { webView.loadUrl(entryUrl) },
@@ -242,11 +270,14 @@ fun PluginWebToolSheet(
 @Suppress("DEPRECATION")
 private fun createHardenedPluginWebView(
     context: android.content.Context,
-    pluginId: String,
+    plugin: InstalledExternalPlugin,
     pluginRoot: File,
     bridge: PatchForgeJsBridge,
-    entryUrl: String
+    entryUrl: String,
+    autoRunFormatter: Boolean
 ): WebView {
+    val pluginId = plugin.id
+    val isAcodeCompat = plugin.pluginType == ExternalPluginType.ACODE_COMPAT
     val expectedPrefix = "/$pluginId/"
     return WebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
@@ -289,6 +320,33 @@ private fun createHardenedPluginWebView(
                     return blockedResponse(403, "Blocked external origin")
                 }
                 val relPath = uri.path?.removePrefix(expectedPrefix).orEmpty()
+                if (isAcodeCompat && relPath == AcodeCompatAdapter.VIRTUAL_HOST_HTML) {
+                    val hostHtml = AcodeCompatAdapter.buildAcodeHostHtml(
+                        pluginId = pluginId,
+                        pluginName = plugin.manifest.name,
+                        mainEntryRelPath = plugin.manifest.entry,
+                        autoRunFormatter = autoRunFormatter
+                    )
+                    return WebResourceResponse(
+                        "text/html",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        ByteArrayInputStream(hostHtml.toByteArray(StandardCharsets.UTF_8))
+                    )
+                }
+                if (isAcodeCompat && relPath == AcodeCompatAdapter.VIRTUAL_SHIM_JS) {
+                    val shimJs = AcodeCompatAdapter.buildAcodeCompatShimJs(pluginId)
+                    return WebResourceResponse(
+                        "application/javascript",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        ByteArrayInputStream(shimJs.toByteArray(StandardCharsets.UTF_8))
+                    )
+                }
                 val file = PluginAssetPathResolver.resolveConfinedFile(pluginRoot, relPath)
                     ?: return blockedResponse(404, "Plugin asset not found")
                 val mime = PluginAssetPathResolver.mimeTypeFor(file.name)

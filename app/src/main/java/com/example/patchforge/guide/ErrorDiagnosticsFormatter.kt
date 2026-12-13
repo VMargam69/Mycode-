@@ -27,16 +27,22 @@ data class PlainErrorHint(
 object ErrorDiagnosticsFormatter {
 
     private val EXTRA_SECRET_PROP_REGEX = Regex(
-        """(?i)((?:storePassword|keyPassword|keystorePassword|signingPassword|password|access_token|device_code|token|secret|api[_-]?key)"?\s*[=:]\s*"?)([^\s"'&;,}]+)"""
+        """(?i)((?:storePassword|keyPassword|keystorePassword|signingPassword|passphrase|privateKey|password|access_token|device_code|token|secret|api[_-]?key)"?\s*[=:]\s*"?)([^\s"'&;,}]+)"""
     )
     private val GRADLE_SIGNING_FLAG_REGEX = Regex(
         """(?i)(-Pandroid\.injected\.signing\.(?:store|key)\.password=)([^\s"']+)"""
     )
     private val EXTRA_API_KEY_REGEX = Regex("""\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|gh[pousr]_[0-9A-Za-z_]{12,}|github_pat_[0-9A-Za-z_]{16,})\b""")
     private val BASIC_AUTH_REGEX = Regex("""(?i)((?:Basic|Bearer|token)\s+)([A-Za-z0-9._+/=-]{8,})""")
+    private val URI_CRED_REGEX = Regex("""(?i)\b((?:s?ftps?|https?|ssh)://[^:\s/@]+:)([^@\s/]+)(@)""")
+    private val SSH_PEM_BLOCK_REGEX = Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----""")
 
     fun scrubAllSecrets(text: String, extraSecrets: List<String> = emptyList()): String {
         var cleaned = BuildCommandBuilder.redactSecrets(text, extraSecrets)
+        cleaned = SSH_PEM_BLOCK_REGEX.replace(cleaned, "***REDACTED_SSH_PRIVATE_KEY***")
+        cleaned = URI_CRED_REGEX.replace(cleaned) { m ->
+            "${m.groupValues[1]}***REDACTED***${m.groupValues[3]}"
+        }
         cleaned = GRADLE_SIGNING_FLAG_REGEX.replace(cleaned) { m ->
             "${m.groupValues[1]}***REDACTED***"
         }

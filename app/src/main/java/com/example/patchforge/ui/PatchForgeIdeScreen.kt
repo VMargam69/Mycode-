@@ -61,7 +61,7 @@ import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
-import com.example.patchforge.ui.components.AiPatcherSheet
+import com.example.patchforge.ui.components.AiPatcherFullScreen
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
 import com.example.patchforge.ui.components.AppLockOverlayScreen
 import com.example.patchforge.ui.components.AutopilotHubSheet
@@ -88,6 +88,7 @@ import com.example.patchforge.ui.components.ProjectWizardSheet
 import com.example.patchforge.ui.components.QuickSymbolBar
 import com.example.patchforge.ui.components.QuickSymbolCustomizerSheet
 import com.example.patchforge.ui.components.ReleaseHelperSheet
+import com.example.patchforge.ui.components.RemoteServerSheet
 import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.SplashStudioSheet
@@ -326,6 +327,7 @@ fun PatchForgeIdeScreen(
         if (destUri != null) {
             when (pendingSamplePluginExportType) {
                 "grammar_pack" -> viewModel.exportAdditionalLanguageModesPackZipToUri(destUri)
+                "acode_compat" -> viewModel.exportSampleAcodePluginZipToUri(destUri)
                 "theme" -> viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = true)
                 else -> viewModel.exportSamplePluginZipToUri(destUri, isThemeSample = false)
             }
@@ -465,6 +467,7 @@ fun PatchForgeIdeScreen(
                 onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
                 onOpenWorkflowPacks = { viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS) },
                 onOpenGitHubLiveWorkspace = { viewModel.openGitHubLiveWorkspace() },
+                onOpenRemoteServer = viewModel::openRemoteServerSheet,
                 onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
                 onOpenWelcomeTab = viewModel::openWelcomeTab,
                 onOpenTerminalTab = { viewModel.openOrCreateTerminalTab(forceNew = false) },
@@ -523,7 +526,11 @@ fun PatchForgeIdeScreen(
                                     copyScrubbedErrorToGemini(ErrorSourceType.BUILD, tail)
                                 },
                                 onNewTerminalTab = { viewModel.openOrCreateTerminalTab(forceNew = true) },
-                                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.INTERACTIVE_TERMINAL) },
+                                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.ALPINE_LINUX_TERMINAL) },
+                                alpineState = state.alpineState,
+                                onSetupAlpineLinux = viewModel::setupAlpineLinux,
+                                onLaunchAlpineShell = viewModel::openAlpineShellTab,
+                                onUninstallAlpineLinux = viewModel::uninstallAlpineLinux,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -720,7 +727,18 @@ fun PatchForgeIdeScreen(
     // Active Modal Bottom Sheets
     when (state.activeSheet) {
         ActiveModalSheet.AI_PATCHER -> {
-            AiPatcherSheet(
+            val activePatchTargetPath = state.selectedChunk?.targetFilePath ?: state.activeTabPath
+            var patchPreviewContent by remember(activePatchTargetPath) {
+                mutableStateOf(state.openTabs.firstOrNull { it.relativePath == activePatchTargetPath }?.content)
+            }
+            LaunchedEffect(activePatchTargetPath, state.openTabs) {
+                patchPreviewContent = if (activePatchTargetPath != null) {
+                    viewModel.readFileContentForPreview(activePatchTargetPath)
+                } else {
+                    null
+                }
+            }
+            AiPatcherFullScreen(
                 rawInput = state.rawAiInput,
                 chunks = state.chunks,
                 selectedChunk = state.selectedChunk,
@@ -729,14 +747,21 @@ fun PatchForgeIdeScreen(
                 flexibleIndentEnabled = state.flexibleIndentEnabled,
                 bilingualOdiaEnabled = state.bilingualOdiaEnabled,
                 isNativeCppEngineActive = state.isUsingNativeEngine,
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                activeWorkspaceFilePath = state.activeTabPath,
+                selectedTargetFileContent = patchPreviewContent,
                 allWorkspacePaths = state.allRelativeFilePaths,
                 guideLanguage = state.guideLanguage,
                 onDismiss = viewModel::dismissSheet,
+                onUndo = viewModel::performAtomicUndo,
+                onRedo = viewModel::performAtomicRedo,
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.AI_PATCHER) },
                 onCopyErrorForGemini = { detail ->
                     copyScrubbedErrorToGemini(ErrorSourceType.AI_PATCH, detail.lines())
                 },
                 onRawInputChanged = viewModel::updateRawAiInput,
+                onClearAll = viewModel::clearAiPatcher,
                 onParseAiResponse = viewModel::parseAiResponse,
                 onToggleFlexibleIndent = viewModel::toggleFlexibleIndent,
                 onToggleBilingualOdia = viewModel::toggleBilingualOdia,
@@ -748,6 +773,7 @@ fun PatchForgeIdeScreen(
                 onAutoSort = viewModel::autoSortChunks,
                 onFixAllChunks = viewModel::autoFixAllChunks,
                 onApplySingleChunk = viewModel::applySingleChunk,
+                onApplyReplaceAllForChunk = viewModel::applyReplaceAllForChunk,
                 onApplyAllChunks = {
                     viewModel.applyAllChunksAtomically()
                     viewModel.markMilestoneCompleted(BeginnerMilestone.AI_PATCH)
@@ -983,7 +1009,7 @@ fun PatchForgeIdeScreen(
                         else -> viewModel.executePaletteCommand(cmdId)
                     }
                 },
-                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin,
+                onLaunchWebToolPlugin = { id -> viewModel.launchExternalWebToolPlugin(id) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.COMMAND_PALETTE) }
             )
         }
@@ -1231,11 +1257,15 @@ fun PatchForgeIdeScreen(
                     pendingSamplePluginExportType = "grammar_pack"
                     exportSamplePluginZipLauncher.launch("additional-language-modes.zip")
                 },
+                onExportSampleAcodePluginZip = {
+                    pendingSamplePluginExportType = "acode_compat"
+                    exportSamplePluginZipLauncher.launch("sample-acode-formatter.zip")
+                },
                 onTogglePluginEnabled = viewModel::toggleExternalPluginEnabled,
                 onUninstallPlugin = viewModel::uninstallExternalPlugin,
                 onApplyThemePlugin = viewModel::applyExternalThemePlugin,
                 onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
-                onLaunchWebToolPlugin = viewModel::launchExternalWebToolPlugin,
+                onLaunchWebToolPlugin = { id -> viewModel.launchExternalWebToolPlugin(id) },
                 onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
                 onInsertSnippet = viewModel::insertExternalPluginSnippet,
                 onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
@@ -1342,6 +1372,27 @@ fun PatchForgeIdeScreen(
                 onDismiss = viewModel::dismissSheet
             )
         }
+        ActiveModalSheet.REMOTE_SERVER -> {
+            RemoteServerSheet(
+                state = state.remoteServerState,
+                localWorkspaceFiles = state.allRelativeFilePaths,
+                onSaveProfile = viewModel::saveRemoteServerProfile,
+                onDeleteProfile = viewModel::deleteRemoteServerProfile,
+                onConnectProfile = viewModel::connectRemoteServerProfile,
+                onDisconnect = viewModel::disconnectRemoteServer,
+                onBrowseDirectory = viewModel::browseRemoteServerDirectory,
+                onOpenRemoteFile = viewModel::openRemoteServerFile,
+                onCreateRemoteFile = viewModel::createRemoteServerFile,
+                onCreateRemoteFolder = viewModel::createRemoteServerFolder,
+                onUploadLocalFile = viewModel::uploadLocalFileToRemoteServer,
+                onDeleteRemoteEntry = viewModel::deleteRemoteServerEntry,
+                onCopyErrorForGemini = { err ->
+                    copyScrubbedErrorToGemini(ErrorSourceType.BUILD, listOf(err))
+                },
+                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.REMOTE_FTP_SFTP) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
         ActiveModalSheet.NONE -> Unit
     }
 
@@ -1433,10 +1484,11 @@ fun PatchForgeIdeScreen(
         )
     }
 
-    // Stage 10: Sandboxed Web Tool External Plugin Runner
+    // Stage 10 + 14: Sandboxed Web Tool & Acode Compat External Plugin Runner
     state.externalPluginStoreState.activeWebToolPlugin?.let { webPlugin ->
         PluginWebToolSheet(
             plugin = webPlugin,
+            autoRunFormatter = state.autoRunAcodeFormatter,
             readActiveFileName = { viewModel.uiState.value.activeTab?.fileName.orEmpty() },
             readActiveFileContent = { viewModel.uiState.value.activeTab?.content.orEmpty() },
             writeActiveFileContent = { newText -> viewModel.replaceActiveTabContentFromPluginBridge(newText) },

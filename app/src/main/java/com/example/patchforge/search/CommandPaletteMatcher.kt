@@ -45,7 +45,10 @@ enum class IdeCommandId {
     EXPAND_EMMET,
     RENAME_TAG,
     CUSTOMIZE_QUICK_BAR,
-    LSP_SETTINGS
+    LSP_SETTINGS,
+    OPEN_REMOTE_SERVER,
+    SETUP_ALPINE_LINUX,
+    FORMAT_WITH_PLUGIN
 }
 
 @Immutable
@@ -336,6 +339,24 @@ object CommandPaletteMatcher {
             title = "LSP Settings",
             subtitle = "Configure opt-in LSP 3.17 TCP/Stdio server for diagnostics, hover & completions",
             keywords = "lsp language server json rpc diagnostics hover completion tcp stdio"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_REMOTE_SERVER,
+            title = "Remote FTP / SFTP",
+            subtitle = "Connect to FTP, FTPS, or SFTP servers & edit remote files directly in Sora Editor",
+            keywords = "remote ftp ftps sftp ssh server upload browse vps"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.SETUP_ALPINE_LINUX,
+            title = "Setup Alpine Linux",
+            subtitle = "1-tap on-demand ARM64 alpine-minirootfs (~3.5 MB) with apk add in Terminal",
+            keywords = "alpine linux proot apk terminal shell rootfs nodejs python git"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.FORMAT_WITH_PLUGIN,
+            title = "Format with Plugin",
+            subtitle = "Run an enabled Acode-compat formatter plugin on the active editor file",
+            keywords = "format formatter acode plugin prettier beautify code"
         )
     )
 
@@ -343,15 +364,25 @@ object CommandPaletteMatcher {
         enabledWebTools: List<com.example.patchforge.extplugins.InstalledExternalPlugin>
     ): List<DynamicPluginCommand> {
         return enabledWebTools
-            .filter { it.enabled && it.pluginType == com.example.patchforge.extplugins.ExternalPluginType.WEB_TOOL }
+            .filter {
+                it.enabled && (
+                    it.pluginType == com.example.patchforge.extplugins.ExternalPluginType.WEB_TOOL ||
+                        it.pluginType == com.example.patchforge.extplugins.ExternalPluginType.ACODE_COMPAT
+                    )
+            }
             .map { plugin ->
+                val isAcode = plugin.pluginType == com.example.patchforge.extplugins.ExternalPluginType.ACODE_COMPAT
                 DynamicPluginCommand(
                     pluginId = plugin.id,
-                    title = "Plugin: ${plugin.manifest.name}",
+                    title = if (isAcode) "Acode Plugin: ${plugin.manifest.name}" else "Plugin: ${plugin.manifest.name}",
                     subtitle = plugin.manifest.description.ifBlank {
-                        "Launch sandboxed Web Tool v${plugin.manifest.version} (${plugin.id})"
+                        if (isAcode) {
+                            "Launch Acode Compat (Beta) v${plugin.manifest.version} (${plugin.id})"
+                        } else {
+                            "Launch sandboxed Web Tool v${plugin.manifest.version} (${plugin.id})"
+                        }
                     },
-                    keywords = "plugin tool web ${plugin.id} ${plugin.manifest.name} ${plugin.manifest.author}"
+                    keywords = "plugin tool web acode formatter ${plugin.id} ${plugin.manifest.name} ${plugin.manifest.author}"
                 )
             }
     }

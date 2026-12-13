@@ -43,7 +43,10 @@ enum class GuideScreenId {
     APP_LOCK_AND_SECURITY,
     WEB_AND_MARKDOWN_PREVIEW,
     EDITOR_SMART_EXTRAS,
-    LSP_CLIENT
+    LSP_CLIENT,
+    ALPINE_LINUX_TERMINAL,
+    REMOTE_FTP_SFTP,
+    ACODE_COMPAT_PLUGINS
 }
 
 enum class BeginnerMilestone(
@@ -141,31 +144,31 @@ object StepByStepGuideCatalog {
         ),
         GuideScreenId.AI_PATCHER to ScreenGuide(
             screenId = GuideScreenId.AI_PATCHER,
-            titleOdia = "AI ମଲ୍ଟି-ଫାଇଲ୍ ପ୍ୟାଚର୍ ଗାଇଡ୍",
-            titleEn = "AI Multi-File Patcher Guide",
-            summaryOdia = "Gemini ରୁ ମିଳିଥିବା କୋଡ୍‌କୁ ବିନା ଭୁଲ୍‌ରେ ଏକାଥରେ ଅନେକ ଫାଇଲ୍‌ରେ ଲଗାନ୍ତୁ।",
-            summaryEn = "Apply multi-file Gemini code changes safely with C++17 matching and 1-tap Undo.",
+            titleOdia = "ଫୁଲ୍-ପେଜ୍ AI ମଲ୍ଟି-ଫାଇଲ୍ ପ୍ୟାଚର୍ ଗାଇଡ୍",
+            titleEn = "Full-Page AI Multi-File Patcher Guide",
+            summaryOdia = "Gemini/ChatGPT ର କୋଡ୍ (``` ଥାଉ ବା ନ ଥାଉ) ସିଧା ପେଷ୍ଟ କରି 1-ଟ୍ୟାପ୍‌ରେ ସୁରକ୍ଷିତ ଭାବେ ଆପ୍ଲାଏ କରନ୍ତୁ।",
+            summaryEn = "Paste fenced or plain-text Gemini/ChatGPT patches into the full-page workspace with auto language detection and 1-tap Undo.",
             steps = listOf(
                 GuideStep(
                     1,
-                    "Gemini କୋଡ୍ ପେଷ୍ଟ କରନ୍ତୁ",
-                    "Paste Gemini Output",
-                    "Gemini ଦେଇଥିବା Find/Replace କିମ୍ବା Diff କୋଡ୍‌କୁ ବକ୍ସରେ ପେଷ୍ଟ କରି Parse ଦବାନ୍ତୁ।",
-                    "Paste the Find/Replace blocks or Unified Diff from Gemini and tap Parse."
+                    "Paste & Extract ଦବାନ୍ତୁ (Fence ନ ଥିଲେ ବି କାମ କରେ)",
+                    "1-Tap Paste & Extract (Works Without Backticks)",
+                    "ଫୋନ୍‌ରେ କପି କଲାବେଳେ ``` କିମ୍ବା ### ହଟିଯାଇଥିଲେ ମଧ୍ୟ Paste & Extract ଦବାନ୍ତୁ। ଏହା ଆପେ ସବୁ Chunk, ଫାଇଲ୍ ନାମ ଓ Kotlin/C++/XML ଭାଷା ଚିହ୍ନିବ।",
+                    "Tap Paste & Extract even if Android copy-paste stripped ``` backticks or ### headers. It auto-detects chunks, inline file paths, and Kotlin/C++/XML syntax."
                 ),
                 GuideStep(
                     2,
-                    "ଭୁଲ୍ ଥିଲେ Auto-Heal କରନ୍ତୁ",
-                    "Auto-Heal Mismatches",
-                    "ଯଦି କୌଣସି ଲାଇନ୍ ମିଳୁନି, Fix All କିମ୍ବା ହଳଦିଆ କାର୍ଡ୍‌ରେ ଥିବା ବଟନ୍ ଦବାଇ ଠିକ୍ କରନ୍ତୁ।",
-                    "If a block shows amber/red, tap Fix All or use the diagnostic card to heal indentation."
+                    "ଦୃଶ୍ୟମାନ Space (·, ⇥, NBSP) ଦେଖି Auto-Fix କରନ୍ତୁ",
+                    "Inspect Visual Whitespace (·, ⇥, NBSP, ø) & Auto-Fix",
+                    "ଯଦି କୌଣସି Chunk ହଳଦିଆ/ଲାଲ୍ ଦେଖାଏ, ଡାଇଗ୍ନୋଷ୍ଟିକ୍ କାର୍ଡ୍‌ରେ Space (·), Tab (⇥), NBSP, ZWSP ଓ ସଠିକ୍ Space ସଂଖ୍ୟା ଦେଖି Fix All କିମ୍ବା Auto-Fix Find ଦବାନ୍ତୁ।",
+                    "When a chunk turns amber/red, inspect visible spaces (·), tabs (⇥), NBSP/ZWSP chips, missing markers (ø), and exact column notes, then tap Auto-Fix Find for a guaranteed unique match."
                 ),
                 GuideStep(
                     3,
-                    "ଏକାଥରେ Apply କରନ୍ତୁ",
-                    "Apply Atomically",
-                    "Apply All ଦବାନ୍ତୁ। କିଛି ଅସୁବିଧା ହେଲେ ↶ Undo ଦବାଇ ସବୁ ଫାଇଲ୍ ପୂର୍ବ ଅବସ୍ଥାକୁ ଫେରାଇ ପାରିବେ।",
-                    "Tap Apply All. Every change is backed up so ↶ Undo restores all files in one tap."
+                    "Live Preview ଦେଖି Apply All କରନ୍ତୁ",
+                    "Verify Live Match Preview & Apply Atomically",
+                    "ମ୍ୟାଚ୍ ପ୍ରିଭ୍ୟୁରେ ଲାଇନ୍ ନମ୍ବର ଦେଖି Replace This କିମ୍ବା Apply All ଦବାନ୍ତୁ। ଭୁଲ୍ ହେଲେ ଉପରେ ଥିବା ↶ Undo ଦବାଇ ସବୁ ଫାଇଲ୍ ଫେରାଇ ପାରିବେ।",
+                    "Check the live contextual line preview, then tap Replace This or Apply All. Use the top bar ↶ Undo / ↷ Redo anytime."
                 )
             )
         ),
@@ -1055,6 +1058,96 @@ object StepByStepGuideCatalog {
                     "Inspect Diagnostics, Hover & Completions",
                     "ସର୍ଭର୍ ଯୋଡ଼ି ହେଲେ କୋଡ୍ ତ୍ରୁଟି Alerts ଟ୍ୟାବ୍‌ରେ ଦେଖାଯିବ। କର୍ସର୍ ସ୍ଥାନରେ 'Hover at Cursor' କିମ୍ବା 'Completions' ଚେଷ୍ଟା କରନ୍ତୁ।",
                     "Published diagnostics appear in the Alerts tab automatically. Tap 'Hover at Cursor' or 'Completions' anytime while connected."
+                )
+            )
+        ),
+        GuideScreenId.ALPINE_LINUX_TERMINAL to ScreenGuide(
+            screenId = GuideScreenId.ALPINE_LINUX_TERMINAL,
+            titleOdia = "୧-ଟ୍ୟାପ୍ Alpine Linux ଟର୍ମିନାଲ୍ ଗାଇଡ୍",
+            titleEn = "1-Tap On-Demand Alpine Linux Guide",
+            summaryOdia = "ଆପ୍ ସାଇଜ୍ ନ ବଢ଼ାଇ ~3.5 MB Alpine Linux ଡାଉନଲୋଡ୍ କରି apk add (nodejs, python3, git) ଚଲାନ୍ତୁ।",
+            summaryEn = "Download official ARM64 alpine-minirootfs (~3.5 MB) on demand into app storage and launch a proot Linux shell with automatic fallback.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "Setup Alpine Linux ଦବାନ୍ତୁ",
+                    "Tap 'Setup Alpine' in Terminal",
+                    "ଟର୍ମିନାଲ୍ ଟ୍ୟାବ୍ ଉପରେ ଥିବା 'Setup Alpine' ବଟନ୍ ଦବାନ୍ତୁ। ଏହା ଅଫିସିଆଲ୍ HTTPS Alpine ARM64 rootfs (~3.5 MB) ଡାଉନଲୋଡ୍ କରି DNS ଓ apk repositories ସେଟ୍ କରିବ।",
+                    "Tap 'Setup Alpine' in the Terminal header (or run '> Setup Alpine Linux'). It downloads the official HTTPS alpine-minirootfs (~3.5 MB) and configures DNS & apk repositories."
+                ),
+                GuideStep(
+                    2,
+                    "proot ଶେଲ୍ ଓ Android W^X ସୁରକ୍ଷା",
+                    "Launch Alpine Shell (with Auto Fallback)",
+                    "'Alpine Shell' ଦବାଇ proot ରେ root@localhost ଖୋଲନ୍ତୁ ଏବଂ 'apk add nodejs python3 git' ଚଲାନ୍ତୁ। ଯଦି Android 14–16 W^X proot କୁ ଅଟକାଏ, ଟର୍ମିନାଲ୍ ଆପେ /system/bin/sh ରେ ଚାଲିବ।",
+                    "Tap 'Alpine Shell' to enter root@localhost via proot and run 'apk add nodejs python3 git'. If Android 14–16 W^X blocks proot execution, it automatically falls back to /system/bin/sh with a clear notice."
+                ),
+                GuideStep(
+                    3,
+                    "୧-ଟ୍ୟାପ୍ Reset / Uninstall",
+                    "1-Tap Clean Uninstall Anytime",
+                    "ଷ୍ଟୋରେଜ୍ ଖାଲି କରିବାକୁ ଟର୍ମିନାଲ୍ ବାର୍‌ରେ ଥିବା 'Reset' ଦବାଇ ସମ୍ପୂର୍ଣ୍ଣ Alpine Linux ଫୋଲ୍ଡର୍ ସଫା କରିପାରିବେ।",
+                    "Tap 'Reset' in the Alpine strip anytime to cleanly delete filesDir/alpine/ and reclaim all disk space."
+                )
+            )
+        ),
+        GuideScreenId.REMOTE_FTP_SFTP to ScreenGuide(
+            screenId = GuideScreenId.REMOTE_FTP_SFTP,
+            titleOdia = "ରିମୋଟ୍ FTP / FTPS / SFTP ସର୍ଭର୍ ଗାଇଡ୍",
+            titleEn = "Native FTP / FTPS / SFTP Client Guide",
+            summaryOdia = "ଆପଣଙ୍କ VPS କିମ୍ବା ୱେବ୍ ସର୍ଭର୍ ଫାଇଲ୍ ସିଧା Sora Editor ରେ ଖୋଲନ୍ତୁ, ଏଡିଟ୍ କରନ୍ତୁ ଏବଂ ସର୍ଭର୍‌ରେ ସେଭ୍ କରନ୍ତୁ।",
+            summaryEn = "Connect to SFTP (SSH), FTPS (TLS), or FTP servers with AES-256-GCM encrypted credentials and edit remote files directly in Sora Editor.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ସୁରକ୍ଷିତ ସର୍ଭର୍ ପ୍ରୋଫାଇଲ୍ ଯୋଡ଼ନ୍ତୁ",
+                    "Add an SFTP, FTPS, or FTP Server",
+                    "'> Remote FTP / SFTP' ଖୋଲି '+' ଦବାନ୍ତୁ। SFTP (Port 22), FTPS କିମ୍ବା FTP ବାଛନ୍ତୁ। ପାସୱାର୍ଡ ଓ SSH Private Key Android Keystore AES-256-GCM ରେ ଏନକ୍ରିପ୍ଟ ହୋଇ ରହେ।",
+                    "Open '> Remote FTP / SFTP' and tap '+'. Pick SFTP (port 22), FTPS, or FTP. Passwords and SSH PEM private keys are encrypted via hardware-backed AES-256-GCM."
+                ),
+                GuideStep(
+                    2,
+                    "ଫୋଲ୍ଡର୍ ବ୍ରାଉଜ୍ କରି Sora Editor ରେ ଖୋଲନ୍ତୁ",
+                    "Browse Directories & Edit Directly",
+                    "ସର୍ଭର୍ କାର୍ଡ୍‌ରେ ଟ୍ୟାପ୍ କରି ବ୍ରେଡ୍‌କ୍ରମ୍ବ ଫୋଲ୍ଡର୍ ଦେଖନ୍ତୁ। ଯେକୌଣସି କୋଡ୍ ଫାଇଲ୍‌ରେ ଟ୍ୟାପ୍ କଲେ 'SFTP • host:/path' ଟ୍ୟାବ୍‌ରେ ଖୋଲିବ।",
+                    "Tap a saved server to browse with clickable breadcrumbs. Tap any text/code file to open it directly in Sora Editor with an 'SFTP • host:/path' tab badge."
+                ),
+                GuideStep(
+                    3,
+                    "ସିଧା ସର୍ଭର୍‌ରେ ସେଭ୍ ଓ ଅପଲୋଡ୍ କରନ୍ତୁ",
+                    "Save Back to Server or Upload Local Files",
+                    "Save ଦବାଇଲେ ଫାଇଲ୍ ସିଧା ସର୍ଭର୍‌ରେ ଅପଡେଟ୍ ହେବ (ଓଡ଼ିଆ UTF-8 NFC + ZWJ ସୁରକ୍ଷିତ)। New File, New Folder, Upload Local ଓ Delete ମଧ୍ୟ ଉପଲବ୍ଧ।",
+                    "Tap Save in the editor to push changes straight back to the server (preserving Odia UTF-8 NFC + ZWJ/ZWNJ), or use Upload Local, New File, New Folder, and confirmed Delete."
+                )
+            )
+        ),
+        GuideScreenId.ACODE_COMPAT_PLUGINS to ScreenGuide(
+            screenId = GuideScreenId.ACODE_COMPAT_PLUGINS,
+            titleOdia = "Acode ପ୍ଲଗିନ୍ କମ୍ପାଟିବିଲିଟି (Beta) ଗାଇଡ୍",
+            titleEn = "Acode JS Plugin Compatibility (Beta) Guide",
+            summaryOdia = "ସାଧାରଣ Acode .zip (main.js) ଫର୍ମାଟର୍ ଓ ୟୁଟିଲିଟି ପ୍ଲଗିନ୍‌ଗୁଡ଼ିକୁ ସୁରକ୍ଷିତ ସ୍ୟାଣ୍ଡବକ୍ସରେ ଚଲାନ୍ତୁ।",
+            summaryEn = "Import standard Acode-format .zip plugins (plugin.json with 'main': 'main.js') and run formatters safely inside CodeForge's zero-secret sandbox.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "Sample Acode ZIP କିମ୍ବା ନିଜ .zip ଇମ୍ପୋର୍ଟ କରନ୍ତୁ",
+                    "Export Sample or Import Any Acode .zip",
+                    "Plugin Store > ⋮ > 'Export Sample Acode-Format Plugin ZIP' ଦବାଇ ପରୀକ୍ଷା କରନ୍ତୁ, କିମ୍ବା '+' ଦବାଇ Acode .zip ଇମ୍ପୋର୍ଟ କରନ୍ତୁ (.dex/.so ବ୍ଲକ୍ ରହେ)।",
+                    "Try Plugin Store > ⋮ > 'Export Sample Acode-Format Plugin ZIP', or tap '+' to import a standard Acode .zip. Zip-Slip and .dex/.jar/.so binaries remain strictly blocked."
+                ),
+                GuideStep(
+                    2,
+                    "କେଉଁ Acode API କାମ କରେ (ସତ୍ୟ ସୂଚନା)",
+                    "Supported Shimmed APIs (Honest Scope)",
+                    "acode.setPluginInit, registerFormatter, alert/confirm/prompt, toast() ଓ editorManager.activeFile କାମ କରେ। ସୁରକ୍ଷା ପାଇଁ Cordova/Node API ବନ୍ଦ ରହେ।",
+                    "Shims acode.setPluginInit/Unmount, registerFormatter, alert/confirm/prompt, toast(), and editorManager.activeFile (Atomic Undo). Native Cordova/Node APIs remain blocked for security."
+                ),
+                GuideStep(
+                    3,
+                    "୧-ଟ୍ୟାପ୍ Format with Plugin",
+                    "Run Formatters via Command Palette",
+                    "କୋଡ୍ ଫର୍ମାଟ୍ କରିବାକୁ Command Palette ରେ '> Format with Plugin' ଚଲାନ୍ତୁ କିମ୍ବା ପ୍ଲଗିନ୍ ଖୋଲି 'Format' ଦବାନ୍ତୁ।",
+                    "Run '> Format with Plugin' from Command Palette or tap 'Format' inside the plugin sheet to format your active file with 1-tap Atomic Undo."
                 )
             )
         )

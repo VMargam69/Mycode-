@@ -17,6 +17,8 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+import com.example.patchforge.alpine.AlpineLaunchPlan
+
 @Immutable
 data class TerminalSessionUiState(
     val sessionId: String,
@@ -25,7 +27,9 @@ data class TerminalSessionUiState(
     val workingDir: String,
     val isRunning: Boolean,
     val lines: List<TerminalOutputLine> = emptyList(),
-    val lastExitCode: Int? = null
+    val lastExitCode: Int? = null,
+    val promptLabel: String = "$",
+    val isAlpineProotActive: Boolean = false
 )
 
 /**
@@ -46,23 +50,27 @@ class TerminalSessionManager(
         val title: String,
         val workingDir: File,
         val extraBinDirs: List<String>,
+        val alpineLaunchPlan: AlpineLaunchPlan? = null,
         val buffer: TerminalLineRingBuffer = TerminalLineRingBuffer(),
         @Volatile var process: Process? = null,
         @Volatile var writer: OutputStreamWriter? = null,
         @Volatile var pid: Long? = null,
         @Volatile var isRunning: Boolean = false,
         @Volatile var lastExitCode: Int? = null,
+        @Volatile var promptLabel: String = "$",
+        @Volatile var isAlpineProotActive: Boolean = false,
         var readerJobs: MutableList<Job> = mutableListOf()
     )
 
     fun createSession(
         workingDir: File,
         extraBinDirs: List<String>,
-        customTitle: String? = null
+        customTitle: String? = null,
+        alpineLaunchPlan: AlpineLaunchPlan? = null
     ): TerminalSessionUiState {
         val idx = counter.incrementAndGet()
         val id = "term_$idx"
-        val title = customTitle ?: "Terminal $idx"
+        val title = customTitle ?: if (alpineLaunchPlan?.useProot == true) "Alpine $idx" else "Terminal $idx"
         val safeDir = if (workingDir.exists() && workingDir.isDirectory) {
             workingDir
         } else {
@@ -73,7 +81,8 @@ class TerminalSessionManager(
             sessionId = id,
             title = title,
             workingDir = safeDir,
-            extraBinDirs = extraBinDirs
+            extraBinDirs = extraBinDirs,
+            alpineLaunchPlan = alpineLaunchPlan
         )
         sessions[id] = session
         startShellProcess(session)
@@ -182,47 +191,84 @@ class TerminalSessionManager(
     private fun startShellProcess(session: ActiveSession) {
         destroyProcessOnly(session)
 
-        val shellBin = when {
+        val fallbackShellBin = when {
             File("/system/bin/sh").canExecute() -> "/system/bin/sh"
             File("/bin/sh").canExecute() -> "/bin/sh"
             else -> "sh"
         }
 
-        val pb = ProcessBuilder(shellBin)
-            .directory(session.workingDir)
-            .redirectErrorStream(false)
+        val plan = session.alpineLaunchPlan
+        var started: Process? = null
+        var runningAlpineProot = false
 
-        val env = pb.environment()
-        val existingPath = env["PATH"].orEmpty()
-        val extra = session.extraBinDirs.filter { it.isNotBlank() }.distinct()
-        if (extra.isNotEmpty()) {
-            val prefix = extra.joinToString(File.pathSeparator)
-            env["PATH"] = if (existingPath.isNotEmpty()) "$prefix${File.pathSeparator}$existingPath" else prefix
-        }
-        env["TERM"] = "xterm-256color"
-        env["LANG"] = "en_US.UTF-8"
-        env["LC_ALL"] = "en_US.UTF-8"
-        env["HOME"] = session.workingDir.absolutePath
-        env["PWD"] = session.workingDir.absolutePath
-
-        val started = runCatching { pb.start() }.getOrElse { err ->
-            session.isRunning = false
-            session.pid = null
-            session.buffer.append("Failed to start shell ($shellBin): ${err.message}", isStderr = true)
-            emitState(session)
-            return
+        if (plan != null && plan.useProot) {
+            val prootPb = ProcessBuilder(plan.command)
+                .directory(session.workingDir)
+                .redirectErrorStream(false)
+            prootPb.environment().putAll(plan.envOverrides)
+            val prootAttempt = runCatching { prootPb.start() }
+            if (prootAttempt.isSuccess) {
+                started = prootAttempt.getOrThrow()
+                runningAlpineProot = true
+            } else {
+                val reason = prootAttempt.exceptionOrNull()?.message ?: "W^X execution restricted"
+                session.buffer.append(
+                    "\u001B[93m[Alpine proot unavailable ($reason) — falling back safely to $fallbackShellBin]\u001B[0m"
+                )
+            }
         }
 
-        session.process = started
-        session.writer = OutputStreamWriter(started.outputStream, StandardCharsets.UTF_8)
-        session.pid = extractProcessPid(started)
+        if (started == null) {
+            val pb = ProcessBuilder(fallbackShellBin)
+                .directory(session.workingDir)
+                .redirectErrorStream(false)
+
+            val env = pb.environment()
+            val existingPath = env["PATH"].orEmpty()
+            val extra = session.extraBinDirs.filter { it.isNotBlank() }.distinct()
+            if (extra.isNotEmpty()) {
+                val prefix = extra.joinToString(File.pathSeparator)
+                env["PATH"] = if (existingPath.isNotEmpty()) "$prefix${File.pathSeparator}$existingPath" else prefix
+            }
+            if (plan != null && !plan.useProot) {
+                env.putAll(plan.envOverrides)
+            }
+            env["TERM"] = "xterm-256color"
+            env["LANG"] = "en_US.UTF-8"
+            env["LC_ALL"] = "en_US.UTF-8"
+            env["HOME"] = session.workingDir.absolutePath
+            env["PWD"] = session.workingDir.absolutePath
+
+            started = runCatching { pb.start() }.getOrElse { err ->
+                session.isRunning = false
+                session.pid = null
+                session.buffer.append("Failed to start shell ($fallbackShellBin): ${err.message}", isStderr = true)
+                emitState(session)
+                return
+            }
+        }
+
+        val activeProc = started
+        session.process = activeProc
+        session.writer = OutputStreamWriter(activeProc.outputStream, StandardCharsets.UTF_8)
+        session.pid = extractProcessPid(activeProc)
         session.isRunning = true
         session.lastExitCode = null
+        session.isAlpineProotActive = runningAlpineProot
+        session.promptLabel = if (runningAlpineProot) (plan?.promptLabel ?: "root@localhost ~ $") else "$"
 
         val pidLabel = session.pid?.toString() ?: "active"
-        session.buffer.append("\u001B[96mPatchForge Interactive Shell\u001B[0m • PID $pidLabel • ${session.workingDir.absolutePath}")
-        if (extra.isNotEmpty()) {
-            session.buffer.append("\u001B[90mPATH linked with ${extra.size} local toolchain dir(s)\u001B[0m")
+        if (runningAlpineProot) {
+            session.buffer.append("\u001B[92m${plan?.bannerMessage ?: "Alpine Linux (proot) ready"}\u001B[0m • PID $pidLabel")
+        } else {
+            session.buffer.append("\u001B[96mCodeForge Interactive Shell\u001B[0m • PID $pidLabel • ${session.workingDir.absolutePath}")
+            if (plan != null && !plan.useProot) {
+                session.buffer.append("\u001B[90m${plan.bannerMessage}\u001B[0m")
+            }
+            val extra = session.extraBinDirs.filter { it.isNotBlank() }.distinct()
+            if (extra.isNotEmpty()) {
+                session.buffer.append("\u001B[90mPATH linked with ${extra.size} local toolchain dir(s)\u001B[0m")
+            }
         }
         emitState(session)
 
@@ -310,7 +356,9 @@ class TerminalSessionManager(
             workingDir = session.workingDir.absolutePath,
             isRunning = session.isRunning,
             lines = session.buffer.snapshot(),
-            lastExitCode = session.lastExitCode
+            lastExitCode = session.lastExitCode,
+            promptLabel = session.promptLabel,
+            isAlpineProotActive = session.isAlpineProotActive
         )
 
     private fun emitState(session: ActiveSession) {

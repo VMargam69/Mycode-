@@ -44,6 +44,8 @@ soraEditorBom = "0.24.4"
 documentfile = "1.0.1"
 commonsCompress = "1.27.1"
 tukaaniXz = "1.10"
+commonsNet = "3.11.1"
+jsch = "0.2.21"
 
 
 [libraries]
@@ -103,6 +105,8 @@ sora-editor = { group = "io.github.rosemoe", name = "editor" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 tukaani-xz = { group = "org.tukaani", name = "xz", version.ref = "tukaaniXz" }
+commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }
+jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 
 
 [plugins]

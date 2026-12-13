@@ -1,12 +1,14 @@
 package com.example.patchforge.ui.state
 
 import android.graphics.Bitmap
+import com.example.patchforge.alpine.AlpineEnvironmentState
 import com.example.patchforge.autopilot.AutopilotRunState
 import com.example.patchforge.extplugins.ExternalPluginStoreState
 import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
 import com.example.patchforge.github.live.PendingRemoteCommitPrompt
 import com.example.patchforge.github.live.PendingRemoteConflictPrompt
+import com.example.patchforge.remote.RemoteServerUiState
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.guide.GuideScreenId
@@ -76,7 +78,8 @@ enum class ActiveModalSheet {
     WEB_LIVE_PREVIEW,
     MARKDOWN_PREVIEW,
     QUICK_SYMBOL_CUSTOMIZER,
-    LSP_SETTINGS
+    LSP_SETTINGS,
+    REMOTE_SERVER
 }
 
 data class PatchForgeUiState(
@@ -196,7 +199,12 @@ data class PatchForgeUiState(
     val detectedColorChips: List<DetectedColorChip> = emptyList(),
     val pendingColorChipEdit: DetectedColorChip? = null,
     val pendingTagRenameOldName: String? = null,
-    val lspState: LspClientUiState = LspClientUiState()
+    val lspState: LspClientUiState = LspClientUiState(),
+
+    // Stage 14: On-Demand Alpine Linux, Native FTP/FTPS/SFTP Client & Acode Compat Formatter
+    val alpineState: AlpineEnvironmentState = AlpineEnvironmentState(),
+    val remoteServerState: RemoteServerUiState = RemoteServerUiState(),
+    val autoRunAcodeFormatter: Boolean = false
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

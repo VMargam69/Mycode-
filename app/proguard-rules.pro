@@ -60,6 +60,24 @@
 -keep class com.example.patchforge.webpreview.** { *; }
 -keep class com.example.patchforge.smarteditor.** { *; }
 -keep class com.example.patchforge.lsp.** { *; }
+-keep class com.example.patchforge.parser.** { *; }
+-keep class com.example.patchforge.engine.** { *; }
+-keep class com.example.patchforge.alpine.** { *; }
+-keep class com.example.patchforge.remote.** { *; }
+-keep class com.example.patchforge.extplugins.acode.** { *; }
+
+# 5b. Stage 14 Native FTP/FTPS (Apache Commons Net) & SFTP (mwiede/jsch)
+-keep class org.apache.commons.net.** { *; }
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn org.apache.commons.net.**
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.bouncycastle.**
+-dontwarn com.jcraft.jzlib.**
+-dontwarn org.slf4j.**
+-dontwarn net.i2p.crypto.**
+-dontwarn com.kohlschutter.junixsocket.**
+-dontwarn com.sun.jna.**
 
 # 6. Keep @JavascriptInterface methods for Sandboxed External Web Tool Plugins
 -keepattributes JavascriptInterface

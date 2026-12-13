@@ -31,9 +31,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +44,10 @@ import com.example.patchforge.engine.DiffOp
 import com.example.patchforge.engine.LineDiagnosticRow
 import com.example.patchforge.engine.MismatchDiagnostic
 import com.example.patchforge.engine.TriageBadge
+import com.example.patchforge.engine.WhitespaceDiagnosticsFormatter
+import com.example.patchforge.engine.WhitespaceTokenKind
+import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.DiffFileHighlight
 import com.example.ui.theme.DiffFileLineBg
 import com.example.ui.theme.DiffFindHighlight
@@ -245,21 +252,101 @@ private fun DiffLineDiagnosticBlock(
     onInsertLine: () -> Unit,
     onDeleteLine: () -> Unit
 ) {
+    val wsMutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    val columnNotes = WhitespaceDiagnosticsFormatter.buildColumnWhitespaceNotes(
+        fileLine = row.fileLine,
+        findLine = row.findLine,
+        bilingualOdia = bilingualOdia
+    )
+
+    fun AnnotatedString.Builder.appendVisibleTokens(
+        raw: String,
+        highlightBg: Color?,
+        isMissingSide: Boolean = false
+    ) {
+        val tokens = WhitespaceDiagnosticsFormatter.tokenizeVisibleWhitespace(raw, isMissingSide)
+        for (tok in tokens) {
+            when (tok.kind) {
+                WhitespaceTokenKind.NORMAL -> {
+                    if (highlightBg != null) {
+                        withStyle(SpanStyle(background = highlightBg)) { append(tok.text) }
+                    } else {
+                        append(tok.text)
+                    }
+                }
+                WhitespaceTokenKind.SPACE, WhitespaceTokenKind.TAB -> {
+                    withStyle(
+                        SpanStyle(
+                            color = if (highlightBg != null) AmberAccent else wsMutedColor,
+                            background = highlightBg ?: Color.Transparent,
+                            fontWeight = if (highlightBg != null) FontWeight.Bold else FontWeight.Normal
+                        )
+                    ) {
+                        append(tok.text)
+                    }
+                }
+                WhitespaceTokenKind.NBSP -> {
+                    withStyle(
+                        SpanStyle(
+                            color = Color(0xFF042016),
+                            background = AmberAccent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
+                    ) {
+                        append(" NBSP ")
+                    }
+                }
+                WhitespaceTokenKind.ZWSP -> {
+                    withStyle(
+                        SpanStyle(
+                            color = Color.White,
+                            background = CrimsonError,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
+                    ) {
+                        append(" ZWSP ")
+                    }
+                }
+                WhitespaceTokenKind.MISSING -> {
+                    withStyle(
+                        SpanStyle(
+                            color = CrimsonError,
+                            background = highlightBg ?: CrimsonError.copy(alpha = 0.16f),
+                            fontWeight = FontWeight.Bold
+                        )
+                    ) {
+                        append("ø")
+                    }
+                }
+            }
+        }
+    }
+
     val fileAnnotated = buildAnnotatedString {
-        for (seg in row.diff.segments) {
-            when (seg.op) {
-                DiffOp.EQ -> append(seg.text)
-                DiffOp.DEL -> withStyle(SpanStyle(background = DiffFileHighlight)) { append(seg.text) }
-                DiffOp.INS -> Unit
+        if (row.fileLine.isEmpty()) {
+            appendVisibleTokens("", DiffFileHighlight, isMissingSide = true)
+        } else {
+            for (seg in row.diff.segments) {
+                when (seg.op) {
+                    DiffOp.EQ -> appendVisibleTokens(seg.text, highlightBg = null)
+                    DiffOp.DEL -> appendVisibleTokens(seg.text, highlightBg = DiffFileHighlight)
+                    DiffOp.INS -> Unit
+                }
             }
         }
     }
     val findAnnotated = buildAnnotatedString {
-        for (seg in row.diff.segments) {
-            when (seg.op) {
-                DiffOp.EQ -> append(seg.text)
-                DiffOp.INS -> withStyle(SpanStyle(background = DiffFindHighlight)) { append(seg.text) }
-                DiffOp.DEL -> Unit
+        if (row.findLine.isEmpty()) {
+            appendVisibleTokens("", DiffFindHighlight, isMissingSide = true)
+        } else {
+            for (seg in row.diff.segments) {
+                when (seg.op) {
+                    DiffOp.EQ -> appendVisibleTokens(seg.text, highlightBg = null)
+                    DiffOp.INS -> appendVisibleTokens(seg.text, highlightBg = DiffFindHighlight)
+                    DiffOp.DEL -> Unit
+                }
             }
         }
     }
@@ -331,6 +418,25 @@ private fun DiffLineDiagnosticBlock(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            // Stage 13: Exact Column-by-Column Space / Tab / Ghost Character Explanation Notes
+            if (columnNotes.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AmberAccent.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    columnNotes.forEach { note ->
+                        Text(
+                            text = "• $note",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberAccent
+                        )
+                    }
+                }
             }
 
             // Per-line one-tap surgical buttons

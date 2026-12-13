@@ -29,12 +29,12 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
@@ -123,6 +123,7 @@ fun IdeTopBarAndTabs(
     onOpenAutopilot: () -> Unit,
     onOpenWorkflowPacks: () -> Unit,
     onOpenGitHubLiveWorkspace: () -> Unit = {},
+    onOpenRemoteServer: () -> Unit = {},
     onOpenPluginStore: () -> Unit = {},
     onOpenWelcomeTab: () -> Unit = {},
     onOpenTerminalTab: () -> Unit = {},
@@ -136,6 +137,7 @@ fun IdeTopBarAndTabs(
     var overflowExpanded by remember { mutableStateOf(false) }
     val activeTab = openTabs.firstOrNull { it.relativePath == activeTabPath }
     val remoteBadge = activeTab?.remoteOrigin?.displayBadge()
+        ?: activeTab?.remoteServerOrigin?.tabBadgeLabel
     val breadcrumb = remoteBadge ?: (activeTab?.relativePath?.substringBeforeLast('/', projectName) ?: projectName)
 
     Column(
@@ -347,6 +349,14 @@ fun IdeTopBarAndTabs(
                         onClick = {
                             overflowExpanded = false
                             onOpenGitHubLiveWorkspace()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("🌐 Remote FTP / FTPS / SFTP") },
+                        leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenRemoteServer()
                         }
                     )
                     DropdownMenuItem(
