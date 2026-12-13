@@ -20,9 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -33,14 +36,17 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,28 +60,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.RecentFileEntry
-import com.example.ui.theme.AmberAccent
-import com.example.ui.theme.BadgeCpp
-import com.example.ui.theme.ElectricIndigo
-import com.example.ui.theme.EmeraldAccent
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.SlateSurface
-import com.example.ui.theme.SlateSurfaceContainer
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.patchforge.workspace.RecentProjectEntry
 
 /**
- * VS Code / Acode-style Welcome Start Tab in Deep Obsidian Material 3.
- * Displayed when no code/terminal tabs are active or reopened anytime via `> Welcome`.
+ * Stage 16 Dynamic-Themed Welcome Home Screen (`MaterialTheme.colorScheme` compliant across all 7 themes).
+ * Features:
+ * - Get Started quick actions + Tools Hub launcher
+ * - Enhanced Open Recent (Recent Projects cap 10 + Recent Files cap 15) with individual `×` remove, `Clear All`, & `Browse Files`
+ * - Configure (Settings Hub, 3-Tab Theme Studio, Explore Plugins, GitHub Account & App Lock)
+ * - Learn (37 Bilingual Odia/English Guides & About CodeForge IDE)
  */
 @Composable
 fun WelcomeTabScreen(
@@ -105,17 +104,28 @@ fun WelcomeTabScreen(
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
     onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
+    recentProjects: List<RecentProjectEntry> = emptyList(),
+    onOpenRecentProject: (RecentProjectEntry) -> Unit = {},
+    onRemoveRecentFile: (RecentFileEntry) -> Unit = {},
+    onClearAllRecentFiles: () -> Unit = {},
+    onRemoveRecentProject: (RecentProjectEntry) -> Unit = {},
+    onClearAllRecentProjects: () -> Unit = {},
+    onOpenToolsHub: () -> Unit = onOpenAutopilot,
+    onOpenThemeStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showThemePickerDialog by remember { mutableStateOf(false) }
+    var recentTabIndex by remember { mutableIntStateOf(0) } // 0 = Files, 1 = Projects
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SlateSurface.copy(alpha = 0.45f), ObsidianBg)
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                        MaterialTheme.colorScheme.background
+                    )
                 )
             )
             .testTag("welcome_tab_screen"),
@@ -136,15 +146,15 @@ fun WelcomeTabScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = ElectricIndigo.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, ElectricIndigo.copy(alpha = 0.45f)),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Code,
                             contentDescription = null,
-                            tint = ElectricIndigo,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -154,12 +164,12 @@ fun WelcomeTabScreen(
                         text = "CodeForge IDE",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Workspace: $activeProjectName • ${if (isNativeCppEngineActive) "C++17 Native" else "JVM"}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -178,44 +188,53 @@ fun WelcomeTabScreen(
             // Section 1: GET STARTED
             WelcomeSectionCard(title = "GET STARTED") {
                 WelcomeActionRow(
+                    icon = Icons.Rounded.Apps,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = if (guideLanguage == GuideLanguage.ODIA) "ଟୁଲ୍ସ ହବ୍ (Tools Hub — ୫ଟି ବିଭାଗ)" else "Tools Hub (All IDE Features)",
+                    subtitle = "AI Patcher, 1-Click Test APK, Previews, Remote & Settings in 5 clear groups",
+                    tag = "welcome_tools_hub",
+                    onClick = onOpenToolsHub
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                WelcomeActionRow(
                     icon = Icons.AutoMirrored.Rounded.NoteAdd,
-                    iconTint = ElectricIndigo,
+                    iconTint = MaterialTheme.colorScheme.primary,
                     title = "New File",
                     subtitle = "Create a file in the active workspace",
                     tag = "welcome_new_file",
                     onClick = onNewFile
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.FolderOpen,
-                    iconTint = BadgeCpp,
+                    iconTint = MaterialTheme.colorScheme.secondary,
                     title = "Open File",
                     subtitle = "Browse workspace with interactive breadcrumbs or SAF",
                     tag = "welcome_open_file",
                     onClick = onOpenFileBrowser
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Bolt,
-                    iconTint = AmberAccent,
+                    iconTint = MaterialTheme.colorScheme.tertiary,
                     title = "Open Folder / Import Project",
                     subtitle = "Import ZIP, GitHub repo, or scaffold new app",
                     tag = "welcome_import_project",
                     onClick = onImportProjectFolderOrZip
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Terminal,
-                    iconTint = EmeraldAccent,
-                    title = "Terminal",
-                    subtitle = "Launch interactive shell tab with installed toolchains",
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    title = "Terminal & Alpine Linux",
+                    subtitle = "Launch interactive shell tab or 1-tap Alpine Linux",
                     tag = "welcome_open_terminal",
                     onClick = onOpenTerminal
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Search,
-                    iconTint = ElectricIndigo,
+                    iconTint = MaterialTheme.colorScheme.primary,
                     title = "Open Command Palette",
                     subtitle = "Jump to files, IDE commands, or external plugins",
                     tag = "welcome_command_palette",
@@ -223,94 +242,210 @@ fun WelcomeTabScreen(
                 )
             }
 
-            // Recent Files (Persisted MRU up to 15)
-            WelcomeSectionCard(title = "RECENT FILES (${recentFiles.size})") {
-                if (recentFiles.isEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.History, null, tint = TextMuted, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = "Files you open appear here for instant 1-tap access.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted
-                        )
-                    }
-                } else {
-                    recentFiles.take(15).forEachIndexed { idx, entry ->
-                        if (idx > 0) HorizontalDivider(color = HairlineBorder)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenRecentFile(entry) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("welcome_recent_${entry.fileName}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Section 2: OPEN RECENT (Recent Files cap 15 + Recent Projects cap 10 with × remove, Clear All & Browse Files)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "OPEN RECENT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = onOpenFileBrowser,
+                            modifier = Modifier.testTag("welcome_recent_browse_files")
                         ) {
-                            CompactFileTypeIcon(
-                                fileName = entry.fileName,
-                                language = CodeLanguage.fromFileName(entry.fileName),
-                                boxSize = 18.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.fileName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${entry.projectName} • ${entry.relativePath}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Text("Browse Files", style = MaterialTheme.typography.labelSmall)
+                        }
+                        val hasItems = if (recentTabIndex == 0) recentFiles.isNotEmpty() else recentProjects.isNotEmpty()
+                        if (hasItems) {
+                            TextButton(
+                                onClick = {
+                                    if (recentTabIndex == 0) onClearAllRecentFiles()
+                                    else onClearAllRecentProjects()
+                                },
+                                modifier = Modifier.testTag("welcome_recent_clear_all")
+                            ) {
+                                Text("Clear All", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = recentTabIndex == 0,
+                        onClick = { recentTabIndex = 0 },
+                        label = { Text("Recent Files (${recentFiles.size})") },
+                        modifier = Modifier.testTag("welcome_recent_tab_files")
+                    )
+                    FilterChip(
+                        selected = recentTabIndex == 1,
+                        onClick = { recentTabIndex = 1 },
+                        label = { Text("Recent Projects (${recentProjects.size})") },
+                        modifier = Modifier.testTag("welcome_recent_tab_projects")
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (recentTabIndex == 0) {
+                            if (recentFiles.isEmpty()) {
+                                EmptyRecentRow("Files you open appear here for instant 1-tap access.")
+                            } else {
+                                recentFiles.take(15).forEachIndexed { idx, entry ->
+                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenRecentFile(entry) }
+                                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                            .testTag("welcome_recent_${entry.fileName}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CompactFileTypeIcon(
+                                            fileName = entry.fileName,
+                                            language = CodeLanguage.fromFileName(entry.fileName),
+                                            boxSize = 18.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.fileName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${entry.projectName} • ${entry.relativePath}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveRecentFile(entry) },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("welcome_remove_recent_file_${entry.fileName}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove ${entry.fileName} from recent",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (recentProjects.isEmpty()) {
+                                EmptyRecentRow("Projects you switch to or import appear here.")
+                            } else {
+                                recentProjects.take(10).forEachIndexed { idx, proj ->
+                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenRecentProject(proj) }
+                                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                            .testTag("welcome_recent_project_${proj.projectId}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Folder,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = proj.projectName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = proj.rootPath.ifBlank { proj.projectId },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveRecentProject(proj) },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("welcome_remove_recent_project_${proj.projectId}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove ${proj.projectName} from recent",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Section 2: CONFIGURE
+            // Section 3: CONFIGURE
             WelcomeSectionCard(title = "CONFIGURE") {
                 WelcomeActionRow(
                     icon = Icons.Rounded.Settings,
-                    iconTint = BadgeCpp,
-                    title = "Settings",
-                    subtitle = "App & Build Features, Package ID, Java CI & R8",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = "Settings Hub",
+                    subtitle = "Autosave, Font Size, Tab Size, Terminal Cursor & settings.json Backup",
                     tag = "welcome_settings",
                     onClick = onOpenSettings
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Palette,
-                    iconTint = AmberAccent,
-                    title = "Change Theme",
-                    subtitle = "Active: ${activeThemeName ?: "Deep Obsidian Default"}",
+                    iconTint = MaterialTheme.colorScheme.tertiary,
+                    title = "Theme Studio (App • Editor • Terminal)",
+                    subtitle = "Active: ${activeThemeName ?: "Deep Obsidian"} • 7 curated palettes",
                     tag = "welcome_change_theme",
-                    onClick = { showThemePickerDialog = true }
+                    onClick = onOpenThemeStudio
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Extension,
-                    iconTint = EmeraldAccent,
-                    title = "Explore Plugins",
-                    subtitle = "Install Themes, Web Tools, Snippets & Language Packs",
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    title = "Explore Plugins (${installedThemePlugins.size} installed)",
+                    subtitle = "Install Themes, Web Tools, Snippets & Acode Compat Plugins",
                     tag = "welcome_explore_plugins",
                     onClick = onOpenPluginStore
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Security,
-                    iconTint = if (isAppLockEnabled) EmeraldAccent else ElectricIndigo,
+                    iconTint = if (isAppLockEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                     title = if (guideLanguage == GuideLanguage.ENGLISH) {
                         "GitHub Account & App Lock"
                     } else {
@@ -326,20 +461,20 @@ fun WelcomeTabScreen(
                 )
             }
 
-            // Section 3: LEARN
+            // Section 4: LEARN
             WelcomeSectionCard(title = "LEARN") {
                 WelcomeActionRow(
                     icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                    iconTint = BadgeCpp,
+                    iconTint = MaterialTheme.colorScheme.secondary,
                     title = "Help (ଓଡ଼ିଆ / English Guide)",
-                    subtitle = "Step-by-step interactive walkthroughs for every screen",
+                    subtitle = "37 step-by-step interactive walkthroughs for every screen",
                     tag = "welcome_help_guide",
                     onClick = onOpenHelpGuide
                 )
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 WelcomeActionRow(
                     icon = Icons.Rounded.Info,
-                    iconTint = ElectricIndigo,
+                    iconTint = MaterialTheme.colorScheme.primary,
                     title = "About CodeForge IDE",
                     subtitle = "Version, C++17 native engine & 16 KB alignment status",
                     tag = "welcome_about",
@@ -347,7 +482,6 @@ fun WelcomeTabScreen(
                 )
             }
 
-            // Preserve Stage 7 Beginner Walkthrough Progress Card
             BeginnerWalkthroughCard(
                 completedMilestones = completedMilestones,
                 guideLanguage = guideLanguage,
@@ -360,117 +494,53 @@ fun WelcomeTabScreen(
         }
     }
 
-    if (showThemePickerDialog) {
-        val enabledThemes = installedThemePlugins.filter { it.enabled && it.pluginType == ExternalPluginType.THEME }
-        AlertDialog(
-            onDismissRequest = { showThemePickerDialog = false },
-            containerColor = SlateSurfaceContainer,
-            title = { Text("Select Editor Theme", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = ObsidianBg,
-                        border = BorderStroke(
-                            1.dp,
-                            if (activeThemeName == null) ElectricIndigo else HairlineBorder
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onResetDefaultTheme()
-                                showThemePickerDialog = false
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.Palette, null, tint = ElectricIndigo, modifier = Modifier.size(18.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Deep Obsidian Default", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Built-in dark IDE palette", color = TextSecondary, fontSize = 11.sp)
-                            }
-                        }
-                    }
-
-                    if (enabledThemes.isEmpty()) {
-                        Text(
-                            text = "No external theme plugins installed yet. Install themes from Explore Plugins or export the Sample Theme ZIP.",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    } else {
-                        enabledThemes.forEach { theme ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianBg,
-                                border = BorderStroke(1.dp, HairlineBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onApplyThemePlugin(theme.id)
-                                        showThemePickerDialog = false
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(theme.manifest.icon.ifBlank { "🎨" }, fontSize = 16.sp)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(theme.manifest.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                        Text("v${theme.manifest.version} • ${theme.manifest.author}", color = TextSecondary, fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showThemePickerDialog = false
-                    onOpenPluginStore()
-                }) { Text("Plugin Store") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showThemePickerDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
-            containerColor = SlateSurfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Tune, null, tint = ElectricIndigo)
-                    Text("About CodeForge IDE", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("About CodeForge IDE", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Version: 1.0.0 (Stage 12 Pro Hybrid)", color = TextPrimary, fontSize = 13.sp)
+                    Text("Version: 1.0.0 (Stage 16 Pro Hybrid)", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                     Text(
                         text = "Diff/Patch Engine: ${if (isNativeCppEngineActive) "C++17 NDK Native (libpatchforge_engine.so)" else "JVM Fallback"}",
-                        color = EmeraldAccent,
+                        color = MaterialTheme.colorScheme.secondary,
                         fontSize = 12.sp
                     )
-                    Text("ELF Page Alignment: 16 KB (0x4000) Android 15+ Ready", color = BadgeCpp, fontSize = 12.sp)
-                    Text("Editor Core: Sora Editor 0.24.4 + Odia UTF-8 NFC/ZWJ/ZWNJ", color = TextSecondary, fontSize = 12.sp)
-                    Text("Stage 12: HTML/JS & Markdown Preview, Emmet, Rainbow Brackets, Custom Quick Bar & LSP", color = TextSecondary, fontSize = 12.sp)
+                    Text("ELF Page Alignment: 16 KB (0x4000) Android 15+ Ready", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                    Text("Editor Core: Sora Editor 0.24.4 + Odia UTF-8 NFC/ZWJ/ZWNJ", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("Stage 16: Top Home Rail, Clean Search, 5-Category Tools Hub, 3-Tab Theme Studio & Categorized Settings", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showAboutDialog = false }) { Text("OK") }
             }
+        )
+    }
+}
+
+@Composable
+private fun EmptyRecentRow(message: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -486,13 +556,13 @@ private fun WelcomeSectionCard(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
-            color = TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = SlateSurface,
-            border = BorderStroke(1.dp, HairlineBorder),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -531,14 +601,14 @@ private fun WelcomeActionRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

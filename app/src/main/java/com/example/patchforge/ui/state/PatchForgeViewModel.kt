@@ -78,6 +78,10 @@ import com.example.patchforge.search.ProjectSearchResult
 import com.example.patchforge.security.AppLockCrypto
 import com.example.patchforge.security.AppLockStore
 import com.example.patchforge.security.AppLockTimeout
+import com.example.patchforge.settings.IdeSettingsBackupManager
+import com.example.patchforge.settings.IdeSettingsImportResult
+import com.example.patchforge.settings.IdeSettingsSnapshot
+import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.patchforge.smarteditor.DetectedColorChip
 import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
 import com.example.patchforge.smarteditor.EmmetExpander
@@ -139,6 +143,7 @@ import com.example.patchforge.workspace.FileTreeFlattener
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentFilesManager
+import com.example.patchforge.workspace.RecentProjectEntry
 import com.example.patchforge.workspace.WorkspaceProject
 import com.example.patchforge.workspace.ZipWorkspaceManager
 import kotlinx.coroutines.Dispatchers
@@ -225,6 +230,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private var deviceFlowJob: Job? = null
     private var cloudBuildJob: Job? = null
     private var projectSearchJob: Job? = null
+    private var autosaveJob: Job? = null
     private var logcatJob: Job? = null
     @Volatile
     private var logcatProcess: java.lang.Process? = null
@@ -404,6 +410,41 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
         }
 
+        viewModelScope.launch {
+            prefsStore.ideSettingsJsonFlow.collect { rawJson ->
+                if (!rawJson.isNullOrBlank()) {
+                    val parsed = IdeSettingsBackupManager.importFromJson(rawJson)
+                    if (parsed is IdeSettingsImportResult.Success) {
+                        val snap = parsed.snapshot
+                        _uiState.update { s ->
+                            s.copy(
+                                ideSettings = snap,
+                                wordWrapEnabled = snap.wordWrap,
+                                rainbowBracketsEnabled = snap.rainbowBrackets,
+                                guideLanguage = snap.guideLanguage,
+                                showStepByStepTips = snap.showStepByStepTips
+                            )
+                        }
+                        scheduleSmartExtrasRefresh()
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.recentProjectsJsonFlow.collect { rawJson ->
+                val pruned = withContext(Dispatchers.IO) {
+                    val parsed = RecentFilesManager.parseProjectsFromJson(rawJson)
+                    val existingIds = workspacesRoot.listFiles()
+                        ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                        ?.map { it.name }
+                        ?.toSet()
+                        .orEmpty()
+                    RecentFilesManager.pruneMissingProjects(parsed, existingIds)
+                }
+                _uiState.update { it.copy(persistedRecentProjects = pruned) }
+            }
+        }
+
         refreshToolchains()
         refreshWorkflowPacks()
         refreshInstalledExternalPlugins()
@@ -518,6 +559,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     projectSearchResult = ProjectSearchResult()
                 )
             }
+            recordOpenedProjectInRecents(project.copy(fileCount = allPaths.size))
 
             refreshReleaseInfo()
 
@@ -738,6 +780,27 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         if (projectRoot != null) {
             lspClientManager.notifyDocumentChanged(File(projectRoot, activePath), newContent)
         }
+        scheduleAutosaveIfEnabled(activePath)
+    }
+
+    private fun scheduleAutosaveIfEnabled(targetPath: String) {
+        autosaveJob?.cancel()
+        val settings = _uiState.value.ideSettings
+        if (!settings.autosaveEnabled) return
+        val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == targetPath } ?: return
+        if (tab.tabKind != EditorTabKind.CODE || tab.isReadOnly || tab.remoteOrigin != null || tab.remoteServerOrigin != null) {
+            return
+        }
+        autosaveJob = viewModelScope.launch {
+            delay(settings.autosaveDelayMs)
+            val currentTab = _uiState.value.openTabs.firstOrNull { it.relativePath == targetPath }
+            if (currentTab != null && currentTab.isDirty && !currentTab.isReadOnly &&
+                currentTab.remoteOrigin == null && currentTab.remoteServerOrigin == null &&
+                _uiState.value.activeTabPath == targetPath
+            ) {
+                saveActiveFile(silent = true)
+            }
+        }
     }
 
     fun onCursorChanged(line1Based: Int, col1Based: Int, totalLines: Int) {
@@ -759,10 +822,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleWordWrap() {
-        _uiState.update { it.copy(wordWrapEnabled = !it.wordWrapEnabled) }
+        val next = !_uiState.value.wordWrapEnabled
+        val updatedSettings = _uiState.value.ideSettings.copy(wordWrap = next)
+        _uiState.update { it.copy(wordWrapEnabled = next, ideSettings = updatedSettings) }
+        persistIdeSettingsSnapshot(updatedSettings)
     }
 
-    fun saveActiveFile() {
+    fun saveActiveFile(silent: Boolean = false) {
         val tab = _uiState.value.activeTab ?: return
         if (!tab.isDirty) return
         if (tab.remoteOrigin != null) {
@@ -774,12 +840,20 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val project = _uiState.value.activeProject ?: return
+        val shouldFormat = _uiState.value.ideSettings.formatOnSave && !tab.isReadOnly && tab.tabKind == EditorTabKind.CODE
+        val contentToSave = if (shouldFormat) {
+            runCatching { SmartColorFormatter.formatCodeIndentation(tab.content, tab.language) }
+                .getOrDefault(tab.content)
+        } else {
+            tab.content
+        }
+        val didFormat = contentToSave != tab.content
         viewModelScope.launch {
             val root = File(project.rootPath)
             withContext(Dispatchers.IO) {
                 undoManager.applyBatch(
-                    label = "Edit ${tab.fileName}",
-                    mutations = mapOf(tab.relativePath to tab.content),
+                    label = if (didFormat) "Format & Save ${tab.fileName}" else "Edit ${tab.fileName}",
+                    mutations = mapOf(tab.relativePath to contentToSave),
                     readFileOrNull = { p ->
                         runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
                     },
@@ -791,7 +865,13 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { state ->
                 state.copy(
                     openTabs = state.openTabs.map { t ->
-                        if (t.relativePath == tab.relativePath) t.copy(savedContent = t.content) else t
+                        if (t.relativePath == tab.relativePath) {
+                            t.copy(
+                                content = contentToSave,
+                                savedContent = contentToSave,
+                                versionToken = if (didFormat) nextVersionToken() else t.versionToken
+                            )
+                        } else t
                     },
                     canUndo = undoManager.canUndo,
                     canRedo = undoManager.canRedo,
@@ -803,7 +883,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             if (_uiState.value.chunks.isNotEmpty()) {
                 evaluateAllChunks()
             }
-            showMessage("Saved ${tab.fileName}")
+            if (!silent) {
+                showMessage(if (didFormat) "Formatted & saved ${tab.fileName}" else "Saved ${tab.fileName}")
+            }
         }
     }
 
@@ -2722,9 +2804,14 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             IdeCommandId.PREVIEW_COMPOSE_WIREFRAME -> openComposeWireframePreview()
             IdeCommandId.OPEN_GUIDED_TEST_APK -> openGuidedTestApkWizard()
+            IdeCommandId.OPEN_TOOLS_HUB -> openSheet(ActiveModalSheet.TOOLS_HUB)
+            IdeCommandId.OPEN_THEME_STUDIO -> openSheet(ActiveModalSheet.THEME_STUDIO)
+            IdeCommandId.OPEN_SETTINGS_HUB -> openSheet(ActiveModalSheet.SETTINGS_HUB)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
-            IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
+            IdeCommandId.IMPORT_PLUGIN_ZIP,
+            IdeCommandId.BACKUP_SETTINGS_JSON,
+            IdeCommandId.RESTORE_SETTINGS_JSON -> dismissSheet()
         }
     }
 
@@ -6800,6 +6887,291 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 )
             )
         }
+    }
+
+    // ── Stage 16: Theme Studio, Categorized Settings, Zero-Secret Backup, Folder & Recent Actions ──
+
+    private fun persistIdeSettingsSnapshot(snapshot: IdeSettingsSnapshot) {
+        viewModelScope.launch {
+            prefsStore.setIdeSettingsJson(IdeSettingsBackupManager.exportToJson(snapshot))
+        }
+    }
+
+    fun updateIdeSettings(updated: IdeSettingsSnapshot) {
+        val sanitized = IdeSettingsBackupManager.sanitize(updated).first
+        _uiState.update { s ->
+            s.copy(
+                ideSettings = sanitized,
+                wordWrapEnabled = sanitized.wordWrap,
+                rainbowBracketsEnabled = sanitized.rainbowBrackets,
+                guideLanguage = sanitized.guideLanguage,
+                showStepByStepTips = sanitized.showStepByStepTips
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setIdeSettingsJson(IdeSettingsBackupManager.exportToJson(sanitized))
+            prefsStore.setGuideLanguage(sanitized.guideLanguage)
+            prefsStore.setShowStepByStepTips(sanitized.showStepByStepTips)
+            prefsStore.setRainbowBracketsEnabled(sanitized.rainbowBrackets)
+        }
+        scheduleSmartExtrasRefresh()
+    }
+
+    fun setAppThemePreset(themeId: String) {
+        val preset = CodeForgeThemePresets.findById(themeId)
+        updateIdeSettings(_uiState.value.ideSettings.copy(appThemeId = preset.id))
+        showMessage("App theme: ${preset.displayName}")
+    }
+
+    fun setEditorThemePreset(themeId: String) {
+        val preset = CodeForgeThemePresets.findById(themeId)
+        updateIdeSettings(_uiState.value.ideSettings.copy(editorThemeId = preset.id))
+        viewModelScope.launch {
+            prefsStore.setActiveExternalThemeId(null)
+        }
+        showMessage("Editor theme: ${preset.displayName}")
+    }
+
+    fun setTerminalThemePreset(themeId: String) {
+        val preset = CodeForgeThemePresets.findById(themeId)
+        updateIdeSettings(_uiState.value.ideSettings.copy(terminalThemeId = preset.id))
+        showMessage("Terminal theme: ${preset.displayName}")
+    }
+
+    fun syncAllThemesToPreset(themeId: String) {
+        val preset = CodeForgeThemePresets.findById(themeId)
+        updateIdeSettings(
+            _uiState.value.ideSettings.copy(
+                appThemeId = preset.id,
+                editorThemeId = preset.id,
+                terminalThemeId = preset.id
+            )
+        )
+        viewModelScope.launch {
+            prefsStore.setActiveExternalThemeId(null)
+        }
+        showMessage("Synced App, Editor & Terminal to ${preset.displayName}")
+    }
+
+    fun exportSettingsJsonToUri(destUri: Uri) {
+        val snapshot = _uiState.value.ideSettings
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = IdeSettingsBackupManager.exportToJson(snapshot)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(json.toByteArray(StandardCharsets.UTF_8))
+                        out.flush()
+                    } ?: error("Could not open destination file for settings backup.")
+                }
+            }
+            result.onSuccess {
+                showMessage("Backed up settings.json (0 secrets included)")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Settings backup failed.")
+            }
+        }
+    }
+
+    fun importSettingsJsonFromUri(sourceUri: Uri) {
+        viewModelScope.launch {
+            val rawRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(sourceUri)?.use { input ->
+                        input.readBytes().toString(StandardCharsets.UTF_8)
+                    } ?: error("Could not read selected settings.json file.")
+                }
+            }
+            rawRes.onSuccess { rawJson ->
+                val importRes = applyEditedSettingsJson(rawJson)
+                if (importRes is IdeSettingsImportResult.Error) {
+                    showMessage(importRes.messageEn)
+                }
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to read settings.json.")
+            }
+        }
+    }
+
+    fun applyEditedSettingsJson(rawJson: String): IdeSettingsImportResult {
+        val parsed = IdeSettingsBackupManager.importFromJson(rawJson)
+        if (parsed is IdeSettingsImportResult.Success) {
+            updateIdeSettings(parsed.snapshot)
+            val warnSuffix = if (parsed.warnings.isNotEmpty()) {
+                " (${parsed.warnings.size} fallback applied)"
+            } else ""
+            showMessage("Settings restored & applied$warnSuffix")
+        }
+        return parsed
+    }
+
+    fun restoreDefaultIdeSettings() {
+        val defaults = IdeSettingsSnapshot()
+        updateIdeSettings(defaults)
+        viewModelScope.launch {
+            prefsStore.setActiveExternalThemeId(null)
+        }
+        showMessage("Restored CodeForge IDE default settings (Deep Obsidian)")
+    }
+
+    fun openFolderInTerminal(folderRelativePath: String) {
+        val projectRoot = _uiState.value.activeProject?.rootPath?.let { File(it) } ?: workspacesRoot
+        val cleanRel = folderRelativePath.trim().trim('/')
+        val candidate = if (cleanRel.isEmpty()) projectRoot else File(projectRoot, cleanRel)
+        val canonicalRoot = runCatching { projectRoot.canonicalFile }.getOrDefault(projectRoot)
+        val canonicalDir = runCatching { candidate.canonicalFile }.getOrDefault(projectRoot)
+        val safeDir = if (canonicalDir.exists() && canonicalDir.isDirectory &&
+            (canonicalDir.path == canonicalRoot.path || canonicalDir.path.startsWith(canonicalRoot.path + File.separator))
+        ) canonicalDir else projectRoot
+
+        val extraBins = toolchainManager.collectExecutableBinDirs()
+        val session = terminalSessionManager.createSession(
+            workingDir = safeDir,
+            extraBinDirs = extraBins
+        )
+        val tabKey = "__terminal_${session.sessionId}__"
+        val folderLabel = safeDir.name.ifBlank { "Terminal" }
+        val tab = OpenEditorTab(
+            relativePath = tabKey,
+            fileName = "sh: $folderLabel",
+            language = CodeLanguage.PLAIN,
+            content = "",
+            savedContent = "",
+            tabKind = EditorTabKind.TERMINAL,
+            terminalSessionId = session.sessionId
+        )
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs + tab,
+                activeTabPath = tabKey,
+                terminalSessions = state.terminalSessions + (session.sessionId to session)
+            )
+        }
+        showMessage("Opened Terminal in ${if (cleanRel.isEmpty()) "/" else cleanRel}")
+    }
+
+    fun importSingleSafDocumentIntoFolder(folderRelativePath: String, uri: Uri, displayName: String) {
+        val project = _uiState.value.activeProject ?: return
+        val safeName = displayName.trim().replace('/', '_').replace('\\', '_').ifBlank { "imported_file.txt" }
+        val cleanFolder = folderRelativePath.trim().trim('/')
+        val targetRelPath = if (cleanFolder.isEmpty()) safeName else "$cleanFolder/$safeName"
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Could not read selected file.")
+                    val root = File(project.rootPath)
+                    val dest = File(root, targetRelPath)
+                    val canonicalRoot = root.canonicalFile
+                    val canonicalDest = dest.canonicalFile
+                    require(canonicalDest.path.startsWith(canonicalRoot.path + File.separator)) {
+                        "Blocked path outside workspace."
+                    }
+                    canonicalDest.parentFile?.mkdirs()
+                    canonicalDest.writeBytes(bytes)
+                    targetRelPath
+                }
+            }
+            result.onSuccess { relPath ->
+                refreshFileTree()
+                openFile(relPath)
+                showMessage("Inserted $relPath")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to insert file into folder.")
+            }
+        }
+    }
+
+    private fun recordOpenedProjectInRecents(project: WorkspaceProject) {
+        val updated = RecentFilesManager.recordProjectOpened(
+            existing = _uiState.value.persistedRecentProjects,
+            entry = RecentProjectEntry(
+                projectId = project.id,
+                projectName = project.name,
+                rootPath = project.rootPath,
+                openedAtEpochMs = System.currentTimeMillis()
+            )
+        )
+        _uiState.update { it.copy(persistedRecentProjects = updated) }
+        viewModelScope.launch {
+            prefsStore.setRecentProjectsJson(RecentFilesManager.serializeProjectsToJson(updated))
+        }
+    }
+
+    fun openRecentProjectEntry(entry: RecentProjectEntry) {
+        val match = _uiState.value.projects.firstOrNull { it.id == entry.projectId }
+        if (match != null) {
+            loadProject(match, openDefaultFile = true)
+            return
+        }
+        val dir = File(entry.rootPath)
+        if (dir.exists() && dir.isDirectory) {
+            val project = WorkspaceProject(
+                id = entry.projectId,
+                name = entry.projectName,
+                rootPath = dir.absolutePath,
+                initialApplicationId = initialAppIds[entry.projectId],
+                fileCount = 0
+            )
+            loadProject(project, openDefaultFile = true)
+        } else {
+            removeRecentProjectEntry(entry)
+            showMessage("Project '${entry.projectName}' was removed from disk.")
+        }
+    }
+
+    fun removeRecentFileEntry(entry: RecentFileEntry) {
+        val updated = RecentFilesManager.removeRecentFile(
+            existing = _uiState.value.persistedRecentFiles,
+            projectId = entry.projectId,
+            relativePath = entry.relativePath
+        )
+        _uiState.update { it.copy(persistedRecentFiles = updated) }
+        viewModelScope.launch {
+            prefsStore.setRecentFilesJson(RecentFilesManager.serializeToJson(updated))
+        }
+    }
+
+    fun clearAllRecentFiles() {
+        val empty = RecentFilesManager.clearRecentFiles()
+        _uiState.update { it.copy(persistedRecentFiles = empty) }
+        viewModelScope.launch {
+            prefsStore.setRecentFilesJson(RecentFilesManager.serializeToJson(empty))
+        }
+        showMessage("Cleared recent files")
+    }
+
+    fun removeRecentProjectEntry(entry: RecentProjectEntry) {
+        val updated = RecentFilesManager.removeRecentProject(_uiState.value.persistedRecentProjects, entry.projectId)
+        _uiState.update { it.copy(persistedRecentProjects = updated) }
+        viewModelScope.launch {
+            prefsStore.setRecentProjectsJson(RecentFilesManager.serializeProjectsToJson(updated))
+        }
+    }
+
+    fun clearAllRecentProjects() {
+        val empty = RecentFilesManager.clearRecentProjects()
+        _uiState.update { it.copy(persistedRecentProjects = empty) }
+        viewModelScope.launch {
+            prefsStore.setRecentProjectsJson(RecentFilesManager.serializeProjectsToJson(empty))
+        }
+        showMessage("Cleared recent projects")
+    }
+
+    fun getActiveFileLastModifiedMs(): Long {
+        val tab = _uiState.value.activeTab ?: return 0L
+        if (tab.remoteOrigin != null || tab.remoteServerOrigin != null) return 0L
+        val rootPath = _uiState.value.activeProject?.rootPath ?: return 0L
+        val file = File(rootPath, tab.relativePath)
+        return if (file.exists()) file.lastModified() else 0L
+    }
+
+    fun resolveActiveLocalFile(): File? {
+        val tab = _uiState.value.activeTab ?: return null
+        if (tab.tabKind != EditorTabKind.CODE || tab.remoteOrigin != null || tab.remoteServerOrigin != null) return null
+        val rootPath = _uiState.value.activeProject?.rootPath ?: return null
+        val file = File(rootPath, tab.relativePath)
+        return if (file.exists() && file.isFile) file else null
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {

@@ -38,6 +38,7 @@ import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.settings.IdeSettingsSnapshot
 import com.example.patchforge.lsp.LspClientUiState
 import com.example.patchforge.security.AppLockConfig
 import com.example.patchforge.smarteditor.DetectedColorChip
@@ -52,6 +53,7 @@ import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.patchforge.workspace.RecentFileEntry
+import com.example.patchforge.workspace.RecentProjectEntry
 import com.example.patchforge.workspace.WorkspaceProject
 
 enum class ActiveModalSheet {
@@ -85,7 +87,10 @@ enum class ActiveModalSheet {
     LSP_SETTINGS,
     REMOTE_SERVER,
     GUIDED_TEST_APK_WIZARD,
-    COMPOSE_WIREFRAME_PREVIEW
+    COMPOSE_WIREFRAME_PREVIEW,
+    TOOLS_HUB,
+    THEME_STUDIO,
+    SETTINGS_HUB
 }
 
 data class PatchForgeUiState(
@@ -216,7 +221,11 @@ data class PatchForgeUiState(
     val guidedTestApkState: GuidedTestApkState = GuidedTestApkState(),
     val showStepByStepTips: Boolean = true,
     val dismissedGuideBanners: Set<String> = emptySet(),
-    val composeWireframeResult: ComposeWireframeParseResult = ComposeWireframeParseResult()
+    val composeWireframeResult: ComposeWireframeParseResult = ComposeWireframeParseResult(),
+
+    // Stage 16: Theme Studio, Categorized Settings Hub & Recent Projects
+    val ideSettings: IdeSettingsSnapshot = IdeSettingsSnapshot.DEFAULT,
+    val persistedRecentProjects: List<RecentProjectEntry> = emptyList()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -40,10 +41,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
@@ -131,6 +134,9 @@ fun IdeTopBarAndTabs(
     onOpenWelcomeTab: () -> Unit = {},
     onOpenTerminalTab: () -> Unit = {},
     onOpenBreadcrumbBrowser: () -> Unit = {},
+    onOpenToolsHub: () -> Unit = {},
+    onOpenThemeStudio: () -> Unit = {},
+    onOpenSettingsHub: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -337,6 +343,31 @@ fun IdeTopBarAndTabs(
                     onDismissRequest = { overflowExpanded = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("🧰 Tools Hub (5 Categories)") },
+                        leadingIcon = { Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenToolsHub()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("🎨 Theme Studio") },
+                        leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenThemeStudio()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("⚙️ Settings Hub") },
+                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenSettingsHub()
+                        }
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("⚡ 1-Click Autopilot Hub") },
                         leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },

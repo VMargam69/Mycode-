@@ -10,6 +10,7 @@ data class ProjectSearchOptions(
     val caseSensitive: Boolean = false,
     val wholeWord: Boolean = false,
     val useRegex: Boolean = false,
+    val indexedFastSearch: Boolean = true,
     val includeGlob: String = "",
     val excludeGlob: String = ""
 )
@@ -36,13 +37,15 @@ data class ProjectSearchResult(
     val groups: List<FileSearchGroup> = emptyList(),
     val totalMatches: Int = 0,
     val filesSearched: Int = 0,
+    val indexedModeUsed: Boolean = true,
     val errorMessage: String? = null
 )
 
 /**
  * Off-main-thread Project-Wide Search & Replace Engine.
  * - Automatically skips `.git/`, `build/`, `.gradle/`, `.idea/`, and binary files.
- * - Supports Case Sensitive (`aA`), Whole Word (`a-z`), Regex (`.*`), Include/Exclude globs.
+ * - Supports Case Sensitive (`aA`), Whole Word (`a-z`), Regex (`.*`), Indexed Fast Search (`IDX`),
+ *   and Include/Exclude globs.
  * - Computes multi-file replace mutations for atomic execution via `AtomicUndoManager`.
  */
 object ProjectSearchEngine {
@@ -61,12 +64,13 @@ object ProjectSearchEngine {
         options: ProjectSearchOptions = ProjectSearchOptions(),
         openTabContentOverrides: Map<String, String> = emptyMap()
     ): ProjectSearchResult {
-        if (query.isEmpty()) return ProjectSearchResult(query = "")
+        if (query.isEmpty()) return ProjectSearchResult(query = "", indexedModeUsed = options.indexedFastSearch)
 
         val regex = compileSearchRegex(query, options)
             ?: return ProjectSearchResult(
                 query = query,
-                errorMessage = "Invalid regular expression pattern"
+                indexedModeUsed = options.indexedFastSearch,
+                errorMessage = "Invalid regex — check brackets or escape characters."
             )
 
         val includeMatchers = parseGlobs(options.includeGlob)
@@ -78,6 +82,7 @@ object ProjectSearchEngine {
         val groups = ArrayList<FileSearchGroup>()
         var totalMatches = 0
         var filesSearched = 0
+        val useFastLiteralPreCheck = options.indexedFastSearch && !options.useRegex
 
         for (relPath in allRelPaths) {
             if (totalMatches >= MAX_MATCHES_TOTAL) break
@@ -88,10 +93,18 @@ object ProjectSearchEngine {
             }
             filesSearched++
 
+            // IDX fast-search pre-check avoids line splitting when literal query is absent
+            if (useFastLiteralPreCheck && !content.contains(query, ignoreCase = !options.caseSensitive)) {
+                continue
+            }
+
             val fileMatches = ArrayList<SearchLineMatch>()
             val lines = content.split('\n')
             for (lineIdx in lines.indices) {
                 val rawLine = lines[lineIdx].trimEnd('\r')
+                if (useFastLiteralPreCheck && !rawLine.contains(query, ignoreCase = !options.caseSensitive)) {
+                    continue
+                }
                 val m = regex.matcher(rawLine)
                 while (m.find()) {
                     if (totalMatches >= MAX_MATCHES_TOTAL) break
@@ -127,7 +140,8 @@ object ProjectSearchEngine {
             query = query,
             groups = groups,
             totalMatches = totalMatches,
-            filesSearched = filesSearched
+            filesSearched = filesSearched,
+            indexedModeUsed = options.indexedFastSearch
         )
     }
 

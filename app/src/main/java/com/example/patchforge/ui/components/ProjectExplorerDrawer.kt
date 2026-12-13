@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -42,10 +43,12 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.outlined.Folder
@@ -106,7 +110,7 @@ enum class DrawerRailTab(val label: String, val icon: ImageVector) {
     FILES("Files", Icons.Default.Folder),
     SEARCH("Search", Icons.Default.Search),
     AI_PATCH("AI Patch", Icons.Default.Bolt),
-    PLUGINS_BUILD("Build", Icons.Default.Extension),
+    PLUGINS_BUILD("Tools", Icons.Default.Extension),
     ALERTS("Alerts", Icons.Default.Notifications)
 }
 
@@ -171,7 +175,11 @@ fun ProjectExplorerDrawer(
     onOpenEditorGuide: () -> Unit = {},
     accountUsername: String = "",
     isAppLockEnabled: Boolean = false,
-    onOpenAccountAndSecurity: () -> Unit = {}
+    onOpenAccountAndSecurity: () -> Unit = {},
+    onOpenHomeTab: () -> Unit = {},
+    onCloseDrawer: () -> Unit = {},
+    onOpenFolderInTerminal: (folderRelativePath: String) -> Unit = {},
+    onInsertExternalFileIntoFolder: (folderRelativePath: String) -> Unit = {}
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -207,6 +215,29 @@ fun ProjectExplorerDrawer(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // Stage 16: Top-pinned Home shortcut directly above Files (opens Welcome Home without closing tabs)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                            .clickable(onClick = onOpenHomeTab)
+                            .testTag("drawer_rail_home_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Home,
+                            contentDescription = "Home (Welcome Start)",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                    )
+
                     DrawerRailTab.entries.forEach { tab ->
                         val selected = selectedRailTab == tab
                         val showBadge = (tab == DrawerRailTab.ALERTS && alerts.isNotEmpty()) ||
@@ -219,7 +250,13 @@ fun ProjectExplorerDrawer(
                                     if (selected) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceContainerLow
                                 )
-                                .clickable { onSelectRailTab(tab) }
+                                .clickable {
+                                    if (tab == DrawerRailTab.PLUGINS_BUILD) {
+                                        onOpenSheetFromDrawer(ActiveModalSheet.TOOLS_HUB)
+                                    } else {
+                                        onSelectRailTab(tab)
+                                    }
+                                }
                                 .testTag("drawer_rail_${tab.name}"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -254,7 +291,7 @@ fun ProjectExplorerDrawer(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
 
-                // Bottom-pinned quick Help & App/Build Settings icons (compact IDE style)
+                // Bottom-pinned quick Help & Settings Hub icons (compact IDE style)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -278,13 +315,13 @@ fun ProjectExplorerDrawer(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onOpenSheetFromDrawer(ActiveModalSheet.BUILD_FEATURES) }
+                            .clickable { onOpenSheetFromDrawer(ActiveModalSheet.SETTINGS_HUB) }
                             .testTag("drawer_rail_settings_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "App & Build Features",
+                            contentDescription = "Settings Hub",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
@@ -371,7 +408,9 @@ fun ProjectExplorerDrawer(
                             newEntryInput = node.name
                             renameTarget = node
                         },
-                        onRequestDelete = { node -> deleteTarget = node }
+                        onRequestDelete = { node -> deleteTarget = node },
+                        onOpenFolderInTerminal = onOpenFolderInTerminal,
+                        onInsertExternalFileIntoFolder = onInsertExternalFileIntoFolder
                     )
 
                     DrawerRailTab.SEARCH -> ProjectSearchPanel(
@@ -385,7 +424,8 @@ fun ProjectExplorerDrawer(
                         onOptionsChanged = onUpdateSearchOptions,
                         onRunSearch = onRunProjectSearch,
                         onReplaceAll = onReplaceAllAcrossFiles,
-                        onJumpToMatch = onOpenFileAtLine
+                        onJumpToMatch = onOpenFileAtLine,
+                        onCloseDrawer = onCloseDrawer
                     )
 
                     DrawerRailTab.AI_PATCH -> AiPatchRailPanel(
@@ -602,7 +642,9 @@ private fun CompactFilesExplorerPanel(
     onRequestNewFile: (folderPrefix: String) -> Unit,
     onRequestNewFolder: (folderPrefix: String) -> Unit,
     onRequestRename: (FlatFileNode) -> Unit,
-    onRequestDelete: (FlatFileNode) -> Unit
+    onRequestDelete: (FlatFileNode) -> Unit,
+    onOpenFolderInTerminal: (folderPrefix: String) -> Unit,
+    onInsertExternalFileIntoFolder: (folderPrefix: String) -> Unit
 ) {
     var projectDropdownOpen by remember { mutableStateOf(false) }
     var actionsMenuOpen by remember { mutableStateOf(false) }
@@ -852,6 +894,9 @@ private fun CompactFilesExplorerPanel(
                     },
                     onRequestNewFileInFolder = { onRequestNewFile(node.relativePath) },
                     onRequestNewFolderInFolder = { onRequestNewFolder(node.relativePath) },
+                    onOpenFolderInTerminal = { onOpenFolderInTerminal(node.relativePath) },
+                    onInsertExternalFileInFolder = { onInsertExternalFileIntoFolder(node.relativePath) },
+                    onCollapseAllFolders = onCollapseAllFolders,
                     onRequestRename = { onRequestRename(node) },
                     onRequestDelete = { onRequestDelete(node) }
                 )
@@ -883,6 +928,9 @@ private fun CompactFileTreeRow(
     onClick: () -> Unit,
     onRequestNewFileInFolder: () -> Unit,
     onRequestNewFolderInFolder: () -> Unit,
+    onOpenFolderInTerminal: () -> Unit,
+    onInsertExternalFileInFolder: () -> Unit,
+    onCollapseAllFolders: () -> Unit,
     onRequestRename: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
@@ -977,6 +1025,15 @@ private fun CompactFileTreeRow(
         ) {
             if (node.isDirectory) {
                 DropdownMenuItem(
+                    text = { Text("Open in Terminal") },
+                    leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
+                    modifier = Modifier.testTag("folder_action_open_terminal"),
+                    onClick = {
+                        contextMenuOpen = false
+                        onOpenFolderInTerminal()
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text("New File Here") },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
                     onClick = {
@@ -985,11 +1042,29 @@ private fun CompactFileTreeRow(
                     }
                 )
                 DropdownMenuItem(
+                    text = { Text("Insert File (Import from Phone)") },
+                    leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(17.dp)) },
+                    modifier = Modifier.testTag("folder_action_insert_file"),
+                    onClick = {
+                        contextMenuOpen = false
+                        onInsertExternalFileInFolder()
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text("New Subfolder") },
                     leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
                     onClick = {
                         contextMenuOpen = false
                         onRequestNewFolderInFolder()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Collapse All Folders") },
+                    leadingIcon = { Icon(Icons.Default.UnfoldLess, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
+                    modifier = Modifier.testTag("folder_action_collapse_all"),
+                    onClick = {
+                        contextMenuOpen = false
+                        onCollapseAllFolders()
                     }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1033,125 +1108,253 @@ private fun ProjectSearchPanel(
     onOptionsChanged: (ProjectSearchOptions) -> Unit,
     onRunSearch: () -> Unit,
     onReplaceAll: () -> Unit,
-    onJumpToMatch: (String, Int) -> Unit
+    onJumpToMatch: (String, Int) -> Unit,
+    onCloseDrawer: () -> Unit = {}
 ) {
-    var showReplaceAndGlobs by remember { mutableStateOf(false) }
+    var replaceExpanded by remember { mutableStateOf(false) }
+    var globsExpanded by remember { mutableStateOf(false) }
+    var showReplaceAllConfirm by remember { mutableStateOf(false) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
 
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
+        // Clean Header: Search in files + match badge + × close
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "SEARCH IN FILES",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            TextButton(
-                onClick = { showReplaceAndGlobs = !showReplaceAndGlobs },
-                modifier = Modifier.testTag("search_toggle_replace_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.FindReplace, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (showReplaceAndGlobs) "Hide" else "Replace", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = "Search in files",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (result.totalMatches > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "${result.totalMatches}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onCloseDrawer,
+                modifier = Modifier
+                    .size(30.dp)
+                    .testTag("search_panel_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
 
+        // Single clean Search input with clear (×)
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChanged,
-            placeholder = { Text("Search workspace…") },
+            placeholder = { Text("Search", style = MaterialTheme.typography.bodySmall) },
             singleLine = true,
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onQueryChanged("") },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("project_search_clear_button")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(15.dp))
+                    }
+                }
+            },
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("project_search_query_input")
         )
 
-        // Toggle chips: aA (Case), a-z (Whole Word), .* (Regex)
+        // Compact 4-Chip Strip: aA (Case), a-z (Whole Word), .* (Regex), IDX (Indexed Fast Search) + Go
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
+            CompactSearchToggleChip(
+                label = "aA",
                 selected = options.caseSensitive,
-                onClick = { onOptionsChanged(options.copy(caseSensitive = !options.caseSensitive)) },
-                label = { Text("aA", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("search_opt_case")
+                tag = "search_opt_case",
+                onClick = { onOptionsChanged(options.copy(caseSensitive = !options.caseSensitive)) }
             )
-            FilterChip(
+            CompactSearchToggleChip(
+                label = "a-z",
                 selected = options.wholeWord,
-                onClick = { onOptionsChanged(options.copy(wholeWord = !options.wholeWord)) },
-                label = { Text("a-z", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("search_opt_word")
+                tag = "search_opt_word",
+                onClick = { onOptionsChanged(options.copy(wholeWord = !options.wholeWord)) }
             )
-            FilterChip(
+            CompactSearchToggleChip(
+                label = ".*",
                 selected = options.useRegex,
-                onClick = { onOptionsChanged(options.copy(useRegex = !options.useRegex)) },
-                label = { Text(".*", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("search_opt_regex")
+                tag = "search_opt_regex",
+                onClick = { onOptionsChanged(options.copy(useRegex = !options.useRegex)) }
+            )
+            CompactSearchToggleChip(
+                label = "IDX",
+                selected = options.indexedFastSearch,
+                tag = "search_opt_idx",
+                onClick = { onOptionsChanged(options.copy(indexedFastSearch = !options.indexedFastSearch)) }
             )
             Spacer(Modifier.weight(1f))
-            Button(
-                onClick = onRunSearch,
-                enabled = query.isNotEmpty() && !isSearching,
+            Surface(
+                onClick = { if (query.isNotEmpty() && !isSearching) onRunSearch() },
+                color = if (query.isNotEmpty() && !isSearching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.testTag("project_search_run_button")
             ) {
-                Text(if (isSearching) "…" else "Go", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = if (isSearching) "…" else "Go",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (query.isNotEmpty() && !isSearching) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
 
-        if (showReplaceAndGlobs) {
+        // Collapsible Row 1: ▸ Replace (collapsed by default)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { replaceExpanded = !replaceExpanded }
+                .padding(vertical = 3.dp, horizontal = 2.dp)
+                .testTag("search_toggle_replace_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (replaceExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Replace",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (replaceExpanded) {
             OutlinedTextField(
                 value = replaceText,
                 onValueChange = onReplaceChanged,
-                label = { Text("Replace with") },
+                placeholder = { Text("Replace with…", style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("project_search_replace_input")
             )
-            OutlinedTextField(
-                value = options.includeGlob,
-                onValueChange = { onOptionsChanged(options.copy(includeGlob = it)) },
-                label = { Text("Include files (e.g. *.kt, *.cpp)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = options.excludeGlob,
-                onValueChange = { onOptionsChanged(options.copy(excludeGlob = it)) },
-                label = { Text("Exclude files (e.g. *Test.kt)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
             FilledTonalButton(
-                onClick = onReplaceAll,
+                onClick = { showReplaceAllConfirm = true },
                 enabled = query.isNotEmpty() && result.totalMatches > 0 && !isSearching,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("project_search_replace_all_button")
             ) {
-                Text("Replace All Across Files (Atomic Undo)", style = MaterialTheme.typography.labelSmall)
+                Text("Replace All (${result.totalMatches}) • Atomic Undo", style = MaterialTheme.typography.labelSmall)
             }
         }
 
+        // Collapsible Row 2: ▸ Exclude / Include (collapsed by default)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { globsExpanded = !globsExpanded }
+                .padding(vertical = 3.dp, horizontal = 2.dp)
+                .testTag("search_toggle_globs_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (globsExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Exclude / Include",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (globsExpanded) {
+            OutlinedTextField(
+                value = options.excludeGlob,
+                onValueChange = { onOptionsChanged(options.copy(excludeGlob = it)) },
+                label = { Text("Exclude files", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("e.g. *Test.kt, build/*", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("project_search_exclude_input")
+            )
+            OutlinedTextField(
+                value = options.includeGlob,
+                onValueChange = { onOptionsChanged(options.copy(includeGlob = it)) },
+                label = { Text("Include files", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("e.g. *.kt, *.xml", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("project_search_include_input")
+            )
+        }
+
+        // Calm inline regex error card
         result.errorMessage?.let { err ->
-            Text(text = err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
         }
 
         Text(
-            text = "${result.totalMatches} match(es) in ${result.groups.size} file(s) (scanned ${result.filesSearched})",
+            text = "${result.totalMatches} match(es) in ${result.groups.size} file(s) • ${result.filesSearched} scanned${if (result.indexedModeUsed) " (IDX)" else ""}",
             style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -1192,11 +1395,17 @@ private fun ProjectSearchPanel(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = "${group.matches.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "${group.matches.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                         if (!isCollapsed) {
                             Spacer(Modifier.height(3.dp))
@@ -1229,6 +1438,56 @@ private fun ProjectSearchPanel(
                 }
             }
         }
+    }
+
+    if (showReplaceAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showReplaceAllConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Replace All Across Files?") },
+            text = {
+                Text("Replace ${result.totalMatches} match(es) of \"$query\" with \"$replaceText\" across ${result.groups.size} file(s)? A full 1-tap Atomic Undo snapshot will be saved.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceAllConfirm = false
+                        onReplaceAll()
+                    }
+                ) { Text("Replace All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplaceAllConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CompactSearchToggleChip(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.testTag(tag)
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+        )
     }
 }
 

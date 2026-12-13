@@ -46,6 +46,8 @@ class LocalPreferencesStore(private val context: Context) {
         val LSP_CONFIG_JSON = stringPreferencesKey("lsp_client_config_json")
         val SHOW_STEP_BY_STEP_TIPS = booleanPreferencesKey("show_step_by_step_tips")
         val DISMISSED_GUIDE_BANNERS = stringPreferencesKey("dismissed_guide_banners_csv")
+        val IDE_SETTINGS_JSON = stringPreferencesKey("ide_settings_snapshot_json")
+        val RECENT_PROJECTS_JSON = stringPreferencesKey("recent_projects_mru_json")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -110,9 +112,29 @@ class LocalPreferencesStore(private val context: Context) {
         ContextualGuideBannerCatalog.decodeDismissedCsv(prefs[Keys.DISMISSED_GUIDE_BANNERS])
     }
 
+    val ideSettingsJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.IDE_SETTINGS_JSON].orEmpty()
+    }
+
+    val recentProjectsJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.RECENT_PROJECTS_JSON].orEmpty()
+    }
+
     suspend fun setRecentFilesJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_FILES_JSON] = rawJson
+        }
+    }
+
+    suspend fun setRecentProjectsJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.RECENT_PROJECTS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setIdeSettingsJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.IDE_SETTINGS_JSON] = rawJson
         }
     }
 

@@ -67,6 +67,8 @@
 -keep class com.example.patchforge.extplugins.acode.** { *; }
 -keep class com.example.patchforge.autopilot.guided.** { *; }
 -keep class com.example.patchforge.composepreview.** { *; }
+-keep class com.example.patchforge.theme.** { *; }
+-keep class com.example.patchforge.settings.** { *; }
 
 # 5b. Stage 14 Native FTP/FTPS (Apache Commons Net) & SFTP (mwiede/jsch)
 -keep class org.apache.commons.net.** { *; }

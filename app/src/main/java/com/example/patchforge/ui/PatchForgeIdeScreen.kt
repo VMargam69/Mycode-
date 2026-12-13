@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,6 +62,7 @@ import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
+import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.patchforge.ui.components.AiPatcherFullScreen
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
 import com.example.patchforge.ui.components.AppLockOverlayScreen
@@ -93,9 +95,13 @@ import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.RemoteServerSheet
 import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
+import com.example.patchforge.ui.components.SettingsHubSheet
 import com.example.patchforge.ui.components.SplashStudioSheet
 import com.example.patchforge.ui.components.SvgStudioSheet
 import com.example.patchforge.ui.components.TerminalTabView
+import com.example.patchforge.ui.components.ThemeStudioSheet
+import com.example.patchforge.ui.components.ToolsHubActionId
+import com.example.patchforge.ui.components.ToolsHubSheet
 import com.example.patchforge.ui.components.WebLivePreviewSheet
 import com.example.patchforge.ui.components.WelcomeTabScreen
 import com.example.patchforge.ui.components.WorkflowPackSheet
@@ -128,6 +134,7 @@ fun PatchForgeIdeScreen(
     var pendingArtifactExportPath by remember { mutableStateOf<String?>(null) }
     var pendingLocalBuildPasswords by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     var pendingSamplePluginExportType by remember { mutableStateOf("web_tool") }
+    var pendingInsertFolderRelPath by remember { mutableStateOf("") }
     var showQuickCreateFileDialog by remember { mutableStateOf(false) }
     var quickCreateFilePath by remember { mutableStateOf("") }
 
@@ -346,6 +353,35 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    // Stage 16: Folder Quick Action `Insert File (Import from Phone)` via zero-permission SAF
+    val insertIntoFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val folderPath = pendingInsertFolderRelPath
+        pendingInsertFolderRelPath = ""
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "imported_file.txt"
+            viewModel.importSingleSafDocumentIntoFolder(folderPath, uri, name)
+        }
+    }
+
+    // Stage 16: Zero-Secret `settings.json` SAF Backup & Restore
+    val backupSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { destUri: Uri? ->
+        if (destUri != null) {
+            viewModel.exportSettingsJsonToUri(destUri)
+        }
+    }
+
+    val restoreSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri: Uri? ->
+        if (sourceUri != null) {
+            viewModel.importSettingsJsonFromUri(sourceUri)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -425,6 +461,20 @@ fun PatchForgeIdeScreen(
                 onOpenAccountAndSecurity = {
                     scope.launch { drawerState.close() }
                     viewModel.openAccountAndSecuritySheet()
+                },
+                onOpenHomeTab = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openWelcomeTab()
+                },
+                onCloseDrawer = { scope.launch { drawerState.close() } },
+                onOpenFolderInTerminal = { folderRel ->
+                    scope.launch { drawerState.close() }
+                    viewModel.openFolderInTerminal(folderRel)
+                },
+                onInsertExternalFileIntoFolder = { folderRel ->
+                    scope.launch { drawerState.close() }
+                    pendingInsertFolderRelPath = folderRel
+                    insertIntoFolderLauncher.launch(arrayOf("*/*"))
                 }
             )
         }
@@ -476,6 +526,9 @@ fun PatchForgeIdeScreen(
                 onOpenWelcomeTab = viewModel::openWelcomeTab,
                 onOpenTerminalTab = { viewModel.openOrCreateTerminalTab(forceNew = false) },
                 onOpenBreadcrumbBrowser = { viewModel.openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER) },
+                onOpenToolsHub = { viewModel.openSheet(ActiveModalSheet.TOOLS_HUB) },
+                onOpenThemeStudio = { viewModel.openSheet(ActiveModalSheet.THEME_STUDIO) },
+                onOpenSettingsHub = { viewModel.openSheet(ActiveModalSheet.SETTINGS_HUB) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
@@ -535,6 +588,9 @@ fun PatchForgeIdeScreen(
                                 onSetupAlpineLinux = viewModel::setupAlpineLinux,
                                 onLaunchAlpineShell = viewModel::openAlpineShellTab,
                                 onUninstallAlpineLinux = viewModel::uninstallAlpineLinux,
+                                terminalThemeId = state.ideSettings.terminalThemeId,
+                                terminalFontSizeSp = state.ideSettings.terminalFontSizeSp,
+                                cursorStyle = state.ideSettings.terminalCursorStyle,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -553,18 +609,25 @@ fun PatchForgeIdeScreen(
                             onCursorChanged = viewModel::onCursorChanged,
                             modifier = Modifier.fillMaxSize(),
                             externalTheme = state.externalPluginStoreState.activeThemeTokens,
-                            externalGrammar = activeExternalGrammar
+                            externalGrammar = activeExternalGrammar,
+                            editorThemeId = state.ideSettings.editorThemeId,
+                            editorFontSizeSp = state.ideSettings.fontSizeSp,
+                            tabSize = state.ideSettings.tabSize,
+                            showSpaces = state.ideSettings.showSpaces,
+                            showIndentGuides = state.ideSettings.showIndentGuides
                         )
                     }
                     else -> {
                         // VS Code / Acode-style Welcome Start Screen (when no tabs open OR Welcome tab active)
                         val installedThemes = state.externalPluginStoreState.installedPlugins
                             .filter { it.enabled && it.pluginType == ExternalPluginType.THEME }
+                        val activePresetName = state.externalPluginStoreState.activeThemeTokens?.themeName
+                            ?: CodeForgeThemePresets.findById(state.ideSettings.appThemeId).displayName
                         WelcomeTabScreen(
-                            activeProjectName = state.activeProject?.name ?: "PatchForge Workspace",
+                            activeProjectName = state.activeProject?.name ?: "CodeForge Workspace",
                             isNativeCppEngineActive = state.isUsingNativeEngine,
                             recentFiles = state.persistedRecentFiles,
-                            activeThemeName = state.externalPluginStoreState.activeThemeTokens?.themeName,
+                            activeThemeName = activePresetName,
                             installedThemePlugins = installedThemes,
                             completedMilestones = state.completedMilestones,
                             guideLanguage = state.guideLanguage,
@@ -579,9 +642,9 @@ fun PatchForgeIdeScreen(
                             onOpenTerminal = { viewModel.openOrCreateTerminalTab(forceNew = false) },
                             onOpenRecentFile = viewModel::openRecentFileEntry,
                             onOpenCommandPalette = { viewModel.openCommandPalette(true) },
-                            onOpenSettings = { viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES) },
+                            onOpenSettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS_HUB) },
                             onApplyThemePlugin = viewModel::applyExternalThemePlugin,
-                            onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
+                            onResetDefaultTheme = { viewModel.syncAllThemesToPreset(CodeForgeThemePresets.DEFAULT_THEME_ID) },
                             onOpenPluginStore = { viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE) },
                             onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.WELCOME_AND_BROWSER) },
                             onOpenAutopilot = { viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB) },
@@ -589,7 +652,7 @@ fun PatchForgeIdeScreen(
                                 when (milestone) {
                                     BeginnerMilestone.IMPORT_PROJECT -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                                     BeginnerMilestone.AI_PATCH -> viewModel.openSheet(ActiveModalSheet.AI_PATCHER)
-                                    BeginnerMilestone.TEST_APK -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                                    BeginnerMilestone.TEST_APK -> viewModel.openSheet(ActiveModalSheet.GUIDED_TEST_APK_WIZARD)
                                     BeginnerMilestone.PLAY_STORE_AAB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                                 }
                             },
@@ -599,6 +662,14 @@ fun PatchForgeIdeScreen(
                             showStepByStepTips = state.showStepByStepTips,
                             dismissedGuideBanners = state.dismissedGuideBanners,
                             onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                            recentProjects = state.persistedRecentProjects,
+                            onOpenRecentProject = viewModel::openRecentProjectEntry,
+                            onRemoveRecentFile = viewModel::removeRecentFileEntry,
+                            onClearAllRecentFiles = viewModel::clearAllRecentFiles,
+                            onRemoveRecentProject = viewModel::removeRecentProjectEntry,
+                            onClearAllRecentProjects = viewModel::clearAllRecentProjects,
+                            onOpenThemeStudio = { viewModel.openSheet(ActiveModalSheet.THEME_STUDIO) },
+                            onOpenToolsHub = { viewModel.openSheet(ActiveModalSheet.TOOLS_HUB) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1019,6 +1090,14 @@ fun PatchForgeIdeScreen(
                             viewModel.dismissSheet()
                             importExternalPluginZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
                         }
+                        IdeCommandId.BACKUP_SETTINGS_JSON -> {
+                            viewModel.dismissSheet()
+                            backupSettingsLauncher.launch("codeforge_settings.json")
+                        }
+                        IdeCommandId.RESTORE_SETTINGS_JSON -> {
+                            viewModel.dismissSheet()
+                            restoreSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        }
                         else -> viewModel.executePaletteCommand(cmdId)
                     }
                 },
@@ -1051,12 +1130,32 @@ fun PatchForgeIdeScreen(
                 onShareActiveFile = {
                     val tab = state.activeTab
                     if (tab != null) {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, tab.fileName)
-                            putExtra(Intent.EXTRA_TEXT, tab.content)
+                        val localFile = viewModel.resolveActiveLocalFile()
+                        val sharedViaProvider = if (localFile != null) {
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    localFile
+                                )
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, tab.fileName)
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
+                                true
+                            }.getOrDefault(false)
+                        } else false
+                        if (!sharedViaProvider) {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, tab.fileName)
+                                putExtra(Intent.EXTRA_TEXT, tab.content)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share ${tab.fileName}"))
                     }
                 },
                 onOpenInSvgStudio = { viewModel.openSheet(ActiveModalSheet.SVG_STUDIO) },
@@ -1080,6 +1179,7 @@ fun PatchForgeIdeScreen(
                 onRenamePairedTag = viewModel::requestRenameTagAtCursor,
                 onOpenQuickBarCustomizer = { viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER) },
                 onOpenLspSettings = { viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS) },
+                lastModifiedEpochMs = viewModel.getActiveFileLastModifiedMs(),
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.FILE_ACTIONS) }
             )
         }
@@ -1456,9 +1556,120 @@ fun PatchForgeIdeScreen(
                 onDismiss = viewModel::dismissSheet
             )
         }
+        ActiveModalSheet.TOOLS_HUB,
+        ActiveModalSheet.THEME_STUDIO,
+        ActiveModalSheet.SETTINGS_HUB -> {
+            Stage16ModalSheetsHost(
+                state = state,
+                viewModel = viewModel,
+                onLaunchBackupSettings = { backupSettingsLauncher.launch("codeforge_settings.json") },
+                onLaunchRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            )
+        }
         ActiveModalSheet.NONE -> Unit
     }
 
+    IdeAuxiliaryOverlaysHost(
+        state = state,
+        viewModel = viewModel,
+        onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) }
+    )
+    }
+}
+
+@Composable
+private fun Stage16ModalSheetsHost(
+    state: com.example.patchforge.ui.state.PatchForgeUiState,
+    viewModel: PatchForgeViewModel,
+    onLaunchBackupSettings: () -> Unit,
+    onLaunchRestoreSettings: () -> Unit
+) {
+    when (state.activeSheet) {
+        ActiveModalSheet.TOOLS_HUB -> {
+            ToolsHubSheet(
+                guideLanguage = state.guideLanguage,
+                onDismiss = viewModel::dismissSheet,
+                onSelectAction = { actionId ->
+                    when (actionId) {
+                        ToolsHubActionId.AI_PATCHER -> viewModel.openSheet(ActiveModalSheet.AI_PATCHER)
+                        ToolsHubActionId.COMMAND_PALETTE -> viewModel.openCommandPalette(true)
+                        ToolsHubActionId.SPLIT_SELECT_PARTS -> viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS)
+                        ToolsHubActionId.QUICK_SYMBOL_CUSTOMIZER -> viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER)
+                        ToolsHubActionId.LSP_SETTINGS -> viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS)
+                        ToolsHubActionId.GUIDED_TEST_APK -> viewModel.openGuidedTestApkWizard()
+                        ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
+                        ToolsHubActionId.PRO_BUILD_DASHBOARD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                        ToolsHubActionId.LIVE_LOGCAT -> viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER)
+                        ToolsHubActionId.RELEASE_HELPER -> viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER)
+                        ToolsHubActionId.BUILD_FEATURES -> viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES)
+                        ToolsHubActionId.SMART_PREVIEW -> {
+                            viewModel.dismissSheet()
+                            viewModel.openSmartPreviewForActiveTab()
+                        }
+                        ToolsHubActionId.SVG_STUDIO -> viewModel.openSheet(ActiveModalSheet.SVG_STUDIO)
+                        ToolsHubActionId.APP_ICON_GENERATOR -> viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR)
+                        ToolsHubActionId.SPLASH_STUDIO -> viewModel.openSheet(ActiveModalSheet.SPLASH_STUDIO)
+                        ToolsHubActionId.GITHUB_LIVE_WORKSPACE -> viewModel.openGitHubLiveWorkspace()
+                        ToolsHubActionId.REMOTE_FTP_SFTP -> viewModel.openRemoteServerSheet()
+                        ToolsHubActionId.PLUGIN_STORE -> viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE)
+                        ToolsHubActionId.WORKFLOW_PACKS -> viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS)
+                        ToolsHubActionId.FEATURE_STORE -> viewModel.openSheet(ActiveModalSheet.FEATURE_STORE)
+                        ToolsHubActionId.TERMINAL_ALPINE -> {
+                            viewModel.dismissSheet()
+                            viewModel.openOrCreateTerminalTab(forceNew = false)
+                        }
+                        ToolsHubActionId.RUNNING_PROCESSES -> viewModel.openSheet(ActiveModalSheet.RUNNING_PROCESSES)
+                        ToolsHubActionId.APP_LOCK_SECURITY -> viewModel.openAccountAndSecuritySheet()
+                        ToolsHubActionId.THEME_STUDIO -> viewModel.openSheet(ActiveModalSheet.THEME_STUDIO)
+                        ToolsHubActionId.SETTINGS_HUB -> viewModel.openSheet(ActiveModalSheet.SETTINGS_HUB)
+                        ToolsHubActionId.STEP_BY_STEP_GUIDES -> {
+                            viewModel.dismissSheet()
+                            viewModel.openGuide(GuideScreenId.TOOLS_HUB_AND_SEARCH)
+                        }
+                    }
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.TOOLS_HUB_AND_SEARCH) }
+            )
+        }
+        ActiveModalSheet.THEME_STUDIO -> {
+            ThemeStudioSheet(
+                appThemeId = state.ideSettings.appThemeId,
+                editorThemeId = state.ideSettings.editorThemeId,
+                terminalThemeId = state.ideSettings.terminalThemeId,
+                terminalCursorStyle = state.ideSettings.terminalCursorStyle,
+                guideLanguage = state.guideLanguage,
+                onSelectAppTheme = viewModel::setAppThemePreset,
+                onSelectEditorTheme = viewModel::setEditorThemePreset,
+                onSelectTerminalTheme = viewModel::setTerminalThemePreset,
+                onSyncAllThemes = viewModel::syncAllThemesToPreset,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.THEME_STUDIO_AND_SETTINGS) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.SETTINGS_HUB -> {
+            SettingsHubSheet(
+                settings = state.ideSettings,
+                onUpdateSettings = viewModel::updateIdeSettings,
+                onOpenThemeStudio = { viewModel.openSheet(ActiveModalSheet.THEME_STUDIO) },
+                onResetDismissedGuideBanners = viewModel::resetDismissedGuideBanners,
+                onBackupSettingsViaSaf = onLaunchBackupSettings,
+                onRestoreSettingsViaSaf = onLaunchRestoreSettings,
+                onApplyEditedJson = viewModel::applyEditedSettingsJson,
+                onRestoreDefaults = viewModel::restoreDefaultIdeSettings,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.THEME_STUDIO_AND_SETTINGS) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun IdeAuxiliaryOverlaysHost(
+    state: com.example.patchforge.ui.state.PatchForgeUiState,
+    viewModel: PatchForgeViewModel,
+    onCopyToClipboard: (String) -> Unit
+) {
     // Stage 12: Inline Color Chip Quick Picker Dialog (Atomic Undo replacement)
     state.pendingColorChipEdit?.let { chip ->
         val initR = ((chip.argb shr 16) and 0xFF).toFloat()
@@ -1556,9 +1767,7 @@ fun PatchForgeIdeScreen(
             readActiveFileContent = { viewModel.uiState.value.activeTab?.content.orEmpty() },
             writeActiveFileContent = { newText -> viewModel.replaceActiveTabContentFromPluginBridge(newText) },
             onShowToast = { msg -> viewModel.showMessage(msg) },
-            onCopyToClipboard = { text ->
-                clipboardManager.setText(AnnotatedString(text))
-            },
+            onCopyToClipboard = onCopyToClipboard,
             onDismiss = viewModel::dismissExternalWebToolPlugin
         )
     }
@@ -1649,7 +1858,6 @@ fun PatchForgeIdeScreen(
             onToggleShowStepByStepTips = viewModel::setShowStepByStepTips,
             onResetDismissedTips = viewModel::resetDismissedGuideBanners
         )
-    }
     }
 }
 

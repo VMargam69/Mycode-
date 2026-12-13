@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -77,6 +78,9 @@ import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val SMART_COLOR_SWATCHES = listOf(
     Triple(99, 102, 241),   // Electric Indigo
@@ -126,12 +130,14 @@ fun FileActionsSheet(
     onRenamePairedTag: (() -> Unit)? = null,
     onOpenQuickBarCustomizer: (() -> Unit)? = null,
     onOpenLspSettings: (() -> Unit)? = null,
-    onOpenGuide: () -> Unit = {}
+    onOpenGuide: () -> Unit = {},
+    lastModifiedEpochMs: Long = 0L
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showPropertiesDialog by remember { mutableStateOf(false) }
     var renameInput by remember(activeTab?.fileName) { mutableStateOf(activeTab?.fileName.orEmpty()) }
 
     // Smart Color Picker RGB state
@@ -375,6 +381,12 @@ fun FileActionsSheet(
                             renameInput = activeTab.fileName
                             showRenameDialog = true
                         }
+                    )
+                    PowerToolChip(
+                        icon = Icons.Default.Info,
+                        label = "File Properties",
+                        tag = "power_tool_properties",
+                        onClick = { showPropertiesDialog = true }
                     )
                     PowerToolChip(
                         icon = Icons.Default.Share,
@@ -662,6 +674,58 @@ fun FileActionsSheet(
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showPropertiesDialog && activeTab != null) {
+        val charCount = activeTab.content.length
+        val formattedDate = remember(lastModifiedEpochMs) {
+            if (lastModifiedEpochMs > 0L) {
+                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(lastModifiedEpochMs))
+            } else {
+                "In memory (unsaved / remote)"
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showPropertiesDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("File Properties", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PropertyDetailRow("File Name", activeTab.fileName)
+                    PropertyDetailRow("Relative Path", activeTab.relativePath)
+                    PropertyDetailRow("Language Mode", activeLanguageDisplayName ?: activeTab.language.displayName)
+                    PropertyDetailRow("File Size", "$byteSize bytes (${ToolchainManager.formatBytes(byteSize)})")
+                    PropertyDetailRow("Line Count", "$lineCount")
+                    PropertyDetailRow("Characters", "$charCount")
+                    PropertyDetailRow("Encoding", "UTF-8 (NFC / Odia Safe)")
+                    PropertyDetailRow("Line Ending", if (currentEol == NewLineMode.CRLF) "CRLF (Windows)" else "LF (Unix)")
+                    PropertyDetailRow("Last Modified", formattedDate)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showPropertiesDialog = false },
+                    modifier = Modifier.testTag("file_properties_ok_button")
+                ) { Text("Close") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PropertyDetailRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = JetBrainsMonoFamily,
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

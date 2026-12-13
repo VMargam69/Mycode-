@@ -50,7 +50,12 @@ enum class IdeCommandId {
     SETUP_ALPINE_LINUX,
     FORMAT_WITH_PLUGIN,
     PREVIEW_COMPOSE_WIREFRAME,
-    OPEN_GUIDED_TEST_APK
+    OPEN_GUIDED_TEST_APK,
+    OPEN_TOOLS_HUB,
+    OPEN_THEME_STUDIO,
+    OPEN_SETTINGS_HUB,
+    BACKUP_SETTINGS_JSON,
+    RESTORE_SETTINGS_JSON
 }
 
 @Immutable
@@ -371,6 +376,36 @@ object CommandPaletteMatcher {
             title = "Guided 1-Click Test APK",
             subtitle = "4-step beginner wizard: GitHub Login -> Private Repo -> Live Build -> Install APK",
             keywords = "guided 1 click test apk wizard build install github actions beginner"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_TOOLS_HUB,
+            title = "Tools Hub",
+            subtitle = "Searchable 5-category hub for AI, Build, Preview, Cloud/Plugins & System tools",
+            keywords = "tools hub menu beginner all features search"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_THEME_STUDIO,
+            title = "Theme Studio",
+            subtitle = "Customize App, Editor & Terminal palettes independently with live preview",
+            keywords = "theme studio dark light amoled dracula nord gruvbox one dark colors"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_SETTINGS_HUB,
+            title = "Settings Hub",
+            subtitle = "Categorized Appearance, Editor, Terminal, Guides & settings.json backup",
+            keywords = "settings preferences autosave font tab size cursor"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.BACKUP_SETTINGS_JSON,
+            title = "Backup Settings",
+            subtitle = "Export safe non-secret IDE settings to settings.json via Android SAF",
+            keywords = "backup export settings json preferences"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.RESTORE_SETTINGS_JSON,
+            title = "Restore Settings",
+            subtitle = "Import and validate IDE settings from a settings.json backup file",
+            keywords = "restore import settings json preferences"
         )
     )
 

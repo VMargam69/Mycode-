@@ -48,7 +48,9 @@ enum class GuideScreenId {
     REMOTE_FTP_SFTP,
     ACODE_COMPAT_PLUGINS,
     GUIDED_TEST_APK_WIZARD,
-    COMPOSE_WIREFRAME_PREVIEW
+    COMPOSE_WIREFRAME_PREVIEW,
+    TOOLS_HUB_AND_SEARCH,
+    THEME_STUDIO_AND_SETTINGS
 }
 
 enum class BeginnerMilestone(
@@ -1217,6 +1219,66 @@ object StepByStepGuideCatalog {
                     "Run Real Logic & Animations via 1-Click Test APK",
                     "ଏହା ଏକ ଦ୍ରୁତ ଅଫଲାଇନ୍ ଷ୍ଟାଟିକ୍ ୱାୟାରଫ୍ରେମ୍। ଅସଲି ଆନିମେସନ୍, C++ ଇଞ୍ଜିନ୍ ଓ ବଟନ୍ ଲଜିକ୍ ପରୀକ୍ଷା କରିବାକୁ ହେଡର୍‌ରେ ଥିବା '🚀 1-Click Test APK' ବଟନ୍ ଦବାନ୍ତୁ।",
                     "This preview is a fast offline static layout wireframe. Tap '🚀 1-Click Test APK' in the header whenever you want to test real animations, state logic, and C++ code on your phone."
+                )
+            )
+        ),
+        GuideScreenId.TOOLS_HUB_AND_SEARCH to ScreenGuide(
+            screenId = GuideScreenId.TOOLS_HUB_AND_SEARCH,
+            titleOdia = "ଟୁଲ୍ସ ହବ୍ ଓ ଫାଇଲ୍ ସର୍ଚ୍ଚ ଗାଇଡ୍",
+            titleEn = "Tools Hub & Clean Search in Files",
+            summaryOdia = "୫ଟି ସରଳ ବିଭାଗରେ ଆପ୍‌ର ସବୁ ଫିଚର୍ ଖୋଜନ୍ତୁ ଏବଂ ପୂରା ପ୍ରୋଜେକ୍ଟରେ 1-ସେକେଣ୍ଡରେ କୋଡ୍ ସର୍ଚ୍ଚ ଓ ରିପ୍ଲେସ୍ କରନ୍ତୁ।",
+            summaryEn = "Find any IDE tool in 5 clear categories and search/replace cleanly across all workspace files with IDX fast search.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ବଟମ୍-ଟୁ-ଟପ୍ Home ଓ Tools Hub",
+                    "Top Home Icon & 5-Category Tools Hub",
+                    "ଡ୍ରୟର୍‌ର ସବୁଠୁ ଉପରେ ଥିବା Home (🏠) ଆଇକନ୍ ଦବାଇଲେ ଖୋଲା ଥିବା ଟ୍ୟାବ୍ ବନ୍ଦ ନ ହୋଇ Welcome ସ୍କ୍ରିନ୍ ଖୋଲିବ। Tools ଆଇକନ୍ ଦବାଇଲେ ୫ଟି ବିଭାଗରେ ସବୁ ଟୁଲ୍ ମିଳିବ।",
+                    "Tap the top Home icon in the left rail to open Welcome Home without closing open tabs. Tap the Tools icon to browse all IDE tools grouped into 5 searchable categories."
+                ),
+                GuideStep(
+                    2,
+                    "ସଫା Search in files ଓ IDX ଚିପ୍",
+                    "Clean Collapsible Search with aA / a-z / .* / IDX",
+                    "ସର୍ଚ୍ଚ ବକ୍ସ ତଳେ ଥିବା aA (ବଡ଼/ଛୋଟ ଅକ୍ଷର), a-z (ପୂରା ଶବ୍ଦ), .* (Regex) ଓ IDX (ଦ୍ରୁତ ସର୍ଚ୍ଚ) ଚିପ୍ ବ୍ୟବହାର କରନ୍ତୁ। Replace ଓ Exclude/Include ଦରକାର ହେଲେ ହିଁ ଖୋଲନ୍ତୁ।",
+                    "Use the compact aA (Case), a-z (Whole Word), .* (Regex), and IDX (Fast Indexed Search) chips below Search. Expand Replace or Exclude/Include only when needed."
+                ),
+                GuideStep(
+                    3,
+                    "ଫୋଲ୍ଡର୍ ଶର୍ଟକଟ୍ ଓ ଫାଇଲ୍ ସେୟାର୍",
+                    "Folder Quick Actions, Properties & Android Share",
+                    "ଯେକୌଣସି ଫୋଲ୍ଡର୍‌କୁ ଦବାଇ ରଖିଲେ 'Open in Terminal', 'Insert File' ଓ 'Collapse All' ମିଳିବ। File Actions ରେ 'File Properties' ଓ 'Share' ଦ୍ୱାରା ଫାଇଲ୍ ପଠାନ୍ତୁ।",
+                    "Long-press any folder in Explorer for Open in Terminal, Insert File, and Collapse All. Use File Actions -> File Properties to inspect details or Share to send files safely."
+                )
+            )
+        ),
+        GuideScreenId.THEME_STUDIO_AND_SETTINGS to ScreenGuide(
+            screenId = GuideScreenId.THEME_STUDIO_AND_SETTINGS,
+            titleOdia = "ଥିମ୍ ଷ୍ଟୁଡିଓ ଓ ସେଟିଂସ୍ ବ୍ୟାକଅପ୍ (settings.json)",
+            titleEn = "Theme Studio & Settings Backup (settings.json)",
+            summaryOdia = "App, Editor ଓ Terminal ପାଇଁ ଅଲଗା ଅଲଗା ଥିମ୍ ବାଛନ୍ତୁ ଏବଂ ସୁରକ୍ଷିତ ଭାବେ settings.json ବ୍ୟାକଅପ୍ କିମ୍ବା ରିଷ୍ଟୋର୍ କରନ୍ତୁ।",
+            summaryEn = "Pick independent palettes for App, Editor, and Terminal with live preview, and safely back up or restore your IDE settings as JSON.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "୩-ଟ୍ୟାବ୍ ଥିମ୍ ଷ୍ଟୁଡିଓ (App | Editor | Terminal)",
+                    "3-Tab Theme Studio with Live Preview",
+                    "Deep Obsidian, AMOLED Black, One Dark, Dracula, Nord, Gruvbox ଓ Clean Light ରୁ ନିଜ ପସନ୍ଦର ଥିମ୍ ବାଛନ୍ତୁ। ଚାହିଁଲେ 1-ଟ୍ୟାପ୍ 'Sync All' ଦବାଇ ସବୁଥିରେ ଏକା ରଙ୍ଗ ଲାଗୁ କରନ୍ତୁ।",
+                    "Choose from 7 curated themes including Deep Obsidian, AMOLED Black, and high-contrast Clean Light. Switch App, Editor, and Terminal independently or tap 'Sync All'."
+                ),
+                GuideStep(
+                    2,
+                    "ଅଟୋସେଭ୍, ଫଣ୍ଟ ସାଇଜ୍ ଓ କର୍ସର୍ ଷ୍ଟାଇଲ୍",
+                    "Autosave, Font Size, Tab Size & Terminal Cursor",
+                    "Settings Hub ରେ Autosave, Format on Save, Word Wrap, Font Size (10–28sp), Tab Size (2/4/8) ଏବଂ Terminal Cursor (Block/Underline/Bar) ତୁରନ୍ତ ସେଟ୍ କରନ୍ତୁ।",
+                    "Configure Autosave, Format on Save, Word Wrap, Editor/Terminal font sizes, Tab Size, Whitespace markers, Indent Guides, and Terminal Cursor style live."
+                ),
+                GuideStep(
+                    3,
+                    "ସୁରକ୍ଷିତ settings.json ବ୍ୟାକଅପ୍ ଓ ରିଷ୍ଟୋର୍",
+                    "Zero-Secret settings.json Backup, Edit & Restore",
+                    "Backup ଦବାଇ ନିଜ ସେଟିଂସ୍ ସେଭ୍ କରନ୍ତୁ କିମ୍ବା 'Edit settings.json' ରେ ସିଧା ଏଡିଟ୍ କରନ୍ତୁ। GitHub PAT, ପାସୱାର୍ଡ ଓ App Lock PIN କେବେ ବି settings.json ରେ ଯାଏ ନାହିଁ।",
+                    "Export or import settings.json via Android storage, or edit JSON directly with live validation. GitHub PATs, FTP/SFTP passwords, SSH keys, and App Lock PINs are never exported."
                 )
             )
         )

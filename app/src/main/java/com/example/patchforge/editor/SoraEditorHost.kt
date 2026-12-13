@@ -17,6 +17,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.patchforge.extplugins.ExternalGrammarSpec
 import com.example.patchforge.extplugins.ExternalThemeTokens
+import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.patchforge.workspace.CodeLanguage
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -63,7 +64,12 @@ fun SoraEditorHost(
     onCursorChanged: (line1Based: Int, col1Based: Int, totalLines: Int) -> Unit,
     modifier: Modifier = Modifier,
     externalTheme: ExternalThemeTokens? = null,
-    externalGrammar: ExternalGrammarSpec? = null
+    externalGrammar: ExternalGrammarSpec? = null,
+    editorThemeId: String = CodeForgeThemePresets.DEFAULT_THEME_ID,
+    editorFontSizeSp: Int = 14,
+    tabSize: Int = 4,
+    showSpaces: Boolean = false,
+    showIndentGuides: Boolean = true
 ) {
     val context = LocalContext.current
     val jetBrainsMono = remember(context) {
@@ -130,9 +136,27 @@ fun SoraEditorHost(
         }
     }
 
-    // Apply external theme plugin live (or reset to Deep Obsidian default when null)
-    LaunchedEffect(externalTheme) {
-        codeEditor.colorScheme = PatchForgeEditorColorScheme(externalTheme)
+    // Apply Editor Theme Studio palette or external theme plugin live without losing cursor/undo
+    LaunchedEffect(externalTheme, editorThemeId) {
+        codeEditor.colorScheme = PatchForgeEditorColorScheme(
+            externalTheme = externalTheme,
+            editorThemeId = editorThemeId
+        )
+        codeEditor.invalidate()
+    }
+
+    // Apply live Editor preferences (font size, tab size, show spaces, indent guides)
+    LaunchedEffect(editorFontSizeSp, tabSize, showSpaces, showIndentGuides) {
+        codeEditor.setTextSize(editorFontSizeSp.coerceIn(10, 28).toFloat())
+        codeEditor.tabWidth = tabSize.coerceIn(2, 8)
+        codeEditor.nonPrintablePaintingFlags = if (showSpaces) {
+            CodeEditor.FLAG_DRAW_WHITESPACE_LEADING or
+                CodeEditor.FLAG_DRAW_WHITESPACE_INNER or
+                CodeEditor.FLAG_DRAW_WHITESPACE_TRAILING
+        } else {
+            0
+        }
+        codeEditor.isBlockLineEnabled = showIndentGuides
         codeEditor.invalidate()
     }
 

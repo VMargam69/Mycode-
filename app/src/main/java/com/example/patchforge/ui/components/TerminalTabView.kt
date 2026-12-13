@@ -64,8 +64,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.patchforge.alpine.AlpineEnvironmentState
 import com.example.patchforge.alpine.AlpineInstallStage
+import com.example.patchforge.settings.TerminalCursorStyle
 import com.example.patchforge.terminal.TerminalOutputLine
 import com.example.patchforge.terminal.TerminalSessionUiState
+import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.BadgeCpp
 import com.example.ui.theme.CrimsonError
@@ -104,12 +106,26 @@ fun TerminalTabView(
     onCopyLogsForGemini: () -> Unit,
     onNewTerminalTab: () -> Unit,
     onOpenHelpGuide: () -> Unit,
+    terminalThemeId: String = CodeForgeThemePresets.DEFAULT_THEME_ID,
+    terminalFontSizeSp: Int = 13,
+    cursorStyle: TerminalCursorStyle = TerminalCursorStyle.BLOCK,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
     var commandDraft by remember(session.sessionId) { mutableStateOf("") }
     var ctrlArmed by remember(session.sessionId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val termPalette = remember(terminalThemeId) { CodeForgeThemePresets.findById(terminalThemeId).terminal }
+    val termBg = Color(termPalette.background)
+    val termHeaderSurface = Color(termPalette.headerSurface)
+    val termInputSurface = Color(termPalette.inputSurface)
+    val termDivider = Color(termPalette.divider)
+    val termFg = Color(termPalette.foreground)
+    val termSecondary = Color(termPalette.secondaryText)
+    val termPromptAccent = Color(termPalette.promptAccent)
+    val termCursorColor = Color(termPalette.cursorColor)
+    val termChipSurface = Color(termPalette.chipSurface)
+    val safeFontSizeSp = terminalFontSizeSp.coerceIn(10, 24)
 
     LaunchedEffect(session.lines.size) {
         if (session.lines.isNotEmpty()) {
@@ -129,14 +145,14 @@ fun TerminalTabView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(termBg)
             .navigationBarsPadding()
             .imePadding()
             .testTag("terminal_tab_view_${session.sessionId}")
     ) {
         // Compact Terminal Subheader Bar
         Surface(
-            color = SlateSurface,
+            color = termHeaderSurface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -160,7 +176,7 @@ fun TerminalTabView(
                             append(session.pid?.toString() ?: "—")
                             if (!session.isRunning) append(" (Exited)")
                         },
-                        color = TextPrimary,
+                        color = termFg,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -168,7 +184,7 @@ fun TerminalTabView(
                     )
                     Text(
                         text = session.workingDir,
-                        color = TextMuted,
+                        color = termSecondary,
                         fontSize = 10.sp,
                         fontFamily = JetBrainsMonoFamily,
                         maxLines = 1,
@@ -371,44 +387,63 @@ fun TerminalTabView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(ObsidianBg)
+                .background(termBg)
                 .padding(horizontal = 10.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items(session.lines, key = { it.id }) { line ->
-                TerminalOutputLineRow(line = line)
+                TerminalOutputLineRow(
+                    line = line,
+                    defaultForeground = termFg,
+                    fontSizeSp = safeFontSizeSp
+                )
             }
         }
 
-        HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+        HorizontalDivider(color = termDivider, thickness = 1.dp)
 
-        // Command Input Row
+        // Command Input Row with live Cursor Style indicator
+        val cursorGlyph = when (cursorStyle) {
+            TerminalCursorStyle.BLOCK -> "█"
+            TerminalCursorStyle.UNDERLINE -> "_"
+            TerminalCursorStyle.BAR -> "│"
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SlateSurfaceLow)
+                .background(termInputSurface)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = if (ctrlArmed) "CTRL$" else "$",
-                color = if (ctrlArmed) AmberAccent else EmeraldAccent,
+                color = if (ctrlArmed) Color(termPalette.accentWarn) else termPromptAccent,
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+                fontSize = safeFontSizeSp.sp
             )
             Box(modifier = Modifier.weight(1f)) {
                 if (commandDraft.isEmpty()) {
-                    Text(
-                        text = "Enter shell command (ls, pwd, sh, java -version)…",
-                        color = TextMuted,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = cursorGlyph,
+                            color = termCursorColor,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = safeFontSizeSp.sp
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Enter shell command (ls, pwd, sh, java -version)…",
+                            color = termSecondary.copy(alpha = 0.7f),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = (safeFontSizeSp - 0.5f).coerceAtLeast(10f).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 BasicTextField(
                     value = commandDraft,
@@ -428,11 +463,11 @@ fun TerminalTabView(
                     },
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = TextPrimary,
+                        color = termFg,
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 13.sp
+                        fontSize = safeFontSizeSp.sp
                     ),
-                    cursorBrush = SolidColor(ElectricIndigo),
+                    cursorBrush = SolidColor(termCursorColor),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submitCurrentCommand() }),
                     modifier = Modifier
@@ -519,11 +554,15 @@ fun TerminalTabView(
 }
 
 @Composable
-private fun TerminalOutputLineRow(line: TerminalOutputLine) {
-    val annotated = remember(line.id) {
+private fun TerminalOutputLineRow(
+    line: TerminalOutputLine,
+    defaultForeground: Color = TextPrimary,
+    fontSizeSp: Int = 12
+) {
+    val annotated = remember(line.id, defaultForeground) {
         buildAnnotatedString {
             line.spans.forEach { span ->
-                val color = span.fgArgb?.let { Color(it) } ?: TextPrimary
+                val color = span.fgArgb?.let { Color(it) } ?: defaultForeground
                 withStyle(
                     SpanStyle(
                         color = color,
@@ -538,8 +577,8 @@ private fun TerminalOutputLineRow(line: TerminalOutputLine) {
     Text(
         text = annotated,
         fontFamily = JetBrainsMonoFamily,
-        fontSize = 12.sp,
-        lineHeight = 16.5.sp,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 4.5f).sp,
         modifier = Modifier.fillMaxWidth()
     )
 }

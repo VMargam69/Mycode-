@@ -3,6 +3,7 @@ package com.example.patchforge.editor
 import android.graphics.Color
 import com.example.patchforge.extplugins.ExternalGrammarSpec
 import com.example.patchforge.extplugins.ExternalThemeTokens
+import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.patchforge.workspace.CodeLanguage
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
@@ -13,45 +14,48 @@ import io.github.rosemoe.sora.lang.styling.TextStyle
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
 /**
- * Custom Dark IDE color scheme matching PatchForge's Obsidian/Cyan/Emerald palette,
- * with live override support for Stage 10 external `theme.json` plugins.
+ * Custom IDE color scheme supporting all 7 built-in Stage 16 Theme Studio editor palettes
+ * (with Deep Obsidian default) plus live override for Stage 10 external `theme.json` plugins.
  */
 class PatchForgeEditorColorScheme(
-    externalTheme: ExternalThemeTokens? = null
-) : EditorColorScheme(true) {
+    externalTheme: ExternalThemeTokens? = null,
+    editorThemeId: String = CodeForgeThemePresets.DEFAULT_THEME_ID
+) : EditorColorScheme(CodeForgeThemePresets.findById(editorThemeId).isDark) {
     init {
+        val preset = CodeForgeThemePresets.findById(editorThemeId).editor
         applyDefault()
-        setColor(WHOLE_BACKGROUND, externalTheme?.canvas ?: Color.parseColor("#0B0F17"))
-        setColor(LINE_NUMBER_BACKGROUND, externalTheme?.surface ?: Color.parseColor("#0F1420"))
-        setColor(LINE_NUMBER_PANEL, externalTheme?.surface ?: Color.parseColor("#1A2233"))
-        setColor(LINE_NUMBER_PANEL_TEXT, externalTheme?.text ?: Color.parseColor("#F1F5F9"))
-        setColor(LINE_NUMBER, externalTheme?.comment ?: Color.parseColor("#64748B"))
-        setColor(LINE_NUMBER_CURRENT, externalTheme?.keyword ?: Color.parseColor("#818CF8"))
-        setColor(LINE_DIVIDER, Color.parseColor("#263248"))
-        setColor(CURRENT_LINE, externalTheme?.lineHighlight ?: Color.parseColor("#131926"))
-        setColor(TEXT_NORMAL, externalTheme?.text ?: Color.parseColor("#F1F5F9"))
-        setColor(SELECTION_INSERT, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
-        setColor(SELECTION_HANDLE, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
-        setColor(SELECTED_TEXT_BACKGROUND, externalTheme?.selection ?: Color.parseColor("#283066"))
-        setColor(MATCHED_TEXT_BACKGROUND, Color.parseColor("#3E2806"))
-        setColor(SCROLL_BAR_THUMB, Color.parseColor("#2E3B54"))
-        setColor(SCROLL_BAR_THUMB_PRESSED, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
-        setColor(SCROLL_BAR_TRACK, externalTheme?.canvas ?: Color.parseColor("#0B0F17"))
-        setColor(BLOCK_LINE, Color.parseColor("#263248"))
-        setColor(BLOCK_LINE_CURRENT, externalTheme?.keyword ?: Color.parseColor("#6366F1"))
+        setColor(WHOLE_BACKGROUND, externalTheme?.canvas ?: preset.backgroundArgb)
+        setColor(LINE_NUMBER_BACKGROUND, externalTheme?.surface ?: preset.gutterBackgroundArgb)
+        setColor(LINE_NUMBER_PANEL, externalTheme?.surface ?: preset.gutterBackgroundArgb)
+        setColor(LINE_NUMBER_PANEL_TEXT, externalTheme?.text ?: preset.textArgb)
+        setColor(LINE_NUMBER, externalTheme?.comment ?: preset.gutterTextArgb)
+        setColor(LINE_NUMBER_CURRENT, externalTheme?.keyword ?: preset.gutterCurrentLineArgb)
+        setColor(LINE_DIVIDER, preset.dividerArgb)
+        setColor(CURRENT_LINE, externalTheme?.lineHighlight ?: preset.currentLineArgb)
+        setColor(TEXT_NORMAL, externalTheme?.text ?: preset.textArgb)
+        setColor(SELECTION_INSERT, externalTheme?.keyword ?: preset.gutterCurrentLineArgb)
+        setColor(SELECTION_HANDLE, externalTheme?.keyword ?: preset.gutterCurrentLineArgb)
+        setColor(SELECTED_TEXT_BACKGROUND, externalTheme?.selection ?: preset.selectionArgb)
+        setColor(MATCHED_TEXT_BACKGROUND, preset.matchedTextArgb)
+        setColor(SCROLL_BAR_THUMB, preset.dividerArgb)
+        setColor(SCROLL_BAR_THUMB_PRESSED, externalTheme?.keyword ?: preset.gutterCurrentLineArgb)
+        setColor(SCROLL_BAR_TRACK, externalTheme?.canvas ?: preset.backgroundArgb)
+        setColor(BLOCK_LINE, preset.dividerArgb)
+        setColor(BLOCK_LINE_CURRENT, externalTheme?.keyword ?: preset.gutterCurrentLineArgb)
+        setColor(NON_PRINTABLE_CHAR, preset.gutterTextArgb)
 
         // Syntax token colors
-        setColor(KEYWORD, externalTheme?.keyword ?: Color.parseColor("#C084FC"))
-        setColor(OPERATOR, externalTheme?.operator ?: Color.parseColor("#38BDF8"))
-        setColor(LITERAL, externalTheme?.string ?: Color.parseColor("#34D399"))
-        setColor(COMMENT, externalTheme?.comment ?: Color.parseColor("#64748B"))
-        setColor(ANNOTATION, externalTheme?.number ?: Color.parseColor("#F59E0B"))
-        setColor(FUNCTION_NAME, externalTheme?.functionName ?: Color.parseColor("#60A5FA"))
-        setColor(IDENTIFIER_NAME, externalTheme?.text ?: Color.parseColor("#E6EDF3"))
-        setColor(IDENTIFIER_VAR, externalTheme?.number ?: Color.parseColor("#FBBF24"))
-        setColor(ATTRIBUTE_NAME, externalTheme?.operator ?: Color.parseColor("#7DD3FC"))
-        setColor(ATTRIBUTE_VALUE, externalTheme?.string ?: Color.parseColor("#34D399"))
-        setColor(HTML_TAG, externalTheme?.keyword ?: Color.parseColor("#F472B6"))
+        setColor(KEYWORD, externalTheme?.keyword ?: preset.keywordArgb)
+        setColor(OPERATOR, externalTheme?.operator ?: preset.operatorArgb)
+        setColor(LITERAL, externalTheme?.string ?: preset.stringArgb)
+        setColor(COMMENT, externalTheme?.comment ?: preset.commentArgb)
+        setColor(ANNOTATION, externalTheme?.number ?: preset.numberArgb)
+        setColor(FUNCTION_NAME, externalTheme?.functionName ?: preset.functionNameArgb)
+        setColor(IDENTIFIER_NAME, externalTheme?.text ?: preset.textArgb)
+        setColor(IDENTIFIER_VAR, externalTheme?.number ?: preset.numberArgb)
+        setColor(ATTRIBUTE_NAME, externalTheme?.operator ?: preset.operatorArgb)
+        setColor(ATTRIBUTE_VALUE, externalTheme?.string ?: preset.stringArgb)
+        setColor(HTML_TAG, externalTheme?.keyword ?: preset.htmlTagArgb)
     }
 }
 

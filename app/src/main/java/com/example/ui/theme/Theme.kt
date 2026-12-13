@@ -1,47 +1,20 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-
-private val PatchForgeDarkColorScheme = darkColorScheme(
-    primary = ElectricIndigoLight,
-    onPrimary = OnElectricIndigo,
-    primaryContainer = DeepIndigoContainer,
-    onPrimaryContainer = ElectricIndigoLight,
-    secondary = EmeraldAccent,
-    onSecondary = OnEmerald,
-    secondaryContainer = DeepEmeraldContainer,
-    onSecondaryContainer = EmeraldAccent,
-    tertiary = AmberAccent,
-    onTertiary = OnAmber,
-    tertiaryContainer = DeepAmberContainer,
-    onTertiaryContainer = AmberAccent,
-    error = CrimsonError,
-    onError = OnCrimson,
-    errorContainer = DeepCrimsonContainer,
-    onErrorContainer = CrimsonError,
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = SlateSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = SlateSurfaceContainer,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = ObsidianBg,
-    surfaceContainerLow = SlateSurfaceLow,
-    surfaceContainer = SlateSurfaceContainer,
-    surfaceContainerHigh = SlateSurfaceHigh,
-    surfaceContainerHighest = SlateSurfaceHighest,
-    outline = TextMuted,
-    outlineVariant = HairlineBorder
-)
+import androidx.compose.runtime.remember
+import com.example.patchforge.theme.CodeForgeThemePresets
 
 @Composable
 fun PatchForgeTheme(
+    appThemeId: String = CodeForgeThemePresets.DEFAULT_THEME_ID,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = remember(appThemeId) {
+        CodeForgeThemePresets.findById(appThemeId).app.toMaterial3ColorScheme()
+    }
     MaterialTheme(
-        colorScheme = PatchForgeDarkColorScheme,
+        colorScheme = colorScheme,
         typography = Typography,
         content = content
     )
