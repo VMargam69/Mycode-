@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
@@ -85,6 +86,8 @@ import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldAccent
@@ -202,7 +205,7 @@ fun AiPatcherFullScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "AI Patcher",
+                                        text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_TITLE, guideLanguage),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -228,7 +231,7 @@ fun AiPatcherFullScreen(
                                 // Tappable Target File Pill
                                 val displayTarget = selectedChunk?.targetFilePath
                                     ?: activeWorkspaceFilePath
-                                    ?: if (bilingualOdiaEnabled) "ଫାଇଲ୍ ବାଛନ୍ତୁ..." else "Select target file..."
+                                    ?: IdeUiStrings.text(IdeStrKey.AI_PATCHER_SELECT_FILE, guideLanguage)
                                 Surface(
                                     onClick = { if (allWorkspacePaths.isNotEmpty()) showTargetFilePicker = true },
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -297,19 +300,32 @@ fun AiPatcherFullScreen(
                     }
                 }
 
-                // === Scrollable Full-Page Body ===
+                // === Main Body (Flexible full-height paste view when 0 chunks; scrollable workspace when chunks extracted) ===
+                val effectiveLang = if (bilingualOdiaEnabled && guideLanguage == GuideLanguage.ENGLISH) {
+                    GuideLanguage.ODIA
+                } else {
+                    guideLanguage
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Column(
-                        modifier = Modifier
+                    val bodyModifier = if (chunks.isEmpty()) {
+                        Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 860.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    } else {
+                        Modifier
                             .fillMaxWidth()
                             .widthIn(max = 860.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    }
+                    Column(
+                        modifier = bodyModifier,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         ContextualNextStepBanner(
@@ -320,15 +336,27 @@ fun AiPatcherFullScreen(
                             onDismissBanner = onDismissGuideBanner,
                             onOpenFullGuide = onOpenGuide
                         )
-                        // 1. AI Response Paste Box Section
+                        // 1. AI Response Paste Box Section (fills available vertical space when no chunks yet)
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = if (chunks.isEmpty()) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            }
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = if (chunks.isEmpty()) {
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp)
+                                } else {
+                                    Modifier.padding(12.dp)
+                                },
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
@@ -338,17 +366,16 @@ fun AiPatcherFullScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
-                                            text = if (bilingualOdiaEnabled) {
-                                                "AI କୋଡ୍ ପେଷ୍ଟ ବକ୍ସ"
-                                            } else {
-                                                "AI Response Paste Box"
-                                            },
+                                            text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_PASTE_HEADER, effectiveLang),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Surface(
                                             color = if (chunks.isNotEmpty()) {
@@ -360,21 +387,43 @@ fun AiPatcherFullScreen(
                                             modifier = Modifier.testTag("ai_patcher_chunks_found_badge")
                                         ) {
                                             Text(
-                                                text = "${chunks.size} Chunks Found",
+                                                text = IdeUiStrings.chunksFoundLabel(chunks.size, effectiveLang),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (chunks.isNotEmpty()) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
 
-                                    FilterChip(
-                                        selected = bilingualOdiaEnabled,
-                                        onClick = { onToggleBilingualOdia(!bilingualOdiaEnabled) },
-                                        label = { Text("ଓଡ଼ିଆ", style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.testTag("ai_patcher_odia_toggle")
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (rawInput.isNotBlank() || chunks.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = onClearAll,
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("ai_patcher_clear_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Clear,
+                                                    contentDescription = IdeUiStrings.text(IdeStrKey.CLEAR, effectiveLang),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        FilterChip(
+                                            selected = bilingualOdiaEnabled,
+                                            onClick = { onToggleBilingualOdia(!bilingualOdiaEnabled) },
+                                            label = { Text("ଓଡ଼ିଆ", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                            modifier = Modifier.testTag("ai_patcher_odia_toggle")
+                                        )
+                                    }
                                 }
 
                                 OutlinedTextField(
@@ -382,11 +431,7 @@ fun AiPatcherFullScreen(
                                     onValueChange = onRawInputChanged,
                                     placeholder = {
                                         Text(
-                                            text = if (bilingualOdiaEnabled) {
-                                                "Gemini/ChatGPT ର Find/Replace (``` ଥାଉ ବା ନ ଥାଉ) କିମ୍ବା Unified Diff ଏଠାରେ ପେଷ୍ଟ କରନ୍ତୁ..."
-                                            } else {
-                                                "Paste Gemini/ChatGPT Find/Replace (Markdown or plain-text fence-less) or Unified Diff..."
-                                            },
+                                            text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_PASTE_PLACEHOLDER, effectiveLang),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     },
@@ -395,62 +440,20 @@ fun AiPatcherFullScreen(
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
-                                    minLines = 4,
-                                    maxLines = 8,
+                                    minLines = if (chunks.isEmpty()) 8 else 4,
+                                    maxLines = if (chunks.isEmpty()) Int.MAX_VALUE else 8,
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("ai_patcher_raw_input")
+                                    modifier = if (chunks.isEmpty()) {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .testTag("ai_patcher_raw_input")
+                                    } else {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ai_patcher_raw_input")
+                                    }
                                 )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            val clip = clipboard.getText()?.text.orEmpty()
-                                            if (clip.isNotBlank()) {
-                                                onRawInputChanged(clip)
-                                                onParseAiResponse(clip)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                        modifier = Modifier
-                                            .weight(1.2f)
-                                            .testTag("ai_patcher_paste_extract_button")
-                                    ) {
-                                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("Paste & Extract", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
-
-                                    FilledTonalButton(
-                                        onClick = { onParseAiResponse(rawInput) },
-                                        enabled = rawInput.isNotBlank(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                        modifier = Modifier
-                                            .weight(1.1f)
-                                            .testTag("ai_patcher_parse_button")
-                                    ) {
-                                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Auto-Extract", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = onClearAll,
-                                        enabled = rawInput.isNotBlank() || chunks.isNotEmpty(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                        modifier = Modifier.testTag("ai_patcher_clear_button")
-                                    ) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear AI input", modifier = Modifier.size(16.dp))
-                                    }
-                                }
                             }
                         }
 
@@ -734,7 +737,20 @@ fun AiPatcherFullScreen(
                                         FilterChip(
                                             selected = flexibleIndentEnabled,
                                             onClick = { onToggleFlexibleIndent(!flexibleIndentEnabled) },
-                                            label = { Text("⚡ Flexible Indent", style = MaterialTheme.typography.labelSmall) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Bolt,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_FLEXIBLE_INDENT, effectiveLang),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1
+                                                )
+                                            },
                                             modifier = Modifier.testTag("ai_patcher_flexible_toggle")
                                         )
                                         val occCount = activeEval?.occurrences?.size ?: 0
@@ -830,11 +846,7 @@ fun AiPatcherFullScreen(
                                             ) {
                                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldAccent)
                                                 Text(
-                                                    text = if (bilingualOdiaEnabled) {
-                                                        "☑️ ଏହି ଚଙ୍କ୍ ଫାଇଲ୍‌ରେ ଆଗରୁ ହିଁ ଆପ୍ଲାଏ ହୋଇସାରିଛି।"
-                                                    } else {
-                                                        "☑️ Already Applied — Replace code is already present in target file."
-                                                    },
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_ALREADY_APPLIED, effectiveLang),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -875,13 +887,12 @@ fun AiPatcherFullScreen(
                                                     .fillMaxWidth()
                                                     .testTag("ai_patcher_copy_error_gemini")
                                             ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (bilingualOdiaEnabled) {
-                                                        "📋 Copy Error for Gemini (Secret-Scrubbed)"
-                                                    } else {
-                                                        "📋 Copy Mismatch Error for Gemini"
-                                                    },
-                                                    style = MaterialTheme.typography.labelMedium
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_COPY_ERROR, effectiveLang),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1
                                                 )
                                             }
                                         }
@@ -890,7 +901,114 @@ fun AiPatcherFullScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(24.dp))
+                        if (chunks.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+
+                // === Sticky Zero-Clipping Bottom Action Bar ===
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        if (chunks.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text.orEmpty()
+                                        if (clip.isNotBlank()) {
+                                            onRawInputChanged(clip)
+                                            onParseAiResponse(clip)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("ai_patcher_paste_extract_button")
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_PASTE_AND_EXTRACT, effectiveLang),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                FilledTonalButton(
+                                    onClick = { onParseAiResponse(rawInput) },
+                                    enabled = rawInput.isNotBlank(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("ai_patcher_parse_button")
+                                ) {
+                                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_EXTRACT, effectiveLang),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = onApplyAllChunks,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldAccent,
+                                        contentColor = Color(0xFF042016)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("ai_patcher_sticky_apply_all")
+                                ) {
+                                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = IdeUiStrings.applyAllChunksLabel(chunks.size, effectiveLang),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Text(
+                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_UNDO_SAFE, effectiveLang),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1142,14 +1260,14 @@ private fun ContextualMatchPreviewCard(
 
 private fun chunkStatusPill(chunk: PatchChunk, eval: ChunkEvaluation?): Pair<String, Color> {
     return when (eval?.status) {
-        ChunkMatchStatus.EXACT -> "🟢 L:${eval.primaryLine ?: "?"}" to EmeraldAccent
-        ChunkMatchStatus.FLEXIBLE -> "🟢 L:${eval.primaryLine ?: "?"}" to EmeraldAccent
-        ChunkMatchStatus.DONE -> "☑️ Done" to Color(0xFF38BDF8)
+        ChunkMatchStatus.EXACT -> "OK L:${eval.primaryLine ?: "?"}" to EmeraldAccent
+        ChunkMatchStatus.FLEXIBLE -> "FLEX L:${eval.primaryLine ?: "?"}" to EmeraldAccent
+        ChunkMatchStatus.DONE -> "Done" to Color(0xFF38BDF8)
         ChunkMatchStatus.FUZZY -> {
             val pct = eval.bestFuzzy?.similarityPercent ?: 0
-            "🟡 L:${eval.primaryLine ?: "?"} ($pct%)" to AmberAccent
+            "L:${eval.primaryLine ?: "?"} ($pct%)" to AmberAccent
         }
-        ChunkMatchStatus.AMBIGUOUS_FILE -> "🟠 File?" to AmberAccent
-        else -> "🔴 0%" to CrimsonError
+        ChunkMatchStatus.AMBIGUOUS_FILE -> "Pick File" to AmberAccent
+        else -> "0%" to CrimsonError
     }
 }

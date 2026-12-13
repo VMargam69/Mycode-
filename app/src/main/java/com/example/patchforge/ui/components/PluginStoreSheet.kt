@@ -24,12 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -721,7 +726,20 @@ private fun ExplorePluginCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = entry.icon.ifBlank { defaultIconFor(entry.pluginType) }, fontSize = 22.sp)
+            Surface(
+                color = ObsidianAccentIndigo.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = defaultVectorIconFor(entry.pluginType),
+                        contentDescription = null,
+                        tint = ObsidianAccentIndigo,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = entry.name,
@@ -813,7 +831,20 @@ private fun InstalledPluginCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(text = plugin.manifest.icon.ifBlank { defaultIconFor(plugin.pluginType) }, fontSize = 20.sp)
+            Surface(
+                color = ObsidianAccentIndigo.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = defaultVectorIconFor(plugin.pluginType),
+                        contentDescription = null,
+                        tint = if (isActiveTheme) ObsidianAccentEmerald else ObsidianAccentIndigo,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = plugin.manifest.name,
@@ -1052,15 +1083,15 @@ private fun EmptyPluginListCard(
     }
 }
 
-private fun defaultIconFor(type: ExternalPluginType?): String = when (type) {
-    ExternalPluginType.THEME -> "🎨"
-    ExternalPluginType.WEB_TOOL -> "🧩"
-    ExternalPluginType.ACODE_COMPAT -> "⚡"
-    ExternalPluginType.SNIPPETS -> "✂️"
-    ExternalPluginType.GRAMMAR -> "🔤"
-    ExternalPluginType.GRAMMAR_PACK -> "🌐"
-    ExternalPluginType.WORKFLOW -> "☁️"
-    null -> "📦"
+private fun defaultVectorIconFor(type: ExternalPluginType?): ImageVector = when (type) {
+    ExternalPluginType.THEME -> Icons.Rounded.Palette
+    ExternalPluginType.WEB_TOOL -> Icons.Rounded.Extension
+    ExternalPluginType.ACODE_COMPAT -> Icons.Rounded.Bolt
+    ExternalPluginType.SNIPPETS -> Icons.Rounded.ContentCut
+    ExternalPluginType.GRAMMAR -> Icons.Rounded.Code
+    ExternalPluginType.GRAMMAR_PACK -> Icons.Rounded.Language
+    ExternalPluginType.WORKFLOW -> Icons.Rounded.Cloud
+    null -> Icons.Rounded.Extension
 }
 
 private fun formatBytesCompact(bytes: Long): String = when {

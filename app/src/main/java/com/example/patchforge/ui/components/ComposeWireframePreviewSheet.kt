@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,22 +19,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TabletAndroid
-import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.TabletAndroid
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -58,24 +64,28 @@ import androidx.compose.ui.unit.sp
 import com.example.patchforge.composepreview.ComposeWidgetKind
 import com.example.patchforge.composepreview.ComposeWireframeNode
 import com.example.patchforge.composepreview.ComposeWireframeParseResult
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.ui.theme.JetBrainsMonoFamily
 
-private enum class WireframeDeviceFrame(val label: String, val widthDp: Float) {
-    SMALL("Small 360dp", 252f),
-    PHONE("Phone 411dp", 304f),
-    TABLET("Tablet 800dp", 460f)
+private enum class WireframeDeviceFrame(val strKey: IdeStrKey, val widthDp: Float) {
+    SMALL(IdeStrKey.COMPOSE_PREVIEW_SMALL, 252f),
+    PHONE(IdeStrKey.COMPOSE_PREVIEW_PHONE, 304f),
+    TABLET(IdeStrKey.COMPOSE_PREVIEW_TABLET, 460f)
 }
 
 /**
- * Stage 15 — Fast Offline Static Compose Wireframe Preview.
- * Renders extracted `@Composable` UI nodes inside a responsive device frame with an honest
- * offline notice and a 1-tap `🚀 1-Click Test APK` shortcut for real animations, C++, and logic.
+ * Stage 15 + 16.1 — Fast Offline Static Compose Wireframe Preview.
+ * Clean 360dp-safe multi-row header (never crushes title vertically), zero raw emojis,
+ * full Odia/English localization, evenly spaced device frame selector, and 1-tap Test APK bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComposeWireframePreviewSheet(
     fileName: String,
     parseResult: ComposeWireframeParseResult,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     onSelectComposable: (String) -> Unit,
     onLaunchOneClickTestApk: () -> Unit,
     onOpenGuide: () -> Unit,
@@ -99,80 +109,152 @@ fun ComposeWireframePreviewSheet(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header with 1-tap 🚀 1-Click Test APK shortcut + ? Guide button
+            // Row 1: Clean Full-Width Single-Line Title + Subtitle + Help & Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Widgets,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column {
-                        Text(
-                            text = "Compose Wireframe Preview",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "$fileName • ${parseResult.totalNodeCount} widget(s)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
-                Button(
-                    onClick = onLaunchOneClickTestApk,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF10B981),
-                        contentColor = Color.Black
-                    ),
-                    modifier = Modifier.testTag("compose_preview_one_click_apk_btn")
-                ) {
-                    Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("🚀 1-Click Test APK", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.COMPOSE_PREVIEW_TITLE, guideLanguage),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = IdeUiStrings.widgetCountSubtitle(fileName, parseResult.totalNodeCount, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 GuideHelpIconButton(
                     onClick = onOpenGuide,
                     testTag = "compose_preview_guide_button"
                 )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = CircleShape,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("compose_preview_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
-            // Honest Offline Static Wireframe Notice
+            // Row 2: Dedicated Action Bar (1-Click Test APK + Light/Dark Surface Toggle)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onLaunchOneClickTestApk,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("compose_preview_one_click_apk_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.COMPOSE_PREVIEW_ONE_CLICK_APK, guideLanguage),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                FilterChip(
+                    selected = lightSurface,
+                    onClick = { lightSurface = !lightSurface },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (lightSurface) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = IdeUiStrings.text(
+                                if (lightSurface) IdeStrKey.LIGHT else IdeStrKey.DARK,
+                                guideLanguage
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    },
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("compose_preview_surface_toggle")
+                )
+            }
+
+            // Row 3: Clean Info Strip (Vector Icon Only, Localized)
             Surface(
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("compose_preview_honest_notice")
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = Icons.Rounded.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Static Layout Wireframe (Offline) — ଅସଲି Animation, C++ ଓ Logic ପାଇଁ 1-Click Test APK ଚଳାନ୍ତୁ",
+                        text = IdeUiStrings.text(IdeStrKey.COMPOSE_PREVIEW_OFFLINE_NOTICE, guideLanguage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -197,48 +279,74 @@ fun ComposeWireframePreviewSheet(
                         FilterChip(
                             selected = fnName == parseResult.selectedComposableName,
                             onClick = { onSelectComposable(fnName) },
-                            label = { Text(fnName, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(fnName, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                             modifier = Modifier.testTag("compose_preview_fn_$fnName")
                         )
                     }
                 }
             }
 
-            // Device Frame + Light/Dark Surface Controls
+            // Row 4: Evenly Spaced Device Frame Selector (Small 360dp | Phone 411dp | Tablet 800dp)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WireframeDeviceFrame.entries.forEach { frame ->
-                    FilterChip(
-                        selected = deviceFrame == frame,
+                    val selected = deviceFrame == frame
+                    Surface(
                         onClick = { deviceFrame = frame },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (frame == WireframeDeviceFrame.TABLET) Icons.Default.TabletAndroid else Icons.Default.PhoneAndroid,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         },
-                        label = { Text(frame.label, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.testTag("compose_preview_frame_${frame.name.lowercase()}")
-                    )
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("compose_preview_frame_${frame.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (frame == WireframeDeviceFrame.TABLET) {
+                                    Icons.Rounded.TabletAndroid
+                                } else {
+                                    Icons.Rounded.PhoneAndroid
+                                },
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = IdeUiStrings.text(frame.strKey, guideLanguage),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                FilterChip(
-                    selected = lightSurface,
-                    onClick = { lightSurface = !lightSurface },
-                    label = { Text(if (lightSurface) "Light" else "Dark", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.testTag("compose_preview_surface_toggle")
-                )
             }
 
             parseResult.warningMessage?.let { warn ->
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -284,7 +392,7 @@ fun ComposeWireframePreviewSheet(
                         )
                         if (parseResult.rootNodes.isEmpty()) {
                             Text(
-                                text = "No Compose UI nodes parsed for preview.",
+                                text = IdeUiStrings.text(IdeStrKey.COMPOSE_PREVIEW_EMPTY, guideLanguage),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = defaultFg.copy(alpha = 0.7f),
                                 modifier = Modifier.padding(12.dp)
@@ -308,14 +416,14 @@ fun ComposeWireframePreviewSheet(
             inspectedNode?.let { sel ->
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("compose_wireframe_inspector")
                 ) {
                     Column(
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(

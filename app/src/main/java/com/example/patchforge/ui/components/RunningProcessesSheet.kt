@@ -283,7 +283,7 @@ fun RunningProcessesSheet(
                     )
                     Text(
                         text = if (isNativeCppEngineActive) {
-                            "⚡ C++17 Native Engine Active (JVM %.1f MB • Native %.1f MB)".format(jvmMb, nativeMb)
+                            "C++17 Native Engine Active (JVM %.1f MB • Native %.1f MB)".format(jvmMb, nativeMb)
                         } else {
                             "JVM Fallback Engine Active (%.1f MB)".format(jvmMb)
                         },

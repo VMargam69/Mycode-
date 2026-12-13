@@ -23,6 +23,10 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,16 +65,16 @@ import com.example.patchforge.settings.IdeSettingsImportResult
 import com.example.patchforge.settings.IdeSettingsSnapshot
 import com.example.patchforge.settings.TerminalCursorStyle
 import com.example.patchforge.theme.CodeForgeThemePresets
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.ui.theme.JetBrainsMonoFamily
 import kotlin.math.roundToInt
 
 /**
- * Stage 16 Categorized Beginner-Friendly Settings Hub:
- * - Appearance & Theme (launches 3-Tab Theme Studio)
- * - Editor Settings (Autosave, Format on Save, Word Wrap, Font Size, Tab Size, Spaces, Indent Guides, Smart Extras)
- * - Terminal Settings (Font Size, Cursor Style Block/Underline/Bar, Confirm Before Closing)
- * - Guides & Language (Odia / English / Bilingual, Step-by-Step Tips, Reset Dismissed Banners)
- * - Backup & Advanced (SAF Export/Import `settings.json`, Built-in `Edit settings.json` modal, Restore Defaults)
+ * Stage 16.1 Categorized Beginner-Friendly Settings Hub:
+ * - Zero raw Unicode emojis (crisp Material 3 vector icons on every section header).
+ * - 100% localized via `IdeUiStrings` (Odia / English / Bilingual).
+ * - Includes `confirmBeforeExit` and `confirmTerminalClose` safety toggles wired end-to-end.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,19 +124,19 @@ fun SettingsHubSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (lang == GuideLanguage.ODIA) "ସେଟିଂସ୍ ହବ୍ (Settings Hub)" else "Settings Hub",
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_TITLE, lang),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = when (lang) {
-                            GuideLanguage.ODIA -> "ଥିମ୍, ଏଡିଟର୍, ଟର୍ମିନାଲ୍, ଭାଷା ଓ settings.json ବ୍ୟାକଅପ୍"
-                            GuideLanguage.ENGLISH -> "Appearance, Editor, Terminal, Guides & Safe JSON Backup"
-                            GuideLanguage.BILINGUAL -> "Appearance • Editor • Terminal • settings.json Backup"
-                        },
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_SUBTITLE, lang),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 GuideHelpIconButton(
@@ -142,7 +147,8 @@ fun SettingsHubSheet(
 
             // 1. Appearance & Theme
             SettingsGroupCard(
-                title = if (lang == GuideLanguage.ODIA) "🎨 ରୂପରେଖ ଓ ଥିମ୍" else "🎨 Appearance & Theme"
+                icon = Icons.Default.Palette,
+                title = IdeUiStrings.text(IdeStrKey.SETTINGS_SEC_APPEARANCE, lang)
             ) {
                 Row(
                     modifier = Modifier
@@ -164,13 +170,13 @@ fun SettingsHubSheet(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Open Theme Studio",
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_OPEN_THEME_STUDIO, lang),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "App: $appThemeName • Editor: $editorThemeName • Terminal: $terminalThemeName",
+                            text = "${IdeUiStrings.text(IdeStrKey.THEME_TAB_APP, lang)}: $appThemeName • ${IdeUiStrings.text(IdeStrKey.THEME_TAB_EDITOR, lang)}: $editorThemeName • ${IdeUiStrings.text(IdeStrKey.THEME_TAB_TERMINAL, lang)}: $terminalThemeName",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -187,31 +193,28 @@ fun SettingsHubSheet(
 
             // 2. Editor Settings
             SettingsGroupCard(
-                title = if (lang == GuideLanguage.ODIA) "📝 ଏଡିଟର୍ ସେଟିଂସ୍ (Editor)" else "📝 Editor Settings"
+                icon = Icons.Default.Tune,
+                title = IdeUiStrings.text(IdeStrKey.SETTINGS_SEC_EDITOR, lang)
             ) {
                 SettingsToggleRow(
-                    title = "Autosave Active File",
-                    subtitle = if (lang == GuideLanguage.ODIA) {
-                        "ଟାଇପ୍ ବନ୍ଦ କରିବାର ${settings.autosaveDelayMs}ms ପରେ ଆପେ ସେଭ୍ ହେବ"
-                    } else {
-                        "Automatically save edits after ${settings.autosaveDelayMs}ms idle"
-                    },
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_AUTOSAVE_TITLE, lang),
+                    subtitle = IdeUiStrings.autosaveSubtitle(settings.autosaveDelayMs, lang),
                     checked = settings.autosaveEnabled,
                     testTag = "settings_toggle_autosave",
                     onCheckedChange = { onUpdateSettings(settings.copy(autosaveEnabled = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Format on Save",
-                    subtitle = if (lang == GuideLanguage.ODIA) "ସେଭ୍ କରିବା ବେଳେ କୋଡ୍ ଅଟୋ-ଫର୍ମାଟ୍ କରନ୍ତୁ" else "Cleanly format indentation when saving",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_FORMAT_ON_SAVE_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_FORMAT_ON_SAVE_SUB, lang),
                     checked = settings.formatOnSave,
                     testTag = "settings_toggle_format_on_save",
                     onCheckedChange = { onUpdateSettings(settings.copy(formatOnSave = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Word Wrap",
-                    subtitle = if (lang == GuideLanguage.ODIA) "ଲମ୍ବା ଲାଇନ୍‌କୁ ସ୍କ୍ରିନ୍ ଭିତରେ ଭାଙ୍ଗି ଦେଖାନ୍ତୁ" else "Wrap long code lines inside screen width",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_WORD_WRAP_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_WORD_WRAP_SUB, lang),
                     checked = settings.wordWrap,
                     testTag = "settings_toggle_word_wrap",
                     onCheckedChange = { onUpdateSettings(settings.copy(wordWrap = it)) }
@@ -219,13 +222,14 @@ fun SettingsHubSheet(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Font Size Slider (10..28 sp)
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Editor Font Size",
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_EDITOR_FONT_SIZE, lang),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -250,24 +254,24 @@ fun SettingsHubSheet(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Tab Size selector (2 | 4 | 8)
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Tab Size",
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_TAB_SIZE, lang),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val unitLabel = IdeUiStrings.text(IdeStrKey.SETTINGS_SPACES_UNIT, lang)
                         listOf(2, 4, 8).forEach { size ->
                             FilterChip(
                                 selected = settings.tabSize == size,
                                 onClick = { onUpdateSettings(settings.copy(tabSize = size)) },
-                                label = { Text("$size spaces") },
+                                label = { Text("$size $unitLabel", maxLines = 1) },
                                 modifier = Modifier.testTag("settings_tab_size_$size")
                             )
                         }
@@ -276,48 +280,48 @@ fun SettingsHubSheet(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Show Spaces / Whitespace",
-                    subtitle = "Render faint whitespace dots for indentation debugging",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_SHOW_SPACES_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_SHOW_SPACES_SUB, lang),
                     checked = settings.showSpaces,
                     testTag = "settings_toggle_show_spaces",
                     onCheckedChange = { onUpdateSettings(settings.copy(showSpaces = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Show Indent Guides",
-                    subtitle = "Draw subtle vertical guide lines for nested code blocks",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_INDENT_GUIDES_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_INDENT_GUIDES_SUB, lang),
                     checked = settings.showIndentGuides,
                     testTag = "settings_toggle_indent_guides",
                     onCheckedChange = { onUpdateSettings(settings.copy(showIndentGuides = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Rainbow Brackets",
-                    subtitle = "Color-match nested (), [], and {} pairs",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_RAINBOW_BRACKETS_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_RAINBOW_BRACKETS_SUB, lang),
                     checked = settings.rainbowBrackets,
                     testTag = "settings_toggle_rainbow_brackets",
                     onCheckedChange = { onUpdateSettings(settings.copy(rainbowBrackets = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Inline Color Chips",
-                    subtitle = "Show clickable color swatches for #HEX / 0xAARRGGBB literals",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_COLOR_CHIPS_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_COLOR_CHIPS_SUB, lang),
                     checked = settings.inlineColorChips,
                     testTag = "settings_toggle_color_chips",
                     onCheckedChange = { onUpdateSettings(settings.copy(inlineColorChips = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Emmet Abbreviations",
-                    subtitle = "Expand !, ul>li*3, div.card in HTML/XML/JSX",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_EMMET_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_EMMET_SUB, lang),
                     checked = settings.emmetEnabled,
                     testTag = "settings_toggle_emmet",
                     onCheckedChange = { onUpdateSettings(settings.copy(emmetEnabled = it)) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Tag Auto-Rename",
-                    subtitle = "Quick paired opening & closing tag rename in HTML/XML",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_TAG_RENAME_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_TAG_RENAME_SUB, lang),
                     checked = settings.tagAutoRename,
                     testTag = "settings_toggle_tag_rename",
                     onCheckedChange = { onUpdateSettings(settings.copy(tagAutoRename = it)) }
@@ -326,15 +330,17 @@ fun SettingsHubSheet(
 
             // 3. Terminal Settings
             SettingsGroupCard(
-                title = if (lang == GuideLanguage.ODIA) "💻 ଟର୍ମିନାଲ୍ ସେଟିଂସ୍ (Terminal)" else "💻 Terminal Settings"
+                icon = Icons.Default.Terminal,
+                title = IdeUiStrings.text(IdeStrKey.SETTINGS_SEC_TERMINAL, lang)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Terminal Font Size",
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_TERMINAL_FONT_SIZE, lang),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -357,21 +363,24 @@ fun SettingsHubSheet(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Cursor Style",
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_CURSOR_STYLE, lang),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TerminalCursorStyle.entries.forEach { style ->
                             FilterChip(
                                 selected = settings.terminalCursorStyle == style,
                                 onClick = { onUpdateSettings(settings.copy(terminalCursorStyle = style)) },
                                 label = {
-                                    Text(if (lang == GuideLanguage.ODIA) style.labelOdia else style.labelEn)
+                                    Text(
+                                        text = if (lang == GuideLanguage.ODIA) style.labelOdia else style.labelEn,
+                                        maxLines = 1
+                                    )
                                 },
                                 modifier = Modifier.testTag("settings_cursor_${style.id}")
                             )
@@ -380,33 +389,34 @@ fun SettingsHubSheet(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Confirm Before Closing Running Shell",
-                    subtitle = "Prevent accidental loss of active terminal sessions",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_TERMINAL_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_TERMINAL_SUB, lang),
                     checked = settings.confirmTerminalClose,
                     testTag = "settings_toggle_confirm_terminal",
                     onCheckedChange = { onUpdateSettings(settings.copy(confirmTerminalClose = it)) }
                 )
             }
 
-            // 4. Guides & Language
+            // 4. General, Guides & Language
             SettingsGroupCard(
-                title = if (lang == GuideLanguage.ODIA) "🗣️ ଗାଇଡ୍ ଓ ଭାଷା (Guides & Language)" else "🗣️ Guides & Language"
+                icon = Icons.Default.Translate,
+                title = IdeUiStrings.text(IdeStrKey.SETTINGS_SEC_GUIDES_LANG, lang)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (lang == GuideLanguage.ODIA) "ଗାଇଡ୍ ଭାଷା ବାଛନ୍ତୁ" else "Guide & Tip Language",
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_GUIDE_LANGUAGE, lang),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GuideLanguage.entries.forEach { gl ->
                             FilterChip(
                                 selected = settings.guideLanguage == gl,
                                 onClick = { onUpdateSettings(settings.copy(guideLanguage = gl)) },
-                                label = { Text(gl.label) },
+                                label = { Text(gl.label, maxLines = 1) },
                                 modifier = Modifier.testTag("settings_lang_${gl.id}")
                             )
                         }
@@ -414,8 +424,16 @@ fun SettingsHubSheet(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
-                    title = "Show Step-by-Step Guide Strips",
-                    subtitle = if (lang == GuideLanguage.ODIA) "ପ୍ରତି ମୁଖ୍ୟ ସ୍କ୍ରିନ୍‌ରେ ସହାୟକ ଟିପ୍ସ୍ ଦେଖାନ୍ତୁ" else "Display friendly 1-line next-step tips on key screens",
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_EXIT_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_EXIT_SUB, lang),
+                    checked = settings.confirmBeforeExit,
+                    testTag = "settings_toggle_confirm_exit",
+                    onCheckedChange = { onUpdateSettings(settings.copy(confirmBeforeExit = it)) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsToggleRow(
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_SHOW_TIPS_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_SHOW_TIPS_SUB, lang),
                     checked = settings.showStepByStepTips,
                     testTag = "settings_toggle_tips",
                     onCheckedChange = { onUpdateSettings(settings.copy(showStepByStepTips = it)) }
@@ -429,59 +447,72 @@ fun SettingsHubSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Dismissed guide banners",
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_DISMISSED_BANNERS, lang),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(
                         onClick = onResetDismissedGuideBanners,
                         modifier = Modifier.testTag("settings_reset_banners")
                     ) {
-                        Text("Show All Again")
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_SHOW_ALL_AGAIN, lang),
+                            maxLines = 1
+                        )
                     }
                 }
             }
 
             // 5. Backup & Advanced
             SettingsGroupCard(
-                title = if (lang == GuideLanguage.ODIA) "💾 ବ୍ୟାକଅପ୍ ଓ ଆଡଭାନ୍ସଡ୍ (settings.json)" else "💾 Backup & Advanced"
+                icon = Icons.Default.Save,
+                title = IdeUiStrings.text(IdeStrKey.SETTINGS_SEC_BACKUP, lang)
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (lang == GuideLanguage.ODIA) {
-                            "ସୁରକ୍ଷା ନିୟମ: settings.json ରେ କେବେ ବି GitHub PAT, ପାସୱାର୍ଡ, SSH Key କିମ୍ବା App Lock PIN ସେଭ୍ ହୁଏ ନାହିଁ।"
-                        } else {
-                            "Security Guarantee: GitHub PATs, FTP/SFTP passwords, SSH keys, and App Lock PINs are NEVER exported to settings.json."
-                        },
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_SECURITY_NOTE, lang),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         FilledTonalButton(
                             onClick = onBackupSettingsViaSaf,
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 44.dp)
                                 .testTag("settings_backup_saf_button")
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Backup", maxLines = 1)
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.SETTINGS_BACKUP, lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         FilledTonalButton(
                             onClick = onRestoreSettingsViaSaf,
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 44.dp)
                                 .testTag("settings_restore_saf_button")
                         ) {
                             Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Restore", maxLines = 1)
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE, lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     OutlinedButton(
@@ -492,16 +523,22 @@ fun SettingsHubSheet(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 44.dp)
                             .testTag("settings_edit_json_button")
                     ) {
                         Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Edit settings.json Directly")
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_EDIT_JSON_DIRECT, lang),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = { showRestoreDefaultsConfirm = true },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 44.dp)
                             .testTag("settings_restore_defaults_button")
                     ) {
                         Icon(
@@ -511,7 +548,12 @@ fun SettingsHubSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Restore Default Settings", color = MaterialTheme.colorScheme.error)
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_DEFAULTS, lang),
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -524,7 +566,12 @@ fun SettingsHubSheet(
         AlertDialog(
             onDismissRequest = { showJsonEditorDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Edit settings.json", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.SETTINGS_EDIT_JSON_TITLE, lang),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -560,17 +607,23 @@ fun SettingsHubSheet(
                                 showJsonEditorDialog = false
                             }
                             is IdeSettingsImportResult.Error -> {
-                                jsonError = if (lang == GuideLanguage.ODIA) res.messageOdia else "${res.messageEn}\n${res.messageOdia}"
+                                jsonError = when (lang) {
+                                    GuideLanguage.ODIA -> res.messageOdia
+                                    GuideLanguage.ENGLISH -> res.messageEn
+                                    GuideLanguage.BILINGUAL -> "${res.messageEn}\n${res.messageOdia}"
+                                }
                             }
                         }
                     },
                     modifier = Modifier.testTag("settings_json_apply_button")
                 ) {
-                    Text("Apply & Save")
+                    Text(IdeUiStrings.text(IdeStrKey.APPLY_AND_SAVE, lang))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showJsonEditorDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showJsonEditorDialog = false }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, lang))
+                }
             }
         )
     }
@@ -579,15 +632,9 @@ fun SettingsHubSheet(
         AlertDialog(
             onDismissRequest = { showRestoreDefaultsConfirm = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Restore Default Settings?") },
+            title = { Text(IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_DEFAULTS_TITLE, lang)) },
             text = {
-                Text(
-                    text = if (lang == GuideLanguage.ODIA) {
-                        "ଏହା ଥିମ୍, ଏଡିଟର୍ ଓ ଟର୍ମିନାଲ୍ ସେଟିଂସ୍‌କୁ ଡିଫଲ୍ଟ ଅବସ୍ଥାକୁ ଫେରାଇ ଆଣିବ। ଆପଣଙ୍କ ପ୍ରୋଜେକ୍ଟ ଫାଇଲ୍ ଓ GitHub ଲଗଇନ୍ ସୁରକ୍ଷିତ ରହିବ।"
-                    } else {
-                        "Reset Theme, Editor, and Terminal preferences to factory defaults? Your project files, GitHub login, and security keys remain untouched."
-                    }
-                )
+                Text(text = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_DEFAULTS_BODY, lang))
             },
             confirmButton = {
                 TextButton(
@@ -597,11 +644,16 @@ fun SettingsHubSheet(
                     },
                     modifier = Modifier.testTag("settings_restore_defaults_confirm")
                 ) {
-                    Text("Restore Defaults", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_DEFAULTS, lang),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDefaultsConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showRestoreDefaultsConfirm = false }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, lang))
+                }
             }
         )
     }
@@ -609,17 +661,31 @@ fun SettingsHubSheet(
 
 @Composable
 private fun SettingsGroupCard(
+    icon: ImageVector,
     title: String,
     content: @Composable () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = RoundedCornerShape(14.dp),
@@ -644,11 +710,11 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,

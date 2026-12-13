@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 
 enum class ToolsHubActionId {
     // 1. AI & Smart Editing
@@ -102,22 +104,23 @@ private data class ToolsHubItem(
     val id: ToolsHubActionId,
     val icon: ImageVector,
     val titleEn: String,
+    val titleOdia: String,
     val subtitleEn: String,
     val subtitleOdia: String,
     val keywords: String
 )
 
 private data class ToolsHubCategory(
-    val headerEn: String,
-    val headerOdia: String,
+    val key: IdeStrKey,
+    val headerIcon: ImageVector,
     val accentProvider: @Composable () -> Color,
     val items: List<ToolsHubItem>
 )
 
 /**
- * Stage 16 Beginner-Friendly 5-Category Searchable Tools Hub.
- * Replaces cluttered nested menus with 5 clean categories, plain Odia/English subtitles,
- * and instant keyword filtering so every IDE power tool is reachable in 2 taps.
+ * Stage 16.1 Beginner-Friendly 5-Category Searchable Tools Hub.
+ * Zero raw emojis — crisp Material 3 vector icons on every category & tool card,
+ * full Odia/English/Bilingual localization, and instant keyword search.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,22 +136,24 @@ fun ToolsHubSheet(
     val categories = remember {
         listOf(
             ToolsHubCategory(
-                headerEn = "🤖 AI & Smart Editing",
-                headerOdia = "🤖 AI ଓ ସ୍ମାର୍ଟ ଏଡିଟିଂ",
+                key = IdeStrKey.TOOLS_CAT_AI,
+                headerIcon = Icons.Default.AutoAwesome,
                 accentProvider = { MaterialTheme.colorScheme.primary },
                 items = listOf(
                     ToolsHubItem(
                         id = ToolsHubActionId.AI_PATCHER,
                         icon = Icons.Default.Bolt,
                         titleEn = "AI Patcher (Full-Page)",
+                        titleOdia = "AI ପ୍ୟାଚର୍ (ଫୁଲ୍-ପେଜ୍)",
                         subtitleEn = "Paste Gemini/ChatGPT code diffs & apply safely with 1-tap Undo",
-                        subtitleOdia = "Gemini କୋଡ୍ ପେଷ୍ଟ କରି 1-ଟ୍ୟାପ୍‌ରେ ସୁରକ୍ଷିତ ଭାବେ Apply କରନ୍ତୁ",
+                        subtitleOdia = "Gemini କୋଡ୍ ପେଷ୍ଟ କରି ୧-ଟ୍ୟାପ୍‌ରେ ସୁରକ୍ଷିତ ଭାବେ Apply କରନ୍ତୁ",
                         keywords = "ai patch diff gemini chatgpt code apply undo"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.COMMAND_PALETTE,
                         icon = Icons.Default.Search,
                         titleEn = "Command Palette & Quick Open",
+                        titleOdia = "କମାଣ୍ଡ୍ ପ୍ୟାଲେଟ୍ ଓ କ୍ୱିକ୍ ଓପନ୍",
                         subtitleEn = "Jump to any file or run any IDE command instantly",
                         subtitleOdia = "ଯେକୌଣସି ଫାଇଲ୍ କିମ୍ବା କମାଣ୍ଡ୍ ତୁରନ୍ତ ଖୋଜନ୍ତୁ",
                         keywords = "command palette search quick open jump"
@@ -157,6 +162,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.SPLIT_SELECT_PARTS,
                         icon = Icons.Default.ContentCut,
                         titleEn = "Split / Select Parts & Goto Line",
+                        titleOdia = "ଫାଇଲ୍ ଭାଗ କରନ୍ତୁ ଓ ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ",
                         subtitleEn = "Split long files into clean parts or jump to any line",
                         subtitleOdia = "ବଡ଼ ଫାଇଲ୍‌କୁ ଭାଗ ଭାଗ କରି କପି କରନ୍ତୁ କିମ୍ବା ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ",
                         keywords = "split select parts goto line copy range"
@@ -165,6 +171,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.QUICK_SYMBOL_CUSTOMIZER,
                         icon = Icons.Default.Keyboard,
                         titleEn = "Quick Symbol Bar Customizer",
+                        titleOdia = "କ୍ୱିକ୍ ସିମ୍ବଲ୍ ବାର୍ କଷ୍ଟମାଇଜର୍",
                         subtitleEn = "Add, remove, or reorder coding shortcut keys above keyboard",
                         subtitleOdia = "କିବୋର୍ଡ୍ ଉପର ଶର୍ଟକଟ୍ ଚିହ୍ନଗୁଡ଼ିକୁ ନିଜ ଇଚ୍ଛାରେ ସଜାନ୍ତୁ",
                         keywords = "quick bar symbol keyboard shortcut keys"
@@ -173,6 +180,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.LSP_SETTINGS,
                         icon = Icons.Default.Hub,
                         titleEn = "LSP Code Intelligence",
+                        titleOdia = "LSP କୋଡ୍ ଇଣ୍ଟେଲିଜେନ୍ସ",
                         subtitleEn = "Optional language server for live errors, hover & completions",
                         subtitleOdia = "LSP ସର୍ଭର୍ ଯୋଡ଼ି ଲାଇଭ୍ ଏରର୍ ଓ କୋଡ୍ ସଜେସନ୍ ପାଆନ୍ତୁ",
                         keywords = "lsp language server diagnostics hover autocomplete"
@@ -180,14 +188,15 @@ fun ToolsHubSheet(
                 )
             ),
             ToolsHubCategory(
-                headerEn = "🚀 Build & Run",
-                headerOdia = "🚀 ବିଲ୍ଡ୍ ଓ ରନ୍ (APK / AAB)",
+                key = IdeStrKey.TOOLS_CAT_BUILD,
+                headerIcon = Icons.Default.RocketLaunch,
                 accentProvider = { MaterialTheme.colorScheme.secondary },
                 items = listOf(
                     ToolsHubItem(
                         id = ToolsHubActionId.GUIDED_TEST_APK,
                         icon = Icons.Default.RocketLaunch,
                         titleEn = "1-Click Test APK Wizard (4 Steps)",
+                        titleOdia = "୧-କ୍ଲିକ୍ ଟେଷ୍ଟ APK ୱିଜାର୍ଡ (୪ ଷ୍ଟେପ୍)",
                         subtitleEn = "Guided GitHub build & install APK directly on your phone",
                         subtitleOdia = "୪ଟି ସହଜ ଷ୍ଟେପ୍‌ରେ Test APK ତିଆରି କରି ଫୋନ୍‌ରେ ଚଲାନ୍ତୁ",
                         keywords = "1 click test apk wizard guided build install"
@@ -196,6 +205,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.AUTOPILOT_HUB,
                         icon = Icons.Default.Bolt,
                         titleEn = "Autopilot Hub",
+                        titleOdia = "ଅଟୋପାଇଲଟ୍ ହବ୍",
                         subtitleEn = "Import, Play Store Audit, AI Patch, Test APK & Release .aab",
                         subtitleOdia = "ସମସ୍ତ କାମ ଗୋଟିଏ ସ୍କ୍ରିନ୍‌ରେ — Audit, Patch ଓ Build",
                         keywords = "autopilot hub audit apk aab play store"
@@ -204,6 +214,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.PRO_BUILD_DASHBOARD,
                         icon = Icons.Default.Build,
                         titleEn = "Pro Build Dashboard",
+                        titleOdia = "ପ୍ରୋ ବିଲ୍ଡ୍ ଡ୍ୟାସବୋର୍ଡ",
                         subtitleEn = "Live GitHub Actions progress, Local ARM64 builds & history",
                         subtitleOdia = "ଲାଇଭ୍ ବିଲ୍ଡ୍ ପ୍ରୋଗ୍ରେସ୍, Local ARM64 ଓ ପୁରୁଣା ହିଷ୍ଟ୍ରି ଦେଖନ୍ତୁ",
                         keywords = "pro build dashboard github actions local arm64 history"
@@ -212,6 +223,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.LIVE_LOGCAT,
                         icon = Icons.Default.BugReport,
                         titleEn = "Live Logcat & Crash Viewer",
+                        titleOdia = "ଲାଇଭ୍ Logcat ଓ କ୍ରାସ୍ ଭ୍ୟୁୟର୍",
                         subtitleEn = "Watch real-time app logs and tap stacktraces to jump to code",
                         subtitleOdia = "ଆପ୍ କ୍ରାସ୍ ଓ ଲାଇଭ୍ ଲଗ୍ ଦେଖି ସିଧା କୋଡ୍ ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ",
                         keywords = "logcat crash logs debug stacktrace"
@@ -220,6 +232,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.RELEASE_HELPER,
                         icon = Icons.Default.RocketLaunch,
                         titleEn = "Play Store Release Audit",
+                        titleOdia = "Play Store ରିଲିଜ୍ ଅଡିଟ୍",
                         subtitleEn = "Bump versionCode, verify 16 KB & keystore signing guardrails",
                         subtitleOdia = "versionCode ବଢ଼ାନ୍ତୁ ଓ Play Store ନିୟମ ଯାଞ୍ଚ କରନ୍ତୁ",
                         keywords = "release helper play store audit version keystore signing"
@@ -228,6 +241,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.BUILD_FEATURES,
                         icon = Icons.Default.Tune,
                         titleEn = "Build & App Features",
+                        titleOdia = "ବିଲ୍ଡ୍ ଓ ଆପ୍ ଫିଚର୍ସ",
                         subtitleEn = "Edit applicationId, Java 11/17/21, ViewBinding, MultiDex & R8",
                         subtitleOdia = "Package ID, Java ଭର୍ସନ୍, ViewBinding ଓ R8 ସେଟିଂସ୍ ବଦଳାନ୍ତୁ",
                         keywords = "build features gradle applicationid namespace java r8"
@@ -235,14 +249,15 @@ fun ToolsHubSheet(
                 )
             ),
             ToolsHubCategory(
-                headerEn = "👁️ Live Preview & Design",
-                headerOdia = "👁️ ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ ଓ ଡିଜାଇନ୍",
+                key = IdeStrKey.TOOLS_CAT_PREVIEW,
+                headerIcon = Icons.Default.Visibility,
                 accentProvider = { MaterialTheme.colorScheme.tertiary },
                 items = listOf(
                     ToolsHubItem(
                         id = ToolsHubActionId.SMART_PREVIEW,
                         icon = Icons.Default.Visibility,
                         titleEn = "Smart Preview (Compose / XML / HTML / MD)",
+                        titleOdia = "ସ୍ମାର୍ଟ ପ୍ରିଭ୍ୟୁ (Compose / XML / HTML / MD)",
                         subtitleEn = "Auto-detects active file for offline wireframe or live web preview",
                         subtitleOdia = "Compose, XML, HTML କିମ୍ବା Markdown ଫାଇଲ୍‌ର ତୁରନ୍ତ ପ୍ରିଭ୍ୟୁ ଦେଖନ୍ତୁ",
                         keywords = "preview compose wireframe xml html markdown live"
@@ -251,6 +266,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.SVG_STUDIO,
                         icon = Icons.Default.Draw,
                         titleEn = "SVG Studio & Vector Converter",
+                        titleOdia = "SVG ଷ୍ଟୁଡିଓ ଓ ଭେକ୍ଟର୍ କନଭର୍ଟର୍",
                         subtitleEn = "Inspect .svg files & convert 1-click to Android Vector Drawable",
                         subtitleOdia = "SVG ଫାଇଲ୍ ଦେଖନ୍ତୁ ଓ Android Vector XML ରେ ବଦଳାନ୍ତୁ",
                         keywords = "svg studio vector drawable xml icon"
@@ -259,6 +275,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.APP_ICON_GENERATOR,
                         icon = Icons.Default.AutoAwesome,
                         titleEn = "Local App Icon Generator",
+                        titleOdia = "ଆପ୍ ଆଇକନ୍ ଜେନେରେଟର୍",
                         subtitleEn = "Generate adaptive mipmap icons for all 5 densities offline",
                         subtitleOdia = "ଯେକୌଣସି ଫଟୋରୁ ସବୁ ସାଇଜ୍‌ର ଆପ୍ ଆଇକନ୍ ତିଆରି କରନ୍ତୁ",
                         keywords = "app icon generator launcher adaptive mipmap png"
@@ -267,6 +284,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.SPLASH_STUDIO,
                         icon = Icons.Default.AutoAwesome,
                         titleEn = "Android 12+ Splash Studio",
+                        titleOdia = "Android 12+ ସ୍ପ୍ଲାସ୍ ଷ୍ଟୁଡିଓ",
                         subtitleEn = "Design Light/Dark launch screen with safe SplashScreen setup",
                         subtitleOdia = "ଆପ୍ ଖୋଲିବା ବେଳର ସୁନ୍ଦର Splash ସ୍କ୍ରିନ୍ ଡିଜାଇନ୍ କରନ୍ତୁ",
                         keywords = "splash studio launch screen android 12 logo"
@@ -274,14 +292,15 @@ fun ToolsHubSheet(
                 )
             ),
             ToolsHubCategory(
-                headerEn = "🌐 Cloud, Remote & Plugins",
-                headerOdia = "🌐 କ୍ଲାଉଡ୍, ରିମୋଟ୍ ଓ ପ୍ଲଗିନ୍ସ",
+                key = IdeStrKey.TOOLS_CAT_CLOUD,
+                headerIcon = Icons.Default.Cloud,
                 accentProvider = { MaterialTheme.colorScheme.primary },
                 items = listOf(
                     ToolsHubItem(
                         id = ToolsHubActionId.GITHUB_LIVE_WORKSPACE,
                         icon = Icons.Default.Cloud,
                         titleEn = "GitHub Live Workspace & Gists",
+                        titleOdia = "GitHub ଲାଇଭ୍ ୱାର୍କସ୍ପେସ୍ ଓ Gists",
                         subtitleEn = "Edit GitHub repo files & Gists directly without cloning",
                         subtitleOdia = "GitHub ରିପୋ ଓ Gist ଫାଇଲ୍ ସିଧା ଏଡିଟ୍ ଓ କମିଟ୍ କରନ୍ତୁ",
                         keywords = "github live workspace repo branch gist commit"
@@ -290,6 +309,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.REMOTE_FTP_SFTP,
                         icon = Icons.Default.Dns,
                         titleEn = "Remote FTP / FTPS / SFTP Explorer",
+                        titleOdia = "ରିମୋଟ୍ FTP / FTPS / SFTP",
                         subtitleEn = "Connect to remote servers & edit files with encrypted credentials",
                         subtitleOdia = "FTP କିମ୍ବା SFTP ସର୍ଭର୍ ସହ ଯୋଡ଼ି ଫାଇଲ୍ ଏଡିଟ୍ କରନ୍ତୁ",
                         keywords = "remote ftp ftps sftp ssh server vps"
@@ -298,6 +318,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.PLUGIN_STORE,
                         icon = Icons.Default.Extension,
                         titleEn = "Plugin Store & Acode Compat",
+                        titleOdia = "ପ୍ଲଗିନ୍ ଷ୍ଟୋର୍ ଓ Acode ସପୋର୍ଟ",
                         subtitleEn = "Install zero-bloat themes, web tools, snippets & Acode plugins",
                         subtitleOdia = "ନୂଆ ଥିମ୍, ସ୍ନିପେଟ୍ ଓ Acode ପ୍ଲଗିନ୍ ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ",
                         keywords = "plugin store acode compat theme web tool snippet"
@@ -306,6 +327,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.WORKFLOW_PACKS,
                         icon = Icons.Default.Extension,
                         titleEn = "Custom Workflow Packs",
+                        titleOdia = "କଷ୍ଟମ୍ ୱାର୍କଫ୍ଲୋ ପ୍ୟାକ୍",
                         subtitleEn = "Import verified CI workflow .zip packs from CDN or local storage",
                         subtitleOdia = "କଷ୍ଟମ୍ GitHub CI ୱାର୍କଫ୍ଲୋ ପ୍ୟାକ୍ ଲୋଡ୍ କରନ୍ତୁ",
                         keywords = "workflow pack ci github actions zip"
@@ -314,29 +336,32 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.FEATURE_STORE,
                         icon = Icons.Default.Storefront,
                         titleEn = "Feature & Dependency Store",
+                        titleOdia = "ଫିଚର୍ ଓ ଡିପେଣ୍ଡେନ୍ସି ଷ୍ଟୋର୍",
                         subtitleEn = "Add Room, Retrofit, Coil, permissions & ready-to-use snippets",
-                        subtitleOdia = "Room, Retrofit ଓ ଦରକାରୀ Permissions 1-ଟ୍ୟାପ୍‌ରେ ଯୋଡ଼ନ୍ତୁ",
+                        subtitleOdia = "Room, Retrofit ଓ ଦରକାରୀ Permissions ୧-ଟ୍ୟାପ୍‌ରେ ଯୋଡ଼ନ୍ତୁ",
                         keywords = "feature store maven room retrofit coil permissions snippet"
                     )
                 )
             ),
             ToolsHubCategory(
-                headerEn = "💻 Terminal & System",
-                headerOdia = "💻 ଟର୍ମିନାଲ୍ ଓ ସିଷ୍ଟମ୍",
+                key = IdeStrKey.TOOLS_CAT_SYSTEM,
+                headerIcon = Icons.Default.Terminal,
                 accentProvider = { MaterialTheme.colorScheme.secondary },
                 items = listOf(
                     ToolsHubItem(
                         id = ToolsHubActionId.TERMINAL_ALPINE,
                         icon = Icons.Default.Terminal,
                         titleEn = "Multi-Tab Terminal & Alpine Linux",
+                        titleOdia = "ଟର୍ମିନାଲ୍ ଓ Alpine Linux",
                         subtitleEn = "Run shell commands or 1-tap on-demand Alpine Linux with apk",
-                        subtitleOdia = "ଟର୍ମିନାଲ୍ ଖୋଲନ୍ତୁ କିମ୍ବା 1-ଟ୍ୟାପ୍ Alpine Linux ଚଲାନ୍ତୁ",
+                        subtitleOdia = "ଟର୍ମିନାଲ୍ ଖୋଲନ୍ତୁ କିମ୍ବା ୧-ଟ୍ୟାପ୍ Alpine Linux ଚଲାନ୍ତୁ",
                         keywords = "terminal shell bash alpine linux proot apk"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.RUNNING_PROCESSES,
                         icon = Icons.Default.Memory,
                         titleEn = "Running Processes & Memory",
+                        titleOdia = "ଚାଲୁଥିବା ପ୍ରୋସେସ୍ ଓ ମେମୋରୀ",
                         subtitleEn = "Inspect JVM/Native heap usage and stop background tasks",
                         subtitleOdia = "ଚାଲୁଥିବା ଟାସ୍କ୍ ଓ ମେମୋରୀ ବ୍ୟବହାର ଦେଖନ୍ତୁ",
                         keywords = "running processes memory heap monitor stop"
@@ -345,6 +370,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.APP_LOCK_SECURITY,
                         icon = Icons.Default.Security,
                         titleEn = "Account & App Lock Security",
+                        titleOdia = "ଆକାଉଣ୍ଟ ଓ ଆପ୍ ଲକ୍ ସୁରକ୍ଷା",
                         subtitleEn = "Manage GitHub login and optional PIN / Biometric IDE lock",
                         subtitleOdia = "GitHub ଲଗଇନ୍ ଓ PIN/ଫିଙ୍ଗରପ୍ରିଣ୍ଟ ଆପ୍ ଲକ୍ ସେଟ୍ କରନ୍ତୁ",
                         keywords = "app lock pin biometric security github account"
@@ -353,6 +379,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.THEME_STUDIO,
                         icon = Icons.Default.Palette,
                         titleEn = "Theme Studio (App • Editor • Terminal)",
+                        titleOdia = "ଥିମ୍ ଷ୍ଟୁଡିଓ (ଆପ୍ • ଏଡିଟର୍ • ଟର୍ମିନାଲ୍)",
                         subtitleEn = "7 curated palettes with live preview & 1-tap Sync All",
                         subtitleOdia = "App, Editor ଓ Terminal ର ରଙ୍ଗ ଅଲଗା ଅଲଗା ବଦଳାନ୍ତୁ",
                         keywords = "theme studio dark light amoled dracula nord gruvbox colors"
@@ -361,6 +388,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.SETTINGS_HUB,
                         icon = Icons.Default.Settings,
                         titleEn = "Settings Hub & settings.json Backup",
+                        titleOdia = "ସେଟିଂସ୍ ହବ୍ ଓ settings.json ବ୍ୟାକଅପ୍",
                         subtitleEn = "Autosave, font size, tab size, cursor style & JSON backup",
                         subtitleOdia = "ଅଟୋସେଭ୍, ଫଣ୍ଟ ସାଇଜ୍ ଓ settings.json ବ୍ୟାକଅପ୍ କରନ୍ତୁ",
                         keywords = "settings hub preferences autosave backup restore json"
@@ -369,6 +397,7 @@ fun ToolsHubSheet(
                         id = ToolsHubActionId.STEP_BY_STEP_GUIDES,
                         icon = Icons.AutoMirrored.Filled.HelpOutline,
                         titleEn = "Step-by-Step Guides (ଓଡ଼ିଆ / EN)",
+                        titleOdia = "ଷ୍ଟେପ୍-ବାଇ-ଷ୍ଟେପ୍ ଗାଇଡ୍ (ଓଡ଼ିଆ / EN)",
                         subtitleEn = "37 interactive beginner tutorials covering every IDE screen",
                         subtitleOdia = "ସବୁ ସ୍କ୍ରିନ୍ ପାଇଁ ସହଜ ଓଡ଼ିଆ ଓ ଇଂରାଜୀ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ",
                         keywords = "help guide odia english tutorial beginner"
@@ -386,6 +415,7 @@ fun ToolsHubSheet(
             categories.mapNotNull { cat ->
                 val matched = cat.items.filter { item ->
                     item.titleEn.lowercase().contains(cleanFilter) ||
+                        item.titleOdia.lowercase().contains(cleanFilter) ||
                         item.subtitleEn.lowercase().contains(cleanFilter) ||
                         item.subtitleOdia.lowercase().contains(cleanFilter) ||
                         item.keywords.contains(cleanFilter)
@@ -407,7 +437,7 @@ fun ToolsHubSheet(
                 .imePadding()
                 .padding(horizontal = 16.dp)
                 .testTag("tools_hub_sheet"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -416,19 +446,19 @@ fun ToolsHubSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (guideLanguage == GuideLanguage.ODIA) "ଟୁଲ୍ସ ହବ୍ (Tools Hub)" else "Tools Hub",
+                        text = IdeUiStrings.text(IdeStrKey.TOOLS_HUB_TITLE, guideLanguage),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = when (guideLanguage) {
-                            GuideLanguage.ODIA -> "୫ଟି ସରଳ ବିଭାଗରେ ଆପ୍‌ର ସବୁ ଫିଚର୍ ଖୋଜନ୍ତୁ"
-                            GuideLanguage.ENGLISH -> "Every IDE feature organized into 5 clear categories"
-                            GuideLanguage.BILINGUAL -> "5 clear categories • ୫ଟି ସରଳ ବିଭାଗରେ ସବୁ ଟୁଲ୍"
-                        },
+                        text = IdeUiStrings.text(IdeStrKey.TOOLS_HUB_SUBTITLE, guideLanguage),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 GuideHelpIconButton(
@@ -442,8 +472,7 @@ fun ToolsHubSheet(
                 onValueChange = { filterQuery = it },
                 placeholder = {
                     Text(
-                        text = if (guideLanguage == GuideLanguage.ODIA) "ଟୁଲ୍ ଖୋଜନ୍ତୁ (AI, APK, Theme, Terminal)…"
-                        else "Search tools (AI, APK, Theme, Terminal, SFTP)…",
+                        text = IdeUiStrings.text(IdeStrKey.TOOLS_SEARCH_PLACEHOLDER, guideLanguage),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -457,7 +486,11 @@ fun ToolsHubSheet(
                             onClick = { filterQuery = "" },
                             modifier = Modifier.testTag("tools_hub_clear_search")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = IdeUiStrings.text(IdeStrKey.CLEAR, guideLanguage),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 },
@@ -478,7 +511,7 @@ fun ToolsHubSheet(
                 if (filteredCategories.isEmpty()) {
                     item {
                         Text(
-                            text = "No matching tools for \"$filterQuery\".",
+                            text = "${IdeUiStrings.text(IdeStrKey.TOOLS_EMPTY_RESULTS, guideLanguage)} (\"$filterQuery\")",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 20.dp)
@@ -486,20 +519,31 @@ fun ToolsHubSheet(
                     }
                 } else {
                     filteredCategories.forEach { category ->
-                        item(key = "header_${category.headerEn}") {
-                            Text(
-                                text = when (guideLanguage) {
-                                    GuideLanguage.ODIA -> category.headerOdia
-                                    GuideLanguage.ENGLISH -> category.headerEn
-                                    GuideLanguage.BILINGUAL -> "${category.headerEn}  •  ${category.headerOdia.substringAfter(' ')}"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = category.accentProvider(),
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 2.dp)
-                            )
+                        item(key = "header_${category.key.name}") {
+                            val accent = category.accentProvider()
+                            Row(
+                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = category.headerIcon,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = IdeUiStrings.subtitle(category.key, guideLanguage),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         items(category.items, key = { it.id.name }) { tool ->
+                            val title = if (guideLanguage == GuideLanguage.ODIA) tool.titleOdia else tool.titleEn
                             val subtitle = when (guideLanguage) {
                                 GuideLanguage.ODIA -> tool.subtitleOdia
                                 GuideLanguage.ENGLISH -> tool.subtitleEn
@@ -518,7 +562,7 @@ fun ToolsHubSheet(
                                     .testTag("tools_hub_item_${tool.id.name}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
@@ -541,7 +585,7 @@ fun ToolsHubSheet(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = tool.titleEn,
+                                            text = title,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,

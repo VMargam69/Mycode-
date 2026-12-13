@@ -74,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.patchforge.composepreview.SmartPreviewTarget
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.ui.theme.BadgeCpp
@@ -141,6 +144,7 @@ fun IdeTopBarAndTabs(
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     modifier: Modifier = Modifier
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
@@ -225,8 +229,12 @@ fun IdeTopBarAndTabs(
                         )
                     }
                 }
+                val netLabel = IdeUiStrings.text(
+                    if (isOnline) IdeStrKey.ONLINE else IdeStrKey.OFFLINE,
+                    guideLanguage
+                )
                 Text(
-                    text = if (isOnline) "$breadcrumb • Online" else "$breadcrumb • Offline",
+                    text = "$breadcrumb • $netLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (remoteBadge != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -344,7 +352,7 @@ fun IdeTopBarAndTabs(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     DropdownMenuItem(
-                        text = { Text("🧰 Tools Hub (5 Categories)") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TOOLS_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -352,7 +360,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("🎨 Theme Studio") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_THEME_STUDIO, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
@@ -360,7 +368,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("⚙️ Settings Hub") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SETTINGS_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -369,7 +377,7 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("⚡ 1-Click Autopilot Hub") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_AUTOPILOT_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -377,7 +385,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("🧩 External Plugin Store") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGIN_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -385,7 +393,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("☁️ GitHub Live Workspace") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_GITHUB_LIVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -393,7 +401,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("🌐 Remote FTP / FTPS / SFTP") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_REMOTE_SFTP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -401,7 +409,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(">_ Interactive Terminal") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TERMINAL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -409,7 +417,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("🏠 Welcome Tab") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WELCOME_HOME, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -417,7 +425,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("📂 Breadcrumb File Browser") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FILE_BROWSER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
@@ -425,7 +433,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Custom Workflow Packs") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WORKFLOW_PACKS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -434,7 +442,7 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("New file") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_NEW_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -442,7 +450,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Save") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.SAVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -450,7 +458,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Save as / Export ZIP") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_EXPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -458,7 +466,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Open recent / Find file") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_OPEN_RECENT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -467,7 +475,7 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
-                        text = { Text("Pro Build Dashboard") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PRO_BUILD_DASHBOARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -475,7 +483,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Live Logcat") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_LIVE_LOGCAT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
                             overflowExpanded = false
@@ -483,7 +491,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Running processes") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RUNNING_PROCESSES, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -491,7 +499,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Release helper") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RELEASE_HELPER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
@@ -500,7 +508,7 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
-                        text = { Text("New Project Wizard") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PROJECT_WIZARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -508,7 +516,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("App Icon Generator") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_APP_ICON_GEN, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
@@ -516,7 +524,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Feature & Snippet Store") },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FEATURE_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -524,7 +532,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_plugins)) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGINS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -532,7 +540,16 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (isBuildRunning) "Build Console (Live)" else "Build Console") },
+                        text = {
+                            Text(
+                                text = IdeUiStrings.text(
+                                    if (isBuildRunning) IdeStrKey.MENU_BUILD_CONSOLE_LIVE else IdeStrKey.MENU_BUILD_CONSOLE,
+                                    guideLanguage
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
@@ -541,7 +558,7 @@ fun IdeTopBarAndTabs(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_selection_tools)) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SELECTION_TOOLS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
@@ -549,7 +566,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_import_zip)) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
@@ -557,7 +574,7 @@ fun IdeTopBarAndTabs(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_import_folder)) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_FOLDER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false

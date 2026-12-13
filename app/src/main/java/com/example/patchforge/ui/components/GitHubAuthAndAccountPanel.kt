@@ -1074,7 +1074,7 @@ private fun ScopeStatusPill(scopeName: String, granted: Boolean) {
         )
     ) {
         Text(
-            text = if (granted) "$scopeName ✓" else "$scopeName !",
+            text = if (granted) "$scopeName OK" else "$scopeName !",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
             color = if (granted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,

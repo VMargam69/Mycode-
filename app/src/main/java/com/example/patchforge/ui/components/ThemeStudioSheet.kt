@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Palette
@@ -58,12 +59,14 @@ import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.settings.TerminalCursorStyle
 import com.example.patchforge.theme.CodeForgeThemePreset
 import com.example.patchforge.theme.CodeForgeThemePresets
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.ui.theme.JetBrainsMonoFamily
 
 /**
- * Stage 16 3-Tab Theme Studio (`App` | `Editor` | `Terminal`) with pinned live preview card,
+ * Stage 16.1 3-Tab Theme Studio (`App` | `Editor` | `Terminal`) with pinned live preview card,
  * 7 curated palettes (including Deep Obsidian default & WCAG AA Clean Light),
- * and 1-tap `Sync All to This Theme`.
+ * zero raw emojis, full Odia/English localization, and 1-tap `Sync All to This Theme`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +105,7 @@ fun ThemeStudioSheet(
                 .imePadding()
                 .padding(horizontal = 16.dp)
                 .testTag("theme_studio_sheet"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
             Row(
@@ -112,19 +115,19 @@ fun ThemeStudioSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (guideLanguage == GuideLanguage.ODIA) "ଥିମ୍ ଷ୍ଟୁଡିଓ (Theme Studio)" else "Theme Studio",
+                        text = IdeUiStrings.text(IdeStrKey.THEME_STUDIO_TITLE, guideLanguage),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = when (guideLanguage) {
-                            GuideLanguage.ODIA -> "App, Editor ଓ Terminal ର ରଙ୍ଗ ଅଲଗା ଅଲଗା କିମ୍ବା ଏକାସାଙ୍ଗରେ ବଦଳାନ୍ତୁ"
-                            GuideLanguage.ENGLISH -> "Customize App, Editor, and Terminal palettes independently"
-                            GuideLanguage.BILINGUAL -> "App • Editor • Terminal • ଅଲଗା ଅଲଗା ଥିମ୍ ବାଛନ୍ତୁ"
-                        },
+                        text = IdeUiStrings.text(IdeStrKey.THEME_STUDIO_SUBTITLE, guideLanguage),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 GuideHelpIconButton(
@@ -144,21 +147,42 @@ fun ThemeStudioSheet(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("App", fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.THEME_TAB_APP, guideLanguage),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     icon = { Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("theme_studio_tab_app")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Editor", fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.THEME_TAB_EDITOR, guideLanguage),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     icon = { Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("theme_studio_tab_editor")
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Terminal", fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.THEME_TAB_TERMINAL, guideLanguage),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     icon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("theme_studio_tab_terminal")
                 )
@@ -176,17 +200,15 @@ fun ThemeStudioSheet(
                 onClick = { onSyncAllThemes(currentPreset.id) },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .testTag("theme_studio_sync_all_button")
             ) {
                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (guideLanguage == GuideLanguage.ODIA) {
-                        "ସବୁଥିରେ '${currentPreset.displayName}' ଲାଗୁ କରନ୍ତୁ (Sync All)"
-                    } else {
-                        "Sync All (App + Editor + Terminal) to ${currentPreset.displayName}"
-                    },
+                    text = "${IdeUiStrings.text(IdeStrKey.THEME_SYNC_ALL, guideLanguage)}: ${currentPreset.displayName}",
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -221,7 +243,7 @@ fun ThemeStudioSheet(
                             .testTag("theme_preset_${preset.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -246,14 +268,21 @@ fun ThemeStudioSheet(
                                         text = preset.displayName,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = RoundedCornerShape(5.dp)
                                     ) {
                                         Text(
-                                            text = if (preset.isDark) "Dark" else "Light",
+                                            text = if (preset.isDark) {
+                                                IdeUiStrings.text(IdeStrKey.DARK, guideLanguage)
+                                            } else {
+                                                IdeUiStrings.text(IdeStrKey.LIGHT, guideLanguage)
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -276,7 +305,7 @@ fun ThemeStudioSheet(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Active theme",
+                                    contentDescription = IdeUiStrings.text(IdeStrKey.ACTIVE, guideLanguage),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -314,19 +343,33 @@ private fun AppThemeLivePreviewCard(preset: CodeForgeThemePreset) {
                     text = "CodeForge IDE — ${preset.displayName}",
                     color = Color(app.onSurface),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Surface(
                     color = Color(app.primary),
                     shape = RoundedCornerShape(6.dp)
                 ) {
-                    Text(
-                        text = "⚡ AI",
-                        color = Color(app.onPrimary),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = Color(app.onPrimary),
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "AI",
+                            color = Color(app.onPrimary),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -442,7 +485,7 @@ private fun TerminalThemeLivePreviewCard(
                 fontSize = 11.sp
             )
             Text(
-                text = "✓ BUILD SUCCESSFUL in 4s (16 KB aligned)",
+                text = "[OK] BUILD SUCCESSFUL in 4s (16 KB aligned)",
                 color = Color(term.promptAccent),
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 11.sp

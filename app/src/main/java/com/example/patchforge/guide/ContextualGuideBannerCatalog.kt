@@ -49,8 +49,8 @@ object ContextualGuideBannerCatalog {
             id = ContextualBannerId.WELCOME_HOME,
             stepTagOdia = "ପରବର୍ତ୍ତୀ ପଦକ୍ଷେପ",
             stepTagEn = "Next Step",
-            messageOdia = "୧. ନୂଆ ପ୍ରୋଜେକ୍ଟ କିମ୍ବା ZIP/GitHub ରୁ ଆପ୍ ଖୋଲନ୍ତୁ → ୨. ⚡ AI Patcher ରେ କୋଡ୍ ଅପଡେଟ୍ କରନ୍ତୁ → ୩. 🚀 1-Click Test APK ଚଳାନ୍ତୁ।",
-            messageEn = "1. Open/Create a project → 2. Apply AI edits in ⚡ AI Patcher → 3. Tap 🚀 1-Click Test APK to test on phone."
+            messageOdia = "୧. ନୂଆ ପ୍ରୋଜେକ୍ଟ କିମ୍ବା ZIP/GitHub ରୁ ଆପ୍ ଖୋଲନ୍ତୁ → ୨. AI Patcher ରେ କୋଡ୍ ଅପଡେଟ୍ କରନ୍ତୁ → ୩. 1-Click Test APK ଚଳାନ୍ତୁ।",
+            messageEn = "1. Open/Create a project → 2. Apply AI edits in AI Patcher → 3. Tap 1-Click Test APK to test on phone."
         ),
         ContextualBannerId.AI_PATCHER to ContextualBannerContent(
             id = ContextualBannerId.AI_PATCHER,
@@ -63,8 +63,8 @@ object ContextualGuideBannerCatalog {
             id = ContextualBannerId.AUTOPILOT_HUB,
             stepTagOdia = "ଅଟୋପାଇଲଟ୍ ମାର୍ଗଦର୍ଶିକା",
             stepTagEn = "Autopilot Guide",
-            messageOdia = "ଫୋନ୍‌ରେ ଆପ୍ ଦେଖିବା ପାଇଁ '🚀 1-Click Test APK' ଚଳାନ୍ତୁ — ଲଗ୍‌ଇନ୍, Repo, ବିଲ୍ଡ ଓ ଇନ୍‌ଷ୍ଟଲ୍ ସବୁ ୪ଟି ସହଜ ଷ୍ଟେପ୍‌ରେ ହେବ।",
-            messageEn = "Tap '🚀 1-Click Test APK' for the guided 4-step Login → Repo → Live Build → Install wizard."
+            messageOdia = "ଫୋନ୍‌ରେ ଆପ୍ ଦେଖିବା ପାଇଁ '1-Click Test APK' ଚଳାନ୍ତୁ — ଲଗ୍‌ଇନ୍, Repo, ବିଲ୍ଡ ଓ ଇନ୍‌ଷ୍ଟଲ୍ ସବୁ ୪ଟି ସହଜ ଷ୍ଟେପ୍‌ରେ ହେବ।",
+            messageEn = "Tap '1-Click Test APK' for the guided 4-step Login → Repo → Live Build → Install wizard."
         ),
         ContextualBannerId.PRO_BUILD_DASHBOARD to ContextualBannerContent(
             id = ContextualBannerId.PRO_BUILD_DASHBOARD,

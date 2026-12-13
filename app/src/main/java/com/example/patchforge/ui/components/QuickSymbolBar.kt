@@ -304,7 +304,7 @@ fun QuickSymbolBar(
                 onClick = onOpenSelectionTools
             )
             StatusChip(
-                label = "⚙ Keys",
+                label = "Keys",
                 highlighted = false,
                 tag = "status_customize_keys_chip",
                 onClick = onOpenCustomizeQuickBar

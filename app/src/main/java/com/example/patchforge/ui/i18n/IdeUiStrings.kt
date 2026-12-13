@@ -1,0 +1,257 @@
+package com.example.patchforge.ui.i18n
+
+import com.example.patchforge.guide.GuideLanguage
+
+/**
+ * Centralized UI localization registry for CodeForge IDE (Stage 16.1).
+ *
+ * - Strictly ZERO raw Unicode emojis (use Material 3 vector icons in Composables).
+ * - All Odia strings are strictly UTF-8 NFC normalized (preserving ZWJ `\u200D` & ZWNJ `\u200C`).
+ * - Supports `ODIA`, `ENGLISH`, and `BILINGUAL` cleanly without button truncation on 360dp–411dp phones.
+ */
+enum class IdeStrKey(
+    val en: String,
+    val odia: String
+) {
+    // ── Common Actions ──
+    CANCEL("Cancel", "ବାତିଲ୍"),
+    CLOSE("Close", "ବନ୍ଦ କରନ୍ତୁ"),
+    SAVE("Save", "ସେଭ୍ କରନ୍ତୁ"),
+    APPLY_AND_SAVE("Apply & Save", "ଲାଗୁ ଓ ସେଭ୍ କରନ୍ତୁ"),
+    CLEAR("Clear", "ସଫା କରନ୍ତୁ"),
+    CLEAR_ALL("Clear All", "ସବୁ ସଫା କରନ୍ତୁ"),
+    SEARCH("Search", "ଖୋଜନ୍ତୁ"),
+    REPLACE("Replace", "ବଦଳାନ୍ତୁ"),
+    REPLACE_ALL("Replace All", "ସବୁ ବଦଳାନ୍ତୁ"),
+    BROWSE_FILES("Browse Files", "ଫାଇଲ୍ ଖୋଜନ୍ତୁ"),
+    SHARE("Share", "ସେୟାର୍ କରନ୍ତୁ"),
+    ACTIVE("Active", "ସକ୍ରିୟ"),
+    ONLINE("Online", "ଅନଲାଇନ୍"),
+    OFFLINE("Offline", "ଅଫଲାଇନ୍"),
+    LIGHT("Light", "ଲାଇଟ୍"),
+    DARK("Dark", "ଡାର୍କ"),
+
+    // ── Top Bar & Overflow Menu ──
+    MENU_TOOLS_HUB("Tools Hub", "ଟୁଲ୍ସ୍ ହବ୍"),
+    MENU_THEME_STUDIO("Theme Studio", "ଥିମ୍ ଷ୍ଟୁଡିଓ"),
+    MENU_SETTINGS_HUB("Settings Hub", "ସେଟିଂସ୍ ହବ୍"),
+    MENU_AUTOPILOT_HUB("1-Click Autopilot", "୧-କ୍ଲିକ୍ ଅଟୋପାଇଲଟ୍"),
+    MENU_PLUGIN_STORE("Plugin Store", "ପ୍ଲଗିନ୍ ଷ୍ଟୋର୍"),
+    MENU_GITHUB_LIVE("GitHub Live", "GitHub ଲାଇଭ୍"),
+    MENU_REMOTE_SFTP("Remote FTP / SFTP", "ରିମୋଟ୍ FTP / SFTP"),
+    MENU_TERMINAL("Terminal", "ଟର୍ମିନାଲ୍"),
+    MENU_WELCOME_HOME("Welcome Home", "ସ୍ୱାଗତ ହୋମ୍"),
+    MENU_FILE_BROWSER("File Browser", "ଫାଇଲ୍ ବ୍ରାଉଜର୍"),
+    MENU_WORKFLOW_PACKS("Workflow Packs", "ୱାର୍କଫ୍ଲୋ ପ୍ୟାକ୍"),
+    MENU_NEW_FILE("New File", "ନୂଆ ଫାଇଲ୍"),
+    MENU_EXPORT_ZIP("Export Project ZIP", "ପ୍ରୋଜେକ୍ଟ ZIP ଏକ୍ସପୋର୍ଟ"),
+    MENU_OPEN_RECENT("Open Recent / Find File", "ନିକଟସ୍ଥ / ଫାଇଲ୍ ଖୋଜନ୍ତୁ"),
+    MENU_PRO_BUILD_DASHBOARD("Pro Build Dashboard", "ପ୍ରୋ ବିଲ୍ଡ୍ ଡ୍ୟାସବୋର୍ଡ"),
+    MENU_LIVE_LOGCAT("Live Logcat", "ଲାଇଭ୍ Logcat"),
+    MENU_RUNNING_PROCESSES("Running Processes", "ଚାଲୁଥିବା ପ୍ରୋସେସ୍"),
+    MENU_RELEASE_HELPER("Release Helper", "ରିଲିଜ୍ ହେଲ୍ପର୍"),
+    MENU_PROJECT_WIZARD("New Project Wizard", "ନୂଆ ପ୍ରୋଜେକ୍ଟ ୱିଜାର୍ଡ"),
+    MENU_APP_ICON_GEN("App Icon Generator", "ଆପ୍ ଆଇକନ୍ ଜେନେରେଟର୍"),
+    MENU_FEATURE_STORE("Feature & Snippet Store", "ଫିଚର୍ ଓ ସ୍ନିପେଟ୍ ଷ୍ଟୋର୍"),
+    MENU_PLUGINS("Build Plugins", "ବିଲ୍ଡ୍ ପ୍ଲଗିନ୍ସ"),
+    MENU_BUILD_CONSOLE("Build Console", "ବିଲ୍ଡ୍ କନସୋଲ୍"),
+    MENU_BUILD_CONSOLE_LIVE("Build Console (Live)", "ବିଲ୍ଡ୍ କନସୋଲ୍ (ଲାଇଭ୍)"),
+    MENU_SELECTION_TOOLS("Selection & Split Tools", "ସିଲେକ୍ସନ୍ ଓ ସ୍ପ୍ଲିଟ୍ ଟୁଲ୍ସ୍"),
+    MENU_IMPORT_ZIP("Import ZIP Project", "ZIP ପ୍ରୋଜେକ୍ଟ ଇମ୍ପୋର୍ଟ"),
+    MENU_IMPORT_FOLDER("Import Folder", "ଫୋଲ୍ଡର୍ ଇମ୍ପୋର୍ଟ"),
+
+    // ── Left Activity Rail & Explorer Drawer ──
+    RAIL_HOME("Home", "ହୋମ୍"),
+    RAIL_FILES("Files", "ଫାଇଲ୍ସ"),
+    RAIL_SEARCH("Search", "ଖୋଜନ୍ତୁ"),
+    RAIL_AI_PATCH("AI Patch", "AI ପ୍ୟାଚ୍"),
+    RAIL_TOOLS("Tools", "ଟୁଲ୍ସ୍"),
+    RAIL_ALERTS("Alerts", "ଆଲର୍ଟ"),
+    SEARCH_IN_FILES_TITLE("Search in Files", "ଫାଇଲ୍ ଭିତରେ ଖୋଜନ୍ତୁ"),
+    SEARCH_PLACEHOLDER("Search text or regex...", "ଟେକ୍ସଟ୍ କିମ୍ବା regex ଖୋଜନ୍ତୁ..."),
+    REPLACE_PLACEHOLDER("Replacement text...", "ବଦଳାଇବା ଟେକ୍ସଟ୍..."),
+    INCLUDE_EXCLUDE_HEADER("Exclude / Include", "ବାଦ୍ / ଅନ୍ତର୍ଭୁକ୍ତ"),
+    INCLUDE_PLACEHOLDER("Include globs (e.g. *.kt, *.xml)", "ଅନ୍ତର୍ଭୁକ୍ତ (ଯଥା *.kt, *.xml)"),
+    EXCLUDE_PLACEHOLDER("Exclude globs (e.g. build/**, *.png)", "ବାଦ୍ ଦିଅନ୍ତୁ (ଯଥା build/**, *.png)"),
+    REPLACE_ALL_CONFIRM_TITLE("Replace All Across Project?", "ସବୁ ଫାଇଲ୍‌ରେ ବଦଳାଇବେ କି?"),
+    FOLDER_OPEN_TERMINAL("Open in Terminal", "ଟର୍ମିନାଲ୍‌ରେ ଖୋଲନ୍ତୁ"),
+    FOLDER_INSERT_FILE("Insert File (From Phone)", "ଫୋନ୍‌ରୁ ଫାଇଲ୍ ଯୋଡ଼ନ୍ତୁ"),
+    FOLDER_COLLAPSE_ALL("Collapse All Folders", "ସବୁ ଫୋଲ୍ଡର୍ ବନ୍ଦ କରନ୍ତୁ"),
+    FILE_PROPERTIES("File Properties", "ଫାଇଲ୍ ବିବରଣୀ"),
+
+    // ── Welcome Home Screen ──
+    WELCOME_RECENT_FILES("Recent Files", "ନିକଟସ୍ଥ ଫାଇଲ୍"),
+    WELCOME_RECENT_PROJECTS("Recent Projects", "ନିକଟସ୍ଥ ପ୍ରୋଜେକ୍ଟ"),
+    WELCOME_NEW_FILE("New File", "ନୂଆ ଫାଇଲ୍"),
+    WELCOME_OPEN_TERMINAL("Terminal", "ଟର୍ମିନାଲ୍"),
+    WELCOME_TOOLS_HUB("Tools Hub", "ଟୁଲ୍ସ୍ ହବ୍"),
+    WELCOME_THEME_STUDIO("Theme Studio", "ଥିମ୍ ଷ୍ଟୁଡିଓ"),
+    WELCOME_SETTINGS("Settings", "ସେଟିଂସ୍"),
+    WELCOME_NO_RECENT_FILES("No recent files yet.", "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ନିକଟସ୍ଥ ଫାଇଲ୍ ନାହିଁ।"),
+    WELCOME_NO_RECENT_PROJECTS("No recent projects yet.", "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ନିକଟସ୍ଥ ପ୍ରୋଜେକ୍ଟ ନାହିଁ।"),
+
+    // ── Settings Hub ──
+    SETTINGS_TITLE("Settings Hub", "ସେଟିଂସ୍ ହବ୍"),
+    SETTINGS_SUBTITLE("Appearance, Editor, Terminal, Guides & Safe JSON Backup", "ଥିମ୍, ଏଡିଟର୍, ଟର୍ମିନାଲ୍, ଭାଷା ଓ settings.json ବ୍ୟାକଅପ୍"),
+    SETTINGS_SEC_APPEARANCE("Appearance & Theme", "ରୂପରେଖ ଓ ଥିମ୍"),
+    SETTINGS_SEC_EDITOR("Editor Settings", "ଏଡିଟର୍ ସେଟିଂସ୍"),
+    SETTINGS_SEC_TERMINAL("Terminal Settings", "ଟର୍ମିନାଲ୍ ସେଟିଂସ୍"),
+    SETTINGS_SEC_GUIDES_LANG("General, Guides & Language", "ସାଧାରଣ, ଗାଇଡ୍ ଓ ଭାଷା"),
+    SETTINGS_SEC_BACKUP("Backup & Advanced", "ବ୍ୟାକଅପ୍ ଓ ଆଡଭାନ୍ସଡ୍"),
+    SETTINGS_OPEN_THEME_STUDIO("Open Theme Studio", "ଥିମ୍ ଷ୍ଟୁଡିଓ ଖୋଲନ୍ତୁ"),
+    SETTINGS_AUTOSAVE_TITLE("Autosave Active File", "ସକ୍ରିୟ ଫାଇଲ୍ ଅଟୋସେଭ୍"),
+    SETTINGS_FORMAT_ON_SAVE_TITLE("Format on Save", "ସେଭ୍ ବେଳେ ଅଟୋ-ଫର୍ମାଟ୍"),
+    SETTINGS_FORMAT_ON_SAVE_SUB("Cleanly format indentation when saving", "ସେଭ୍ କରିବା ବେଳେ କୋଡ୍ ଅଟୋ-ଫର୍ମାଟ୍ କରନ୍ତୁ"),
+    SETTINGS_WORD_WRAP_TITLE("Word Wrap", "ୱାର୍ଡ ରାପ୍"),
+    SETTINGS_WORD_WRAP_SUB("Wrap long code lines inside screen width", "ଲମ୍ବା ଲାଇନ୍‌କୁ ସ୍କ୍ରିନ୍ ଭିତରେ ଭାଙ୍ଗି ଦେଖାନ୍ତୁ"),
+    SETTINGS_EDITOR_FONT_SIZE("Editor Font Size", "ଏଡିଟର୍ ଫଣ୍ଟ ସାଇଜ୍"),
+    SETTINGS_TAB_SIZE("Tab Size", "ଟ୍ୟାବ୍ ସାଇଜ୍"),
+    SETTINGS_SPACES_UNIT("spaces", "ସ୍ପେସ୍"),
+    SETTINGS_SHOW_SPACES_TITLE("Show Spaces / Whitespace", "ସ୍ପେସ୍ ଓ ହ୍ୱାଇଟସ୍ପେସ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_SHOW_SPACES_SUB("Render faint whitespace dots for indentation debugging", "ଇଣ୍ଡେଣ୍ଟେସନ୍ ଯାଞ୍ଚ ପାଇଁ ହାଲୁକା ସ୍ପେସ୍ ଡଟ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_INDENT_GUIDES_TITLE("Show Indent Guides", "ଇଣ୍ଡେଣ୍ଟ ଗାଇଡ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_INDENT_GUIDES_SUB("Draw subtle vertical guide lines for nested blocks", "କୋଡ୍ ବ୍ଲକ୍ ପାଇଁ ହାଲୁକା ଲମ୍ବ ଗାଇଡ୍ ଲାଇନ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_RAINBOW_BRACKETS_TITLE("Rainbow Brackets", "ରେନବୋ ବ୍ରାକେଟ୍"),
+    SETTINGS_RAINBOW_BRACKETS_SUB("Color-match nested (), [], and {} pairs", "(), [] ଓ {} ଯୋଡ଼ିକୁ ଅଲଗା ରଙ୍ଗରେ ଚିହ୍ନଟ କରନ୍ତୁ"),
+    SETTINGS_COLOR_CHIPS_TITLE("Inline Color Chips", "ଇନଲାଇନ୍ ରଙ୍ଗ ଚିପ୍"),
+    SETTINGS_COLOR_CHIPS_SUB("Show clickable color swatches for #HEX / 0xAARRGGBB literals", "#HEX ଓ 0xAARRGGBB ରଙ୍ଗ ପାଖରେ କ୍ଲିକ୍ ଯୋଗ୍ୟ ସ୍ୱାଚ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_EMMET_TITLE("Emmet Abbreviations", "Emmet ସର୍ଟକଟ୍"),
+    SETTINGS_EMMET_SUB("Expand !, ul>li*3, div.card in HTML/XML/JSX", "HTML/XML/JSX ରେ !, ul>li*3 ତୁରନ୍ତ ବିସ୍ତାର କରନ୍ତୁ"),
+    SETTINGS_TAG_RENAME_TITLE("Tag Auto-Rename", "ଟ୍ୟାଗ୍ ଅଟୋ-ରିନେମ୍"),
+    SETTINGS_TAG_RENAME_SUB("Quick paired opening & closing tag rename in HTML/XML", "HTML/XML ରେ ଆରମ୍ଭ ଓ ଶେଷ ଟ୍ୟାଗ୍ ଏକାସାଙ୍ଗରେ ବଦଳାନ୍ତୁ"),
+    SETTINGS_TERMINAL_FONT_SIZE("Terminal Font Size", "ଟର୍ମିନାଲ୍ ଫଣ୍ଟ ସାଇଜ୍"),
+    SETTINGS_CURSOR_STYLE("Cursor Style", "କର୍ସର୍ ଷ୍ଟାଇଲ୍"),
+    SETTINGS_CONFIRM_TERMINAL_TITLE("Confirm Before Closing Shell", "ଟର୍ମିନାଲ୍ ବନ୍ଦ ପୂର୍ବରୁ ନିଶ୍ଚିତ କରନ୍ତୁ"),
+    SETTINGS_CONFIRM_TERMINAL_SUB("Prevent accidental loss of active terminal sessions", "ଚାଲୁଥିବା ଟର୍ମିନାଲ୍ ଟ୍ୟାବ୍ ଭୁଲରେ ବନ୍ଦ ହେବାରୁ ରକ୍ଷା କରନ୍ତୁ"),
+    SETTINGS_CONFIRM_EXIT_TITLE("Confirm Before Exit", "ଆପ୍ ବନ୍ଦ ପୂର୍ବରୁ ନିଶ୍ଚିତ କରନ୍ତୁ"),
+    SETTINGS_CONFIRM_EXIT_SUB("Ask before closing CodeForge IDE on system Back press", "ବ୍ୟାକ୍ ବଟନ୍ ଦବାଇଲେ CodeForge IDE ବନ୍ଦ କରିବା ପୂର୍ବରୁ ପଚାରନ୍ତୁ"),
+    SETTINGS_GUIDE_LANGUAGE("App & Guide Language", "ଆପ୍ ଓ ଗାଇଡ୍ ଭାଷା"),
+    SETTINGS_SHOW_TIPS_TITLE("Show Step-by-Step Guide Strips", "ଷ୍ଟେପ୍-ବାଇ-ଷ୍ଟେପ୍ ଟିପ୍ସ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_SHOW_TIPS_SUB("Display friendly 1-line next-step tips on key screens", "ପ୍ରତି ମୁଖ୍ୟ ସ୍କ୍ରିନ୍‌ରେ ସହାୟକ ଟିପ୍ସ୍ ଦେଖାନ୍ତୁ"),
+    SETTINGS_DISMISSED_BANNERS("Dismissed guide banners", "ଲୁଚାଯାଇଥିବା ଗାଇଡ୍ ବ୍ୟାନର୍"),
+    SETTINGS_SHOW_ALL_AGAIN("Show All Again", "ସବୁ ପୁଣି ଦେଖାନ୍ତୁ"),
+    SETTINGS_SECURITY_NOTE(
+        "Security Guarantee: GitHub PATs, FTP/SFTP passwords, SSH keys, and App Lock PINs are NEVER exported to settings.json.",
+        "ସୁରକ୍ଷା ନିୟମ: settings.json ରେ କେବେ ବି GitHub PAT, ପାସୱାର୍ଡ, SSH Key କିମ୍ବା App Lock PIN ସେଭ୍ ହୁଏ ନାହିଁ।"
+    ),
+    SETTINGS_BACKUP("Backup", "ବ୍ୟାକଅପ୍"),
+    SETTINGS_RESTORE("Restore", "ରିଷ୍ଟୋର୍"),
+    SETTINGS_EDIT_JSON_DIRECT("Edit settings.json Directly", "settings.json ସିଧା ଏଡିଟ୍ କରନ୍ତୁ"),
+    SETTINGS_RESTORE_DEFAULTS("Restore Default Settings", "ଡିଫଲ୍ଟ ସେଟିଂସ୍ ଫେରାଇ ଆଣନ୍ତୁ"),
+    SETTINGS_EDIT_JSON_TITLE("Edit settings.json", "settings.json ଏଡିଟ୍ କରନ୍ତୁ"),
+    SETTINGS_RESTORE_DEFAULTS_TITLE("Restore Default Settings?", "ଡିଫଲ୍ଟ ସେଟିଂସ୍ ଫେରାଇ ଆଣିବେ କି?"),
+    SETTINGS_RESTORE_DEFAULTS_BODY(
+        "Reset Theme, Editor, and Terminal preferences to factory defaults? Your project files, GitHub login, and security keys remain untouched.",
+        "ଏହା ଥିମ୍, ଏଡିଟର୍ ଓ ଟର୍ମିନାଲ୍ ସେଟିଂସ୍‌କୁ ଡିଫଲ୍ଟ ଅବସ୍ଥାକୁ ଫେରାଇ ଆଣିବ। ଆପଣଙ୍କ ପ୍ରୋଜେକ୍ଟ ଫାଇଲ୍ ଓ GitHub ଲଗଇନ୍ ସୁରକ୍ଷିତ ରହିବ।"
+    ),
+
+    // ── Theme Studio ──
+    THEME_STUDIO_TITLE("Theme Studio", "ଥିମ୍ ଷ୍ଟୁଡିଓ"),
+    THEME_STUDIO_SUBTITLE("Customize App, Editor & Terminal palettes live", "ଆପ୍, ଏଡିଟର୍ ଓ ଟର୍ମିନାଲ୍ ରଙ୍ଗ ଲାଇଭ୍ ବଦଳାନ୍ତୁ"),
+    THEME_TAB_APP("App", "ଆପ୍"),
+    THEME_TAB_EDITOR("Editor", "ଏଡିଟର୍"),
+    THEME_TAB_TERMINAL("Terminal", "ଟର୍ମିନାଲ୍"),
+    THEME_LIVE_PREVIEW("Live Preview", "ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ"),
+    THEME_SYNC_ALL("Sync All to This Theme", "ସବୁଥିରେ ଏହି ଥିମ୍ ଲାଗୁ କରନ୍ତୁ"),
+
+    // ── Tools Hub ──
+    TOOLS_HUB_TITLE("Tools Hub", "ଟୁଲ୍ସ୍ ହବ୍"),
+    TOOLS_HUB_SUBTITLE("All IDE tools organized into 5 clear categories", "ସବୁ IDE ଟୁଲ୍ ୫ଟି ସହଜ ବିଭାଗରେ ସଜାଯାଇଛି"),
+    TOOLS_SEARCH_PLACEHOLDER("Search tools (APK, GitHub, Theme, SVG...)", "ଟୁଲ୍ ଖୋଜନ୍ତୁ (APK, GitHub, ଥିମ୍, SVG...)"),
+    TOOLS_EMPTY_RESULTS("No matching tools found.", "କୌଣସି ଟୁଲ୍ ମିଳିଲା ନାହିଁ।"),
+    TOOLS_CAT_AI("AI & Smart Editing", "AI ଓ ସ୍ମାର୍ଟ ଏଡିଟିଂ"),
+    TOOLS_CAT_BUILD("Build & Run", "ବିଲ୍ଡ୍ ଓ ରନ୍ (APK / AAB)"),
+    TOOLS_CAT_PREVIEW("Live Preview & Design", "ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ ଓ ଡିଜାଇନ୍"),
+    TOOLS_CAT_CLOUD("Cloud, Remote & Plugins", "କ୍ଲାଉଡ୍, ରିମୋଟ୍ ଓ ପ୍ଲଗିନ୍ସ"),
+    TOOLS_CAT_SYSTEM("Terminal & System", "ଟର୍ମିନାଲ୍ ଓ ସିଷ୍ଟମ୍"),
+
+    // ── Compose Wireframe Preview ──
+    COMPOSE_PREVIEW_TITLE("Compose Wireframe Preview", "Compose ୱାୟାରଫ୍ରେମ୍ ପ୍ରିଭ୍ୟୁ"),
+    COMPOSE_PREVIEW_ONE_CLICK_APK("1-Click Test APK", "୧-କ୍ଲିକ୍ ଟେଷ୍ଟ APK"),
+    COMPOSE_PREVIEW_OFFLINE_NOTICE(
+        "Offline static layout wireframe — run 1-Click Test APK for live animations, C++, and app logic.",
+        "ଅଫଲାଇନ୍ ଷ୍ଟାଟିକ୍ ଲେଆଉଟ୍ ୱାୟାରଫ୍ରେମ୍ — ଅସଲି ଆନିମେସନ୍, C++ ଓ ଲଜିକ୍ ପାଇଁ ୧-କ୍ଲିକ୍ ଟେଷ୍ଟ APK ଚଳାନ୍ତୁ।"
+    ),
+    COMPOSE_PREVIEW_SMALL("Small 360dp", "ଛୋଟ 360dp"),
+    COMPOSE_PREVIEW_PHONE("Phone 411dp", "ଫୋନ୍ 411dp"),
+    COMPOSE_PREVIEW_TABLET("Tablet 800dp", "ଟ୍ୟାବଲେଟ୍ 800dp"),
+    COMPOSE_PREVIEW_EMPTY("No Compose UI nodes parsed for preview.", "ପ୍ରିଭ୍ୟୁ ପାଇଁ କୌଣସି Compose UI ନୋଡ୍ ମିଳିଲା ନାହିଁ।"),
+
+    // ── AI Patcher Full Screen ──
+    AI_PATCHER_TITLE("AI Patcher", "AI ପ୍ୟାଚର୍"),
+    AI_PATCHER_PASTE_HEADER("Paste AI Output", "AI କୋଡ୍ ପେଷ୍ଟ କରନ୍ତୁ"),
+    AI_PATCHER_PASTE_PLACEHOLDER(
+        "Paste Gemini/ChatGPT Find/Replace (with or without ```) or Unified Diff...",
+        "Gemini/ChatGPT ର Find/Replace (``` ଥାଉ ବା ନ ଥାଉ) କିମ୍ବା Unified Diff ପେଷ୍ଟ କରନ୍ତୁ..."
+    ),
+    AI_PATCHER_PASTE_AND_EXTRACT("Paste & Extract", "ପେଷ୍ଟ ଓ ଏକ୍ସଟ୍ରାକ୍ଟ"),
+    AI_PATCHER_EXTRACT("Auto-Extract", "ଅଟୋ-ଏକ୍ସଟ୍ରାକ୍ଟ"),
+    AI_PATCHER_APPLY_ALL("Apply All", "ସବୁ ଲାଗୁ କରନ୍ତୁ"),
+    AI_PATCHER_FLEXIBLE_INDENT("Flexible Indent", "ଫ୍ଲେକ୍ସିବଲ୍ ଇଣ୍ଡେଣ୍ଟ"),
+    AI_PATCHER_ALREADY_APPLIED(
+        "Already Applied — Replace code is already present in target file.",
+        "ଏହି ଚଙ୍କ୍ ଫାଇଲ୍‌ରେ ଆଗରୁ ହିଁ ଆପ୍ଲାଏ ହୋଇସାରିଛି।"
+    ),
+    AI_PATCHER_COPY_ERROR("Copy Error for Gemini", "Gemini ପାଇଁ ତ୍ରୁଟି କପି କରନ୍ତୁ"),
+    AI_PATCHER_SELECT_FILE("Select target file...", "ଫାଇଲ୍ ବାଛନ୍ତୁ..."),
+    AI_PATCHER_UNDO_SAFE("1-Tap Atomic Undo ready", "୧-ଟ୍ୟାପ୍ ଅଟୋମିକ୍ Undo ପ୍ରସ୍ତୁତ"),
+
+    // ── Confirm Dialogs (Stage 16.1 Fix 6) ──
+    CONFIRM_CLOSE_TERMINAL_TITLE("Close Terminal Session?", "ଟର୍ମିନାଲ୍ ଟ୍ୟାବ୍ ବନ୍ଦ କରିବେ କି?"),
+    CONFIRM_CLOSE_TERMINAL_BODY(
+        "Closing this tab will stop any running command in this shell session.",
+        "ଏହି ଟ୍ୟାବ୍ ବନ୍ଦ କଲେ ଚାଲୁଥିବା ଟର୍ମିନାଲ୍ କମାଣ୍ଡ ବନ୍ଦ ହୋଇଯିବ।"
+    ),
+    CONFIRM_CLOSE_TERMINAL_ACTION("Close Terminal", "ଟର୍ମିନାଲ୍ ବନ୍ଦ କରନ୍ତୁ"),
+    CONFIRM_EXIT_APP_TITLE("Exit CodeForge IDE?", "CodeForge IDE ବନ୍ଦ କରିବେ କି?"),
+    CONFIRM_EXIT_APP_BODY_CLEAN(
+        "All open files are saved. Do you want to close CodeForge IDE?",
+        "ସବୁ ଖୋଲା ଫାଇଲ୍ ସେଭ୍ ଅଛି। ଆପଣ CodeForge IDE ବନ୍ଦ କରିବାକୁ ଚାହୁଁଛନ୍ତି କି?"
+    ),
+    CONFIRM_EXIT_APP_ACTION("Exit", "ବାହାରକୁ ଯାଆନ୍ତୁ");
+
+    fun resolve(language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> odia
+        GuideLanguage.ENGLISH -> en
+        GuideLanguage.BILINGUAL -> en
+    }
+
+    fun resolveSubtitle(language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> odia
+        GuideLanguage.ENGLISH -> en
+        GuideLanguage.BILINGUAL -> "$en • $odia"
+    }
+}
+
+object IdeUiStrings {
+    fun text(key: IdeStrKey, language: GuideLanguage): String = key.resolve(language)
+
+    fun subtitle(key: IdeStrKey, language: GuideLanguage): String = key.resolveSubtitle(language)
+
+    fun autosaveSubtitle(delayMs: Long, language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> "ଟାଇପ୍ ବନ୍ଦ କରିବାର ${delayMs}ms ପରେ ଆପେ ସେଭ୍ ହେବ"
+        GuideLanguage.ENGLISH -> "Automatically save edits after ${delayMs}ms idle"
+        GuideLanguage.BILINGUAL -> "Auto-save after ${delayMs}ms idle • ${delayMs}ms ପରେ ଆପେ ସେଭ୍"
+    }
+
+    fun chunksFoundLabel(count: Int, language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> "$count ଚଙ୍କ୍"
+        else -> "$count Chunks"
+    }
+
+    fun applyAllChunksLabel(count: Int, language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> "ସବୁ ଲାଗୁ କରନ୍ତୁ ($count ଚଙ୍କ୍)"
+        else -> "Apply All ($count Chunks)"
+    }
+
+    fun widgetCountSubtitle(fileName: String, widgetCount: Int, language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> "$fileName • $widgetCount ୱିଜେଟ୍"
+        else -> "$fileName • $widgetCount widget(s)"
+    }
+
+    fun exitAppUnsavedBody(dirtyCount: Int, language: GuideLanguage): String = when (language) {
+        GuideLanguage.ODIA -> "ଆପଣଙ୍କର $dirtyCount ଟି ଫାଇଲ୍ ଏପର୍ଯ୍ୟନ୍ତ ସେଭ୍ ହୋଇନାହିଁ। ତଥାପି CodeForge IDE ବନ୍ଦ କରିବେ କି?"
+        GuideLanguage.ENGLISH -> "You have $dirtyCount unsaved file(s). Exit CodeForge IDE anyway?"
+        GuideLanguage.BILINGUAL -> "You have $dirtyCount unsaved file(s) • $dirtyCount ଟି ଫାଇଲ୍ ସେଭ୍ ହୋଇନାହିଁ। ବନ୍ଦ କରିବେ କି?"
+    }
+}

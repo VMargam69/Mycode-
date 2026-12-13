@@ -98,8 +98,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.WorkspaceProject
@@ -179,7 +182,8 @@ fun ProjectExplorerDrawer(
     onOpenHomeTab: () -> Unit = {},
     onCloseDrawer: () -> Unit = {},
     onOpenFolderInTerminal: (folderRelativePath: String) -> Unit = {},
-    onInsertExternalFileIntoFolder: (folderRelativePath: String) -> Unit = {}
+    onInsertExternalFileIntoFolder: (folderRelativePath: String) -> Unit = {},
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -227,7 +231,7 @@ fun ProjectExplorerDrawer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Home,
-                            contentDescription = "Home (Welcome Start)",
+                            contentDescription = IdeUiStrings.text(IdeStrKey.RAIL_HOME, guideLanguage),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(19.dp)
                         )
@@ -242,6 +246,13 @@ fun ProjectExplorerDrawer(
                         val selected = selectedRailTab == tab
                         val showBadge = (tab == DrawerRailTab.ALERTS && alerts.isNotEmpty()) ||
                             (tab == DrawerRailTab.AI_PATCH && activeChunkCount > 0)
+                        val railDesc = when (tab) {
+                            DrawerRailTab.FILES -> IdeUiStrings.text(IdeStrKey.RAIL_FILES, guideLanguage)
+                            DrawerRailTab.SEARCH -> IdeUiStrings.text(IdeStrKey.RAIL_SEARCH, guideLanguage)
+                            DrawerRailTab.AI_PATCH -> IdeUiStrings.text(IdeStrKey.RAIL_AI_PATCH, guideLanguage)
+                            DrawerRailTab.PLUGINS_BUILD -> IdeUiStrings.text(IdeStrKey.RAIL_TOOLS, guideLanguage)
+                            DrawerRailTab.ALERTS -> IdeUiStrings.text(IdeStrKey.RAIL_ALERTS, guideLanguage)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
@@ -262,7 +273,7 @@ fun ProjectExplorerDrawer(
                         ) {
                             Icon(
                                 imageVector = tab.icon,
-                                contentDescription = tab.label,
+                                contentDescription = railDesc,
                                 tint = if (selected) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)
@@ -410,7 +421,8 @@ fun ProjectExplorerDrawer(
                         },
                         onRequestDelete = { node -> deleteTarget = node },
                         onOpenFolderInTerminal = onOpenFolderInTerminal,
-                        onInsertExternalFileIntoFolder = onInsertExternalFileIntoFolder
+                        onInsertExternalFileIntoFolder = onInsertExternalFileIntoFolder,
+                        guideLanguage = guideLanguage
                     )
 
                     DrawerRailTab.SEARCH -> ProjectSearchPanel(
@@ -425,7 +437,8 @@ fun ProjectExplorerDrawer(
                         onRunSearch = onRunProjectSearch,
                         onReplaceAll = onReplaceAllAcrossFiles,
                         onJumpToMatch = onOpenFileAtLine,
-                        onCloseDrawer = onCloseDrawer
+                        onCloseDrawer = onCloseDrawer,
+                        guideLanguage = guideLanguage
                     )
 
                     DrawerRailTab.AI_PATCH -> AiPatchRailPanel(
@@ -644,7 +657,8 @@ private fun CompactFilesExplorerPanel(
     onRequestRename: (FlatFileNode) -> Unit,
     onRequestDelete: (FlatFileNode) -> Unit,
     onOpenFolderInTerminal: (folderPrefix: String) -> Unit,
-    onInsertExternalFileIntoFolder: (folderPrefix: String) -> Unit
+    onInsertExternalFileIntoFolder: (folderPrefix: String) -> Unit,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var projectDropdownOpen by remember { mutableStateOf(false) }
     var actionsMenuOpen by remember { mutableStateOf(false) }
@@ -898,7 +912,8 @@ private fun CompactFilesExplorerPanel(
                     onInsertExternalFileInFolder = { onInsertExternalFileIntoFolder(node.relativePath) },
                     onCollapseAllFolders = onCollapseAllFolders,
                     onRequestRename = { onRequestRename(node) },
-                    onRequestDelete = { onRequestDelete(node) }
+                    onRequestDelete = { onRequestDelete(node) },
+                    guideLanguage = guideLanguage
                 )
             }
         }
@@ -932,7 +947,8 @@ private fun CompactFileTreeRow(
     onInsertExternalFileInFolder: () -> Unit,
     onCollapseAllFolders: () -> Unit,
     onRequestRename: () -> Unit,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var contextMenuOpen by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -1025,7 +1041,7 @@ private fun CompactFileTreeRow(
         ) {
             if (node.isDirectory) {
                 DropdownMenuItem(
-                    text = { Text("Open in Terminal") },
+                    text = { Text(IdeUiStrings.text(IdeStrKey.FOLDER_OPEN_TERMINAL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
                     modifier = Modifier.testTag("folder_action_open_terminal"),
                     onClick = {
@@ -1034,7 +1050,7 @@ private fun CompactFileTreeRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("New File Here") },
+                    text = { Text(IdeUiStrings.text(IdeStrKey.MENU_NEW_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },
                     onClick = {
                         contextMenuOpen = false
@@ -1042,7 +1058,7 @@ private fun CompactFileTreeRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Insert File (Import from Phone)") },
+                    text = { Text(IdeUiStrings.text(IdeStrKey.FOLDER_INSERT_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(17.dp)) },
                     modifier = Modifier.testTag("folder_action_insert_file"),
                     onClick = {
@@ -1051,7 +1067,7 @@ private fun CompactFileTreeRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("New Subfolder") },
+                    text = { Text("New Subfolder", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp)) },
                     onClick = {
                         contextMenuOpen = false
@@ -1059,7 +1075,7 @@ private fun CompactFileTreeRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Collapse All Folders") },
+                    text = { Text(IdeUiStrings.text(IdeStrKey.FOLDER_COLLAPSE_ALL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.UnfoldLess, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
                     modifier = Modifier.testTag("folder_action_collapse_all"),
                     onClick = {
@@ -1109,7 +1125,8 @@ private fun ProjectSearchPanel(
     onRunSearch: () -> Unit,
     onReplaceAll: () -> Unit,
     onJumpToMatch: (String, Int) -> Unit,
-    onCloseDrawer: () -> Unit = {}
+    onCloseDrawer: () -> Unit = {},
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var replaceExpanded by remember { mutableStateOf(false) }
     var globsExpanded by remember { mutableStateOf(false) }
@@ -1134,10 +1151,12 @@ private fun ProjectSearchPanel(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Search in files",
+                    text = IdeUiStrings.text(IdeStrKey.SEARCH_IN_FILES_TITLE, guideLanguage),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (result.totalMatches > 0) {
                     Surface(
@@ -1162,7 +1181,7 @@ private fun ProjectSearchPanel(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close search",
+                    contentDescription = IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
@@ -1173,7 +1192,14 @@ private fun ProjectSearchPanel(
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChanged,
-            placeholder = { Text("Search", style = MaterialTheme.typography.bodySmall) },
+            placeholder = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.SEARCH_PLACEHOLDER, guideLanguage),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             singleLine = true,
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -1258,7 +1284,7 @@ private fun ProjectSearchPanel(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = "Replace",
+                text = IdeUiStrings.text(IdeStrKey.REPLACE, guideLanguage),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1268,7 +1294,14 @@ private fun ProjectSearchPanel(
             OutlinedTextField(
                 value = replaceText,
                 onValueChange = onReplaceChanged,
-                placeholder = { Text("Replace with…", style = MaterialTheme.typography.bodySmall) },
+                placeholder = {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.REPLACE_PLACEHOLDER, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
@@ -1282,7 +1315,12 @@ private fun ProjectSearchPanel(
                     .fillMaxWidth()
                     .testTag("project_search_replace_all_button")
             ) {
-                Text("Replace All (${result.totalMatches}) • Atomic Undo", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = "${IdeUiStrings.text(IdeStrKey.REPLACE_ALL, guideLanguage)} (${result.totalMatches})",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -1304,7 +1342,7 @@ private fun ProjectSearchPanel(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = "Exclude / Include",
+                text = IdeUiStrings.text(IdeStrKey.INCLUDE_EXCLUDE_HEADER, guideLanguage),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1314,8 +1352,14 @@ private fun ProjectSearchPanel(
             OutlinedTextField(
                 value = options.excludeGlob,
                 onValueChange = { onOptionsChanged(options.copy(excludeGlob = it)) },
-                label = { Text("Exclude files", style = MaterialTheme.typography.labelSmall) },
-                placeholder = { Text("e.g. *Test.kt, build/*", style = MaterialTheme.typography.labelSmall) },
+                placeholder = {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.EXCLUDE_PLACEHOLDER, guideLanguage),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
@@ -1325,8 +1369,14 @@ private fun ProjectSearchPanel(
             OutlinedTextField(
                 value = options.includeGlob,
                 onValueChange = { onOptionsChanged(options.copy(includeGlob = it)) },
-                label = { Text("Include files", style = MaterialTheme.typography.labelSmall) },
-                placeholder = { Text("e.g. *.kt, *.xml", style = MaterialTheme.typography.labelSmall) },
+                placeholder = {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.INCLUDE_PLACEHOLDER, guideLanguage),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
@@ -1444,7 +1494,7 @@ private fun ProjectSearchPanel(
         AlertDialog(
             onDismissRequest = { showReplaceAllConfirm = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Replace All Across Files?") },
+            title = { Text(IdeUiStrings.text(IdeStrKey.REPLACE_ALL_CONFIRM_TITLE, guideLanguage)) },
             text = {
                 Text("Replace ${result.totalMatches} match(es) of \"$query\" with \"$replaceText\" across ${result.groups.size} file(s)? A full 1-tap Atomic Undo snapshot will be saved.")
             },
@@ -1454,10 +1504,10 @@ private fun ProjectSearchPanel(
                         showReplaceAllConfirm = false
                         onReplaceAll()
                     }
-                ) { Text("Replace All") }
+                ) { Text(IdeUiStrings.text(IdeStrKey.REPLACE_ALL, guideLanguage)) }
             },
             dismissButton = {
-                TextButton(onClick = { showReplaceAllConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showReplaceAllConfirm = false }) { Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage)) }
             }
         )
     }
@@ -1549,17 +1599,17 @@ private fun PluginsBuildRailPanel(
     onOpenSheet: (ActiveModalSheet) -> Unit
 ) {
     val itemsList = listOf(
-        Triple("🧩 External Plugin Store", "Zero-bloat Themes, Web Tools, Snippets & Grammars", ActiveModalSheet.PLUGIN_STORE to Icons.Default.Extension),
-        Triple("☁️ GitHub Live Workspace", "Direct Repo/Branch Edit, OAuth Device Flow & Gists", ActiveModalSheet.GITHUB_LIVE_WORKSPACE to Icons.Default.Cloud),
-        Triple("⚡ 1-Click Autopilot Hub", "Import & Audit, AI Patch, Test APK & Play .aab", ActiveModalSheet.AUTOPILOT_HUB to Icons.Default.Bolt),
+        Triple("External Plugin Store", "Zero-bloat Themes, Web Tools, Snippets & Grammars", ActiveModalSheet.PLUGIN_STORE to Icons.Default.Extension),
+        Triple("GitHub Live Workspace", "Direct Repo/Branch Edit, OAuth Device Flow & Gists", ActiveModalSheet.GITHUB_LIVE_WORKSPACE to Icons.Default.Cloud),
+        Triple("1-Click Autopilot Hub", "Import & Audit, AI Patch, Test APK & Play .aab", ActiveModalSheet.AUTOPILOT_HUB to Icons.Default.Bolt),
         Triple("Pro Build Dashboard", "GitHub Auto-CI, Local ARM64 & APK Install", ActiveModalSheet.PRO_BUILD_DASHBOARD to Icons.Default.Build),
         Triple("Custom Workflow Packs", "GitHub CDN & Local ZIP CI workflows", ActiveModalSheet.WORKFLOW_PACKS to Icons.Default.Extension),
         Triple("Toolchains & GitHub PAT", "Manage .tar.xz NDK/SDK/JDK & PAT", ActiveModalSheet.PLUGIN_MANAGER to Icons.Default.Extension),
         Triple("Feature & Snippet Store", "Inject Room, Retrofit, Permissions & Code", ActiveModalSheet.FEATURE_STORE to Icons.Default.Storefront),
         Triple("App Icon Generator", "Local PNG/JPG/WebP/SVG → 5 mipmap densities", ActiveModalSheet.APP_ICON_GENERATOR to Icons.Default.AutoAwesome),
-        Triple("🎨 SVG Studio", "Inspect .svg tags & convert 1-click → Vector", ActiveModalSheet.SVG_STUDIO to Icons.Default.Draw),
-        Triple("✨ Splash Studio", "Android 12+ Launch Screen + safe setup", ActiveModalSheet.SPLASH_STUDIO to Icons.Default.AutoAwesome),
-        Triple("⚙️ App & Build Features", "Package ID, Java CI, ViewBinding, MultiDex & R8", ActiveModalSheet.BUILD_FEATURES to Icons.Default.Tune),
+        Triple("SVG Studio", "Inspect .svg tags & convert 1-click → Vector", ActiveModalSheet.SVG_STUDIO to Icons.Default.Draw),
+        Triple("Splash Studio", "Android 12+ Launch Screen + safe setup", ActiveModalSheet.SPLASH_STUDIO to Icons.Default.AutoAwesome),
+        Triple("App & Build Features", "Package ID, Java CI, ViewBinding, MultiDex & R8", ActiveModalSheet.BUILD_FEATURES to Icons.Default.Tune),
         Triple("Release Helper", "Bump versionCode & Play Store guardrails", ActiveModalSheet.RELEASE_HELPER to Icons.Default.RocketLaunch),
         Triple("Running Processes", "JVM/Native heap KPIs & active workers", ActiveModalSheet.RUNNING_PROCESSES to Icons.Default.Memory),
         Triple("Live Logcat Viewer", "App log stream & stacktrace jump", ActiveModalSheet.LOGCAT_VIEWER to Icons.Default.BugReport)

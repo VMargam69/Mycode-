@@ -1,12 +1,14 @@
 package com.example.patchforge.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -106,6 +108,8 @@ import com.example.patchforge.ui.components.WebLivePreviewSheet
 import com.example.patchforge.ui.components.WelcomeTabScreen
 import com.example.patchforge.ui.components.WorkflowPackSheet
 import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.ui.state.PatchForgeViewModel
 import com.example.patchforge.workspace.CodeLanguage
@@ -137,6 +141,20 @@ fun PatchForgeIdeScreen(
     var pendingInsertFolderRelPath by remember { mutableStateOf("") }
     var showQuickCreateFileDialog by remember { mutableStateOf(false) }
     var quickCreateFilePath by remember { mutableStateOf("") }
+    var pendingCloseTerminalTabPath by remember { mutableStateOf<String?>(null) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    BackHandler(
+        enabled = state.ideSettings.confirmBeforeExit &&
+            state.activeSheet == ActiveModalSheet.NONE &&
+            !drawerState.isOpen &&
+            state.activeGuideScreen == null &&
+            !state.isAppLocked &&
+            pendingCloseTerminalTabPath == null &&
+            !showExitConfirmDialog
+    ) {
+        showExitConfirmDialog = true
+    }
 
     fun copyScrubbedErrorToGemini(sourceType: ErrorSourceType, rawLines: List<String>) {
         val bundle = viewModel.buildScrubbedGeminiErrorBundle(sourceType, rawLines)
@@ -475,7 +493,8 @@ fun PatchForgeIdeScreen(
                     scope.launch { drawerState.close() }
                     pendingInsertFolderRelPath = folderRel
                     insertIntoFolderLauncher.launch(arrayOf("*/*"))
-                }
+                },
+                guideLanguage = state.guideLanguage
             )
         }
     ) {
@@ -535,7 +554,15 @@ fun PatchForgeIdeScreen(
                     showQuickCreateFileDialog = true
                 },
                 onSelectTab = viewModel::selectTab,
-                onCloseTab = viewModel::closeTab
+                onCloseTab = { tabPath ->
+                    val target = state.openTabs.firstOrNull { it.relativePath == tabPath }
+                    if (target != null && target.isTerminalTab && state.ideSettings.confirmTerminalClose) {
+                        pendingCloseTerminalTabPath = tabPath
+                    } else {
+                        viewModel.closeTab(tabPath)
+                    }
+                },
+                guideLanguage = state.guideLanguage
             )
 
             // Resolve active external grammar once for both SoraEditorHost & QuickSymbolBar pill
@@ -723,7 +750,7 @@ fun PatchForgeIdeScreen(
                     cursorLine = state.cursorLine,
                     cursorColumn = state.cursorColumn,
                     totalLines = state.totalLines,
-                    engineLabel = if (state.isUsingNativeEngine) "⚡ C++17" else "JVM",
+                    engineLabel = if (state.isUsingNativeEngine) "C++17" else "JVM",
                     largeFileFastMode = state.largeFileFastMode,
                     wordWrapEnabled = state.wordWrapEnabled,
                     canUndo = state.canUndo,
@@ -1180,7 +1207,8 @@ fun PatchForgeIdeScreen(
                 onOpenQuickBarCustomizer = { viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER) },
                 onOpenLspSettings = { viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS) },
                 lastModifiedEpochMs = viewModel.getActiveFileLastModifiedMs(),
-                onOpenGuide = { viewModel.openGuide(GuideScreenId.FILE_ACTIONS) }
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.FILE_ACTIONS) },
+                guideLanguage = state.guideLanguage
             )
         }
         ActiveModalSheet.RUNNING_PROCESSES -> {
@@ -1550,6 +1578,7 @@ fun PatchForgeIdeScreen(
             ComposeWireframePreviewSheet(
                 fileName = state.activeTab?.fileName ?: "Screen.kt",
                 parseResult = state.composeWireframeResult,
+                guideLanguage = state.guideLanguage,
                 onSelectComposable = { fnName -> viewModel.openComposeWireframePreview(fnName) },
                 onLaunchOneClickTestApk = viewModel::openGuidedTestApkWizard,
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.COMPOSE_WIREFRAME_PREVIEW) },
@@ -1572,7 +1601,19 @@ fun PatchForgeIdeScreen(
     IdeAuxiliaryOverlaysHost(
         state = state,
         viewModel = viewModel,
-        onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) }
+        onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) },
+        pendingCloseTerminalTabPath = pendingCloseTerminalTabPath,
+        onDismissCloseTerminalConfirm = { pendingCloseTerminalTabPath = null },
+        onConfirmCloseTerminal = { path ->
+            pendingCloseTerminalTabPath = null
+            viewModel.closeTab(path)
+        },
+        showExitConfirmDialog = showExitConfirmDialog,
+        onDismissExitConfirm = { showExitConfirmDialog = false },
+        onConfirmExitApp = {
+            showExitConfirmDialog = false
+            (context as? Activity)?.finish()
+        }
     )
     }
 }
@@ -1668,8 +1709,73 @@ private fun Stage16ModalSheetsHost(
 private fun IdeAuxiliaryOverlaysHost(
     state: com.example.patchforge.ui.state.PatchForgeUiState,
     viewModel: PatchForgeViewModel,
-    onCopyToClipboard: (String) -> Unit
+    onCopyToClipboard: (String) -> Unit,
+    pendingCloseTerminalTabPath: String?,
+    onDismissCloseTerminalConfirm: () -> Unit,
+    onConfirmCloseTerminal: (String) -> Unit,
+    showExitConfirmDialog: Boolean,
+    onDismissExitConfirm: () -> Unit,
+    onConfirmExitApp: () -> Unit
 ) {
+    val lang = state.guideLanguage
+
+    // Stage 16.1 Fix 6: Confirm Before Closing Running Shell Dialog
+    pendingCloseTerminalTabPath?.let { targetPath ->
+        AlertDialog(
+            onDismissRequest = onDismissCloseTerminalConfirm,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(IdeUiStrings.text(IdeStrKey.CONFIRM_CLOSE_TERMINAL_TITLE, lang)) },
+            text = { Text(IdeUiStrings.text(IdeStrKey.CONFIRM_CLOSE_TERMINAL_BODY, lang)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { onConfirmCloseTerminal(targetPath) },
+                    modifier = Modifier.testTag("confirm_close_terminal_button")
+                ) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CONFIRM_CLOSE_TERMINAL_ACTION, lang),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissCloseTerminalConfirm) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, lang))
+                }
+            }
+        )
+    }
+
+    // Stage 16.1 Fix 6: Confirm Before Exit App Dialog (System Back Press)
+    if (showExitConfirmDialog) {
+        val dirtyCount = state.dirtyTabPaths.size
+        val bodyText = if (dirtyCount > 0) {
+            IdeUiStrings.exitAppUnsavedBody(dirtyCount, lang)
+        } else {
+            IdeUiStrings.text(IdeStrKey.CONFIRM_EXIT_APP_BODY_CLEAN, lang)
+        }
+        AlertDialog(
+            onDismissRequest = onDismissExitConfirm,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(IdeUiStrings.text(IdeStrKey.CONFIRM_EXIT_APP_TITLE, lang)) },
+            text = { Text(bodyText) },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmExitApp,
+                    modifier = Modifier.testTag("confirm_exit_app_button")
+                ) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CONFIRM_EXIT_APP_ACTION, lang),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissExitConfirm) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, lang))
+                }
+            }
+        )
+    }
     // Stage 12: Inline Color Chip Quick Picker Dialog (Atomic Undo replacement)
     state.pendingColorChipEdit?.let { chip ->
         val initR = ((chip.argb shr 16) and 0xFF).toFloat()

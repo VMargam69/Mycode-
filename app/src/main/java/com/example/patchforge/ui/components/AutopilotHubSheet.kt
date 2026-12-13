@@ -210,7 +210,7 @@ fun AutopilotHubSheet(
             // Pipeline 1: 1-Click Import & Play Store Audit
             AutopilotPipelineCard(
                 icon = Icons.Default.Verified,
-                title = "1. 📥 1-Click Import & Play Store Audit",
+                title = "1. 1-Click Import & Play Store Audit",
                 subtitle = "Run 6-Point Google Play Store compliance check or import a fresh project.",
                 primaryButtonLabel = "Audit Workspace Now",
                 primaryTestTag = "autopilot_run_audit_button",
@@ -270,7 +270,7 @@ fun AutopilotHubSheet(
             // Pipeline 2: 1-Click AI Patch
             AutopilotPipelineCard(
                 icon = Icons.Default.AutoAwesome,
-                title = "2. 🤖 1-Click AI Patch",
+                title = "2. 1-Click AI Patch",
                 subtitle = "Paste Gemini/AI response, auto-heal indent/fuzzy matches, and apply atomically.",
                 primaryButtonLabel = if (aiQuickPasteInput.isNotBlank()) "Parse, Heal & Apply" else "Open AI Patcher",
                 primaryTestTag = "autopilot_run_ai_patch_button",
@@ -317,7 +317,7 @@ fun AutopilotHubSheet(
             // Pipeline 3: 1-Click Test APK (Build + Install)
             AutopilotPipelineCard(
                 icon = Icons.Default.RocketLaunch,
-                title = "3. 🚀 1-Click Test APK (Build + Install)",
+                title = "3. 1-Click Test APK (Build + Install)",
                 subtitle = "Auto-picks ${if (isLocalToolchainReady) "Local Offline ARM64" else if (isOnline && hasGitHubPat) "GitHub Cloud CI" else "best available builder"} → app-debug.apk → Install & Run.",
                 primaryButtonLabel = if (apkBuilderOverride == null) "Open 4-Step Test APK Wizard" else "Build & Install Test APK",
                 primaryTestTag = "autopilot_run_test_apk_button",
@@ -347,7 +347,7 @@ fun AutopilotHubSheet(
             // Pipeline 4: 1-Click Play Store Release (.aab)
             AutopilotPipelineCard(
                 icon = Icons.Default.Store,
-                title = "4. 🏪 1-Click Play Store Release (.aab)",
+                title = "4. 1-Click Play Store Release (.aab)",
                 subtitle = "6-Point Audit → Bump versionCode + 1 → Signed .aab → 16 KB ELF Check → Export.",
                 primaryButtonLabel = "Start Release .aab Pipeline",
                 primaryTestTag = "autopilot_run_release_aab_button",

@@ -73,7 +73,10 @@ import androidx.compose.ui.unit.dp
 import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
 import com.example.patchforge.extplugins.ExternalSnippetItem
+import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.plugin.toolchain.ToolchainManager
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -131,7 +134,8 @@ fun FileActionsSheet(
     onOpenQuickBarCustomizer: (() -> Unit)? = null,
     onOpenLspSettings: (() -> Unit)? = null,
     onOpenGuide: () -> Unit = {},
-    lastModifiedEpochMs: Long = 0L
+    lastModifiedEpochMs: Long = 0L,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -384,13 +388,13 @@ fun FileActionsSheet(
                     )
                     PowerToolChip(
                         icon = Icons.Default.Info,
-                        label = "File Properties",
+                        label = IdeUiStrings.text(IdeStrKey.FILE_PROPERTIES, guideLanguage),
                         tag = "power_tool_properties",
                         onClick = { showPropertiesDialog = true }
                     )
                     PowerToolChip(
                         icon = Icons.Default.Share,
-                        label = "Share",
+                        label = IdeUiStrings.text(IdeStrKey.SHARE, guideLanguage),
                         tag = "power_tool_share",
                         onClick = {
                             onDismiss()
@@ -689,7 +693,7 @@ fun FileActionsSheet(
         AlertDialog(
             onDismissRequest = { showPropertiesDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("File Properties", fontWeight = FontWeight.Bold) },
+            title = { Text(IdeUiStrings.text(IdeStrKey.FILE_PROPERTIES, guideLanguage), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PropertyDetailRow("File Name", activeTab.fileName)
@@ -707,7 +711,7 @@ fun FileActionsSheet(
                 TextButton(
                     onClick = { showPropertiesDialog = false },
                     modifier = Modifier.testTag("file_properties_ok_button")
-                ) { Text("Close") }
+                ) { Text(IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage)) }
             }
         )
     }

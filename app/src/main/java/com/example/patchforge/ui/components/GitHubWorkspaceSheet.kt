@@ -856,7 +856,7 @@ private fun RemoteRepoBrowserSection(
                     onClick = { onSelectBranch(branch.name) },
                     label = {
                         Text(
-                            text = if (branch.name == repo.defaultBranch) "${branch.name} ★" else branch.name,
+                            text = if (branch.name == repo.defaultBranch) "${branch.name} (default)" else branch.name,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }

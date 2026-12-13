@@ -64,6 +64,8 @@ import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentProjectEntry
@@ -190,8 +192,8 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.Apps,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    title = if (guideLanguage == GuideLanguage.ODIA) "ଟୁଲ୍ସ ହବ୍ (Tools Hub — ୫ଟି ବିଭାଗ)" else "Tools Hub (All IDE Features)",
-                    subtitle = "AI Patcher, 1-Click Test APK, Previews, Remote & Settings in 5 clear groups",
+                    title = IdeUiStrings.text(IdeStrKey.WELCOME_TOOLS_HUB, guideLanguage),
+                    subtitle = IdeUiStrings.text(IdeStrKey.TOOLS_HUB_SUBTITLE, guideLanguage),
                     tag = "welcome_tools_hub",
                     onClick = onOpenToolsHub
                 )
@@ -199,7 +201,7 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.AutoMirrored.Rounded.NoteAdd,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    title = "New File",
+                    title = IdeUiStrings.text(IdeStrKey.WELCOME_NEW_FILE, guideLanguage),
                     subtitle = "Create a file in the active workspace",
                     tag = "welcome_new_file",
                     onClick = onNewFile
@@ -208,7 +210,7 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.FolderOpen,
                     iconTint = MaterialTheme.colorScheme.secondary,
-                    title = "Open File",
+                    title = IdeUiStrings.text(IdeStrKey.BROWSE_FILES, guideLanguage),
                     subtitle = "Browse workspace with interactive breadcrumbs or SAF",
                     tag = "welcome_open_file",
                     onClick = onOpenFileBrowser
@@ -226,7 +228,7 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.Terminal,
                     iconTint = MaterialTheme.colorScheme.secondary,
-                    title = "Terminal & Alpine Linux",
+                    title = IdeUiStrings.text(IdeStrKey.WELCOME_OPEN_TERMINAL, guideLanguage),
                     subtitle = "Launch interactive shell tab or 1-tap Alpine Linux",
                     tag = "welcome_open_terminal",
                     onClick = onOpenTerminal
@@ -263,7 +265,7 @@ fun WelcomeTabScreen(
                             onClick = onOpenFileBrowser,
                             modifier = Modifier.testTag("welcome_recent_browse_files")
                         ) {
-                            Text("Browse Files", style = MaterialTheme.typography.labelSmall)
+                            Text(IdeUiStrings.text(IdeStrKey.BROWSE_FILES, guideLanguage), style = MaterialTheme.typography.labelSmall)
                         }
                         val hasItems = if (recentTabIndex == 0) recentFiles.isNotEmpty() else recentProjects.isNotEmpty()
                         if (hasItems) {
@@ -274,7 +276,7 @@ fun WelcomeTabScreen(
                                 },
                                 modifier = Modifier.testTag("welcome_recent_clear_all")
                             ) {
-                                Text("Clear All", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                Text(IdeUiStrings.text(IdeStrKey.CLEAR_ALL, guideLanguage), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -284,13 +286,13 @@ fun WelcomeTabScreen(
                     FilterChip(
                         selected = recentTabIndex == 0,
                         onClick = { recentTabIndex = 0 },
-                        label = { Text("Recent Files (${recentFiles.size})") },
+                        label = { Text("${IdeUiStrings.text(IdeStrKey.WELCOME_RECENT_FILES, guideLanguage)} (${recentFiles.size})") },
                         modifier = Modifier.testTag("welcome_recent_tab_files")
                     )
                     FilterChip(
                         selected = recentTabIndex == 1,
                         onClick = { recentTabIndex = 1 },
-                        label = { Text("Recent Projects (${recentProjects.size})") },
+                        label = { Text("${IdeUiStrings.text(IdeStrKey.WELCOME_RECENT_PROJECTS, guideLanguage)} (${recentProjects.size})") },
                         modifier = Modifier.testTag("welcome_recent_tab_projects")
                     )
                 }
@@ -304,7 +306,7 @@ fun WelcomeTabScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         if (recentTabIndex == 0) {
                             if (recentFiles.isEmpty()) {
-                                EmptyRecentRow("Files you open appear here for instant 1-tap access.")
+                                EmptyRecentRow(IdeUiStrings.text(IdeStrKey.WELCOME_NO_RECENT_FILES, guideLanguage))
                             } else {
                                 recentFiles.take(15).forEachIndexed { idx, entry ->
                                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -357,7 +359,7 @@ fun WelcomeTabScreen(
                             }
                         } else {
                             if (recentProjects.isEmpty()) {
-                                EmptyRecentRow("Projects you switch to or import appear here.")
+                                EmptyRecentRow(IdeUiStrings.text(IdeStrKey.WELCOME_NO_RECENT_PROJECTS, guideLanguage))
                             } else {
                                 recentProjects.take(10).forEachIndexed { idx, proj ->
                                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -419,8 +421,8 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.Settings,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    title = "Settings Hub",
-                    subtitle = "Autosave, Font Size, Tab Size, Terminal Cursor & settings.json Backup",
+                    title = IdeUiStrings.text(IdeStrKey.WELCOME_SETTINGS, guideLanguage),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_SUBTITLE, guideLanguage),
                     tag = "welcome_settings",
                     onClick = onOpenSettings
                 )
@@ -428,8 +430,8 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.Palette,
                     iconTint = MaterialTheme.colorScheme.tertiary,
-                    title = "Theme Studio (App • Editor • Terminal)",
-                    subtitle = "Active: ${activeThemeName ?: "Deep Obsidian"} • 7 curated palettes",
+                    title = IdeUiStrings.text(IdeStrKey.WELCOME_THEME_STUDIO, guideLanguage),
+                    subtitle = "${IdeUiStrings.text(IdeStrKey.ACTIVE, guideLanguage)}: ${activeThemeName ?: "Deep Obsidian"} • 7 curated palettes",
                     tag = "welcome_change_theme",
                     onClick = onOpenThemeStudio
                 )

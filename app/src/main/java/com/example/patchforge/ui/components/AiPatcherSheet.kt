@@ -144,7 +144,7 @@ fun AiPatcherSheet(
                             modifier = Modifier.testTag("ai_patcher_engine_badge")
                         ) {
                             Text(
-                                text = if (isNativeCppEngineActive) "⚡ C++17 Native" else "JVM Fallback",
+                                text = if (isNativeCppEngineActive) "C++17 Native" else "JVM Fallback",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isNativeCppEngineActive) MaterialTheme.colorScheme.secondary
                                 else MaterialTheme.colorScheme.tertiary,
@@ -285,12 +285,12 @@ fun AiPatcherSheet(
                         val isSelected = chunk.id == selectedChunk?.id
                         val statusBadge = when (eval?.status) {
                             ChunkMatchStatus.EXACT, ChunkMatchStatus.FLEXIBLE ->
-                                "🟢 L:${eval.primaryLine ?: "?"}"
-                            ChunkMatchStatus.DONE -> "☑️ Done"
+                                "OK L:${eval.primaryLine ?: "?"}"
+                            ChunkMatchStatus.DONE -> "Done"
                             ChunkMatchStatus.FUZZY ->
-                                "🟡 L:${eval.bestFuzzy?.startLine ?: "?"} (${eval.bestFuzzy?.similarityPercent ?: 0}%)"
-                            ChunkMatchStatus.AMBIGUOUS_FILE -> "⚠️ Pick File"
-                            else -> "🔴 0%"
+                                "L:${eval.bestFuzzy?.startLine ?: "?"} (${eval.bestFuzzy?.similarityPercent ?: 0}%)"
+                            ChunkMatchStatus.AMBIGUOUS_FILE -> "Pick File"
+                            else -> "0%"
                         }
                         val fileName = chunk.targetFilePath?.substringAfterLast('/')
                             ?: chunk.rawMentionedPath?.substringAfterLast('/')

@@ -209,7 +209,7 @@ fun GuidedTestApkWizardSheet(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (isCompleted && !isActive) "✓ ${step.stepNumber}" else "${step.stepNumber}",
+                                text = if (isCompleted && !isActive) "${step.stepNumber} OK" else "${step.stepNumber}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = when {
@@ -374,7 +374,7 @@ fun GuidedTestApkWizardSheet(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "⏱️ 30-Second PAT Guide (କିପରି PAT ବନାଇବେ?)",
+                                            text = "30-Second PAT Guide (କିପରି PAT ବନାଇବେ?)",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.primary
@@ -715,7 +715,7 @@ fun GuidedTestApkWizardSheet(
                                             ) {
                                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("📋 Copy Error for Gemini", maxLines = 1)
+                                                Text("Copy Error for Gemini", maxLines = 1)
                                             }
                                             OutlinedButton(
                                                 onClick = onRetryBuild,
@@ -864,7 +864,7 @@ fun GuidedTestApkWizardSheet(
                             ) {
                                 Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("📱 Install & Run APK", fontWeight = FontWeight.Bold)
+                                Text("Install & Run APK", fontWeight = FontWeight.Bold)
                             }
 
                             Row(
