@@ -56,9 +56,11 @@ import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ErrorSourceType
 import com.example.patchforge.guide.GuideScreenId
+import com.example.patchforge.lsp.LspConnectionState
 import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
 import com.example.patchforge.search.IdeCommandId
+import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
 import com.example.patchforge.ui.components.AiPatcherSheet
 import com.example.patchforge.ui.components.AppIconGeneratorSheet
 import com.example.patchforge.ui.components.AppLockOverlayScreen
@@ -75,6 +77,8 @@ import com.example.patchforge.ui.components.GuideOverlaySheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
 import com.example.patchforge.ui.components.LanguageModePickerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
+import com.example.patchforge.ui.components.LspSettingsSheet
+import com.example.patchforge.ui.components.MarkdownPreviewSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.PluginStoreSheet
 import com.example.patchforge.ui.components.PluginWebToolSheet
@@ -82,12 +86,14 @@ import com.example.patchforge.ui.components.ProBuildDashboardSheet
 import com.example.patchforge.ui.components.ProjectExplorerDrawer
 import com.example.patchforge.ui.components.ProjectWizardSheet
 import com.example.patchforge.ui.components.QuickSymbolBar
+import com.example.patchforge.ui.components.QuickSymbolCustomizerSheet
 import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.SplashStudioSheet
 import com.example.patchforge.ui.components.SvgStudioSheet
 import com.example.patchforge.ui.components.TerminalTabView
+import com.example.patchforge.ui.components.WebLivePreviewSheet
 import com.example.patchforge.ui.components.WelcomeTabScreen
 import com.example.patchforge.ui.components.WorkflowPackSheet
 import com.example.patchforge.ui.components.XmlLayoutPreviewSheet
@@ -95,6 +101,11 @@ import com.example.patchforge.ui.state.ActiveModalSheet
 import com.example.patchforge.ui.state.PatchForgeViewModel
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.EditorTabKind
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.Color
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -617,6 +628,12 @@ fun PatchForgeIdeScreen(
                 val langPillLabel = if (activeTab != null && activeTab.tabKind == EditorTabKind.CODE) {
                     activeExternalGrammar?.displayName ?: activeTab.language.displayName
                 } else ""
+                val lspPillLabel = when {
+                    state.lspState.connectionState == LspConnectionState.CONNECTED -> "LSP: ON"
+                    state.lspState.connectionState == LspConnectionState.CONNECTING -> "LSP…"
+                    state.lspState.config.enabled -> "LSP"
+                    else -> ""
+                }
                 QuickSymbolBar(
                     cursorLine = state.cursorLine,
                     cursorColumn = state.cursorColumn,
@@ -648,7 +665,22 @@ fun PatchForgeIdeScreen(
                     onOpenSelectionTools = { viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS) },
                     activeLanguageModeLabel = langPillLabel,
                     isLanguageModeOverridden = activeTab?.isLanguageOverridden == true,
-                    onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) }
+                    onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) },
+                    isActiveTabHtml = state.isActiveTabHtml,
+                    isActiveTabMarkdown = state.isActiveTabMarkdown,
+                    onOpenHtmlPreview = viewModel::openHtmlLivePreview,
+                    onOpenMarkdownPreview = viewModel::openMarkdownPreview,
+                    quickSymbolConfig = state.quickSymbolConfig,
+                    onOpenCustomizeQuickBar = { viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER) },
+                    onExpandEmmet = viewModel::expandEmmetAtCursor,
+                    rainbowBracketsEnabled = state.rainbowBracketsEnabled,
+                    rainbowBracketAnalysis = state.rainbowBracketAnalysis,
+                    onToggleRainbowBrackets = viewModel::toggleRainbowBrackets,
+                    detectedColorChips = state.detectedColorChips,
+                    onColorChipClicked = viewModel::openColorChipPicker,
+                    lspStatusLabel = lspPillLabel,
+                    isLspConnected = state.lspState.connectionState == LspConnectionState.CONNECTED,
+                    onOpenLspSettings = { viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS) }
                 )
             }
         }
@@ -1004,6 +1036,11 @@ fun PatchForgeIdeScreen(
                     ext?.displayName ?: t.language.displayName
                 },
                 onOpenLanguageModePicker = { viewModel.openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER) },
+                onOpenHtmlPreview = viewModel::openHtmlLivePreview,
+                onOpenMarkdownPreview = viewModel::openMarkdownPreview,
+                onRenamePairedTag = viewModel::requestRenameTagAtCursor,
+                onOpenQuickBarCustomizer = { viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER) },
+                onOpenLspSettings = { viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.FILE_ACTIONS) }
             )
         }
@@ -1249,7 +1286,151 @@ fun PatchForgeIdeScreen(
                 onDismiss = viewModel::dismissSheet
             )
         }
+        ActiveModalSheet.WEB_LIVE_PREVIEW -> {
+            val rootPath = state.activeProject?.rootPath
+            val tab = state.activeTab
+            if (rootPath != null && tab != null) {
+                WebLivePreviewSheet(
+                    projectRootDir = File(rootPath),
+                    activeRelativePath = tab.relativePath,
+                    activeFileContent = tab.content,
+                    onCopyConsoleLogs = { logs ->
+                        clipboardManager.setText(AnnotatedString(logs))
+                        viewModel.showMessage("Copied JS Console output")
+                    },
+                    onOpenGuide = { viewModel.openGuide(GuideScreenId.WEB_AND_MARKDOWN_PREVIEW) },
+                    onDismiss = viewModel::dismissSheet
+                )
+            }
+        }
+        ActiveModalSheet.MARKDOWN_PREVIEW -> {
+            val tab = state.activeTab
+            if (tab != null) {
+                MarkdownPreviewSheet(
+                    fileName = tab.fileName,
+                    markdownContent = tab.content,
+                    onOpenGuide = { viewModel.openGuide(GuideScreenId.WEB_AND_MARKDOWN_PREVIEW) },
+                    onDismiss = viewModel::dismissSheet
+                )
+            }
+        }
+        ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER -> {
+            QuickSymbolCustomizerSheet(
+                config = state.quickSymbolConfig,
+                onAddKey = viewModel::addQuickSymbolKey,
+                onRemoveKey = viewModel::removeQuickSymbolKey,
+                onMoveKey = viewModel::moveQuickSymbolKey,
+                onApplyPreset = viewModel::applyQuickSymbolPreset,
+                onResetDefaults = viewModel::resetQuickSymbolBarDefaults,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR_SMART_EXTRAS) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.LSP_SETTINGS -> {
+            LspSettingsSheet(
+                uiState = state.lspState,
+                onUpdateConfig = viewModel::updateLspConfig,
+                onConnect = viewModel::connectLspServer,
+                onDisconnect = viewModel::disconnectLspServer,
+                onRequestHover = viewModel::requestLspHoverAtCursor,
+                onRequestCompletions = viewModel::requestLspCompletionsAtCursor,
+                onInsertCompletion = { text ->
+                    viewModel.insertSymbol(text)
+                    viewModel.showMessage("Inserted completion: $text")
+                },
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.LSP_CLIENT) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
         ActiveModalSheet.NONE -> Unit
+    }
+
+    // Stage 12: Inline Color Chip Quick Picker Dialog (Atomic Undo replacement)
+    state.pendingColorChipEdit?.let { chip ->
+        val initR = ((chip.argb shr 16) and 0xFF).toFloat()
+        val initG = ((chip.argb shr 8) and 0xFF).toFloat()
+        val initB = (chip.argb and 0xFF).toFloat()
+        var rVal by remember(chip) { mutableFloatStateOf(initR) }
+        var gVal by remember(chip) { mutableFloatStateOf(initG) }
+        var bVal by remember(chip) { mutableFloatStateOf(initB) }
+        val previewHex = EditorSmartExtrasEngine.formatReplacement(
+            chip.format,
+            rVal.toInt(),
+            gVal.toInt(),
+            bVal.toInt()
+        )
+        AlertDialog(
+            onDismissRequest = viewModel::dismissColorChipPicker,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Edit Color Token") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(
+                                    Color(rVal.toInt(), gVal.toInt(), bVal.toInt()),
+                                    RoundedCornerShape(8.dp)
+                                )
+                        )
+                        Column {
+                            Text("Old: ${chip.token}", style = MaterialTheme.typography.labelSmall)
+                            Text("New: $previewHex", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    Text("R: ${rVal.toInt()}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = rVal, onValueChange = { rVal = it }, valueRange = 0f..255f)
+                    Text("G: ${gVal.toInt()}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = gVal, onValueChange = { gVal = it }, valueRange = 0f..255f)
+                    Text("B: ${bVal.toInt()}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = bVal, onValueChange = { bVal = it }, valueRange = 0f..255f)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.applyColorChipReplacement(chip, rVal.toInt(), gVal.toInt(), bVal.toInt()) },
+                    modifier = Modifier.testTag("confirm_color_chip_replace")
+                ) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissColorChipPicker) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Stage 12: Paired XML/HTML Tag Auto-Rename Dialog
+    state.pendingTagRenameOldName?.let { oldTag ->
+        var newTagInput by remember(oldTag) { mutableStateOf(oldTag) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissTagRenameDialog,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Rename Paired Tag <$oldTag>") },
+            text = {
+                OutlinedTextField(
+                    value = newTagInput,
+                    onValueChange = { newTagInput = it },
+                    label = { Text("New tag name (updates opening & closing)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("rename_paired_tag_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.confirmRenamePairedTag(newTagInput) },
+                    enabled = newTagInput.isNotBlank(),
+                    modifier = Modifier.testTag("confirm_rename_paired_tag_button")
+                ) { Text("Rename Both") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissTagRenameDialog) { Text("Cancel") }
+            }
+        )
     }
 
     // Stage 10: Sandboxed Web Tool External Plugin Runner

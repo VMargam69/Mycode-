@@ -40,6 +40,9 @@ class LocalPreferencesStore(private val context: Context) {
         val ACTIVE_EXTERNAL_THEME_ID = stringPreferencesKey("active_external_theme_plugin_id")
         val RECENT_FILES_JSON = stringPreferencesKey("recent_files_mru_json")
         val TERMINAL_HISTORY_JSON = stringPreferencesKey("terminal_command_history_json")
+        val QUICK_SYMBOL_CONFIG_JSON = stringPreferencesKey("quick_symbol_bar_config_json")
+        val RAINBOW_BRACKETS_ENABLED = booleanPreferencesKey("rainbow_brackets_enabled")
+        val LSP_CONFIG_JSON = stringPreferencesKey("lsp_client_config_json")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -84,6 +87,18 @@ class LocalPreferencesStore(private val context: Context) {
         prefs[Keys.TERMINAL_HISTORY_JSON].orEmpty()
     }
 
+    val quickSymbolConfigJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.QUICK_SYMBOL_CONFIG_JSON].orEmpty()
+    }
+
+    val rainbowBracketsEnabledFlow: Flow<Boolean> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.RAINBOW_BRACKETS_ENABLED] ?: true
+    }
+
+    val lspConfigJsonFlow: Flow<String> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.LSP_CONFIG_JSON].orEmpty()
+    }
+
     suspend fun setRecentFilesJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_FILES_JSON] = rawJson
@@ -93,6 +108,24 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun setTerminalHistoryJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.TERMINAL_HISTORY_JSON] = rawJson
+        }
+    }
+
+    suspend fun setQuickSymbolConfigJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.QUICK_SYMBOL_CONFIG_JSON] = rawJson
+        }
+    }
+
+    suspend fun setRainbowBracketsEnabled(enabled: Boolean) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.RAINBOW_BRACKETS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLspConfigJson(rawJson: String) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.LSP_CONFIG_JSON] = rawJson
         }
     }
 

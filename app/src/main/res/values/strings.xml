@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PatchForge IDE</string>
+    <string name="app_name">CodeForge IDE</string>
     <string name="workspace_default_name">Starter Project</string>
     <string name="action_import_zip">Import ZIP</string>
     <string name="action_import_folder">Import Folder</string>

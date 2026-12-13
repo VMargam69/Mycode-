@@ -60,6 +60,8 @@ import com.example.patchforge.install.ApkInstallLaunchResult
 import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.logcat.LogcatParser
+import com.example.patchforge.lsp.LspClientManager
+import com.example.patchforge.lsp.LspServerConfig
 import com.example.patchforge.network.NetworkStatusMonitor
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.search.ProjectSearchEngine
@@ -68,8 +70,15 @@ import com.example.patchforge.search.ProjectSearchResult
 import com.example.patchforge.security.AppLockCrypto
 import com.example.patchforge.security.AppLockStore
 import com.example.patchforge.security.AppLockTimeout
+import com.example.patchforge.smarteditor.DetectedColorChip
+import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
+import com.example.patchforge.smarteditor.EmmetExpander
+import com.example.patchforge.smarteditor.QuickSymbolBarConfigStore
+import com.example.patchforge.smarteditor.QuickSymbolPreset
+import com.example.patchforge.smarteditor.TagAutoRenameEngine
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
+import com.example.patchforge.webpreview.WorkspaceWebAssetResolver
 import com.example.patchforge.workflows.InstalledWorkflowPack
 import com.example.patchforge.workflows.WorkflowPackManager
 import com.example.patchforge.parser.AiResponseParser
@@ -176,6 +185,18 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     // 200ms debounced evaluation trigger so fast typing never blocks Main thread
     private val chunkEvalRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val smartExtrasRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val lspClientManager = LspClientManager { diags ->
+        val errCount = diags.count { it.isError }
+        if (diags.isNotEmpty()) {
+            val first = diags.first()
+            recordAlert(
+                title = "LSP: ${diags.size} diagnostic(s) ($errCount err)",
+                detail = "Ln ${first.line}:${first.character} — ${first.message}",
+                targetSheet = ActiveModalSheet.LSP_SETTINGS
+            )
+        }
+    }
     private val toolchainProgressMap = LinkedHashMap<ToolchainSlot, Int>()
     private val githubLiveCache = GitHubLiveCache()
     private var deviceFlowJob: Job? = null
@@ -308,6 +329,36 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(terminalCommandHistory = terminalCommandHistory.entries()) }
             }
         }
+        viewModelScope.launch {
+            prefsStore.quickSymbolConfigJsonFlow.collect { rawJson ->
+                val cfg = QuickSymbolBarConfigStore.fromJson(rawJson)
+                _uiState.update { it.copy(quickSymbolConfig = cfg) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.rainbowBracketsEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(rainbowBracketsEnabled = enabled) }
+                scheduleSmartExtrasRefresh()
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.lspConfigJsonFlow.collect { rawJson ->
+                val cfg = LspServerConfig.fromJson(rawJson)
+                lspClientManager.updateConfig(cfg)
+            }
+        }
+        viewModelScope.launch {
+            lspClientManager.state.collect { lspUi ->
+                _uiState.update { it.copy(lspState = lspUi) }
+            }
+        }
+        viewModelScope.launch {
+            smartExtrasRequests
+                .debounce(250L)
+                .collectLatest {
+                    recomputeSmartExtrasNow()
+                }
+        }
 
         refreshToolchains()
         refreshWorkflowPacks()
@@ -320,6 +371,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         deviceFlowJob?.cancel()
         stopLogcatStream()
         terminalSessionManager.closeAllSessions()
+        lspClientManager.shutdownAndRelease()
         networkMonitor.stop()
     }
 
@@ -637,6 +689,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         if (_uiState.value.chunks.isNotEmpty()) {
             scheduleDebouncedChunkEvaluation()
         }
+        scheduleSmartExtrasRefresh()
+        val projectRoot = _uiState.value.activeProject?.rootPath?.let { File(it) }
+        if (projectRoot != null) {
+            lspClientManager.notifyDocumentChanged(File(projectRoot, activePath), newContent)
+        }
     }
 
     fun onCursorChanged(line1Based: Int, col1Based: Int, totalLines: Int) {
@@ -649,10 +706,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 largeFileFastMode = autoFast
             )
         }
+        scheduleSmartExtrasRefresh()
     }
 
     fun toggleLargeFileFastMode() {
         _uiState.update { it.copy(largeFileFastMode = !it.largeFileFastMode) }
+        scheduleSmartExtrasRefresh()
     }
 
     fun toggleWordWrap() {
@@ -2518,6 +2577,18 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             IdeCommandId.OPEN_BREADCRUMB_BROWSER -> openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER)
             IdeCommandId.CHANGE_LANGUAGE_MODE -> openSheet(ActiveModalSheet.LANGUAGE_MODE_PICKER)
+            IdeCommandId.PREVIEW_HTML -> openHtmlLivePreview()
+            IdeCommandId.PREVIEW_MARKDOWN -> openMarkdownPreview()
+            IdeCommandId.EXPAND_EMMET -> {
+                dismissSheet()
+                expandEmmetAtCursor()
+            }
+            IdeCommandId.RENAME_TAG -> {
+                dismissSheet()
+                requestRenameTagAtCursor()
+            }
+            IdeCommandId.CUSTOMIZE_QUICK_BAR -> openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER)
+            IdeCommandId.LSP_SETTINGS -> openSheet(ActiveModalSheet.LSP_SETTINGS)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
@@ -5568,6 +5639,293 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
             }
         }
+    }
+
+    // ============================================================================================
+    // Stage 12: HTML/JS & Markdown Previews, Smart Editor Extras, Custom Quick Bar & LSP Client
+    // ============================================================================================
+
+    fun openHtmlLivePreview() {
+        val tab = _uiState.value.activeTab
+        if (tab == null || !WorkspaceWebAssetResolver.isHtmlPath(tab.relativePath)) {
+            showMessage("Open an .html or .htm file first to use HTML Live Preview.")
+            return
+        }
+        openSheet(ActiveModalSheet.WEB_LIVE_PREVIEW)
+    }
+
+    fun openMarkdownPreview() {
+        val tab = _uiState.value.activeTab
+        if (tab == null || !WorkspaceWebAssetResolver.isMarkdownPath(tab.relativePath)) {
+            showMessage("Open a .md or .markdown file first to use Markdown Preview.")
+            return
+        }
+        openSheet(ActiveModalSheet.MARKDOWN_PREVIEW)
+    }
+
+    fun toggleRainbowBrackets() {
+        val next = !_uiState.value.rainbowBracketsEnabled
+        _uiState.update { it.copy(rainbowBracketsEnabled = next) }
+        viewModelScope.launch { prefsStore.setRainbowBracketsEnabled(next) }
+        scheduleSmartExtrasRefresh()
+    }
+
+    private fun scheduleSmartExtrasRefresh() {
+        smartExtrasRequests.tryEmit(Unit)
+    }
+
+    private suspend fun recomputeSmartExtrasNow() {
+        val state = _uiState.value
+        val tab = state.activeTab
+        if (tab == null || tab.tabKind != EditorTabKind.CODE) {
+            _uiState.update {
+                it.copy(
+                    rainbowBracketAnalysis = com.example.patchforge.smarteditor.RainbowBracketAnalysis(),
+                    detectedColorChips = emptyList()
+                )
+            }
+            return
+        }
+        val content = tab.content
+        val fastMode = state.largeFileFastMode
+        val rainbowOn = state.rainbowBracketsEnabled
+        val cursorOffset = computeCursorOffset(content, state.cursorLine, state.cursorColumn)
+
+        val (rainbow, chips) = withContext(Dispatchers.Default) {
+            val rb = if (rainbowOn) {
+                EditorSmartExtrasEngine.analyzeRainbowBrackets(content, cursorOffset, fastMode)
+            } else {
+                com.example.patchforge.smarteditor.RainbowBracketAnalysis()
+            }
+            val colors = EditorSmartExtrasEngine.extractColorChips(content, fastMode)
+            rb to colors
+        }
+        _uiState.update {
+            it.copy(
+                rainbowBracketAnalysis = rainbow,
+                detectedColorChips = chips
+            )
+        }
+    }
+
+    fun openColorChipPicker(chip: DetectedColorChip) {
+        _uiState.update { it.copy(pendingColorChipEdit = chip) }
+    }
+
+    fun dismissColorChipPicker() {
+        _uiState.update { it.copy(pendingColorChipEdit = null) }
+    }
+
+    fun applyColorChipReplacement(chip: DetectedColorChip, r: Int, g: Int, b: Int) {
+        val tab = _uiState.value.activeTab ?: return
+        if (tab.isReadOnly) {
+            showMessage("Tab is Read-Only. Disable Read-Only lock to replace colors.")
+            dismissColorChipPicker()
+            return
+        }
+        val updated = EditorSmartExtrasEngine.replaceColorChip(tab.content, chip, r, g, b)
+        dismissColorChipPicker()
+        if (updated == tab.content) return
+        applyAtomicSingleTabMutation(tab, updated, "Replace color ${chip.token}")
+    }
+
+    fun expandEmmetAtCursor() {
+        val tab = _uiState.value.activeTab
+        if (tab == null || tab.tabKind != EditorTabKind.CODE) {
+            showMessage("Open an HTML, XML, JSX, or TSX file to expand Emmet.")
+            return
+        }
+        if (tab.isReadOnly) {
+            showMessage("Tab is Read-Only. Unlock it to expand Emmet.")
+            return
+        }
+        if (!EmmetExpander.isSupportedFile(tab.relativePath)) {
+            showMessage("Emmet works in .html, .htm, .xml, .jsx, and .tsx files.")
+            return
+        }
+        val offset = computeCursorOffset(tab.content, _uiState.value.cursorLine, _uiState.value.cursorColumn)
+        val result = EmmetExpander.expandAtCursor(tab.content, offset, tab.relativePath)
+        if (result == null) {
+            showMessage("Place cursor right after an Emmet expression (e.g. !, div.card, ul>li*3).")
+            return
+        }
+        applyAtomicSingleTabMutation(tab, result.updatedContent, "Emmet: ${result.abbreviation}")
+    }
+
+    fun requestRenameTagAtCursor() {
+        val tab = _uiState.value.activeTab
+        if (tab == null || tab.tabKind != EditorTabKind.CODE) {
+            showMessage("Open an HTML or XML file to rename paired tags.")
+            return
+        }
+        if (tab.isReadOnly) {
+            showMessage("Tab is Read-Only. Unlock it to rename tags.")
+            return
+        }
+        val offset = computeCursorOffset(tab.content, _uiState.value.cursorLine, _uiState.value.cursorColumn)
+        val match = TagAutoRenameEngine.findPairedTagAtCursor(tab.content, offset)
+        if (match == null) {
+            showMessage("Place cursor on an opening/closing paired tag (void & self-closing tags skipped).")
+            return
+        }
+        _uiState.update { it.copy(pendingTagRenameOldName = match.tagName) }
+    }
+
+    fun dismissTagRenameDialog() {
+        _uiState.update { it.copy(pendingTagRenameOldName = null) }
+    }
+
+    fun confirmRenamePairedTag(newTagName: String) {
+        val tab = _uiState.value.activeTab ?: return
+        val offset = computeCursorOffset(tab.content, _uiState.value.cursorLine, _uiState.value.cursorColumn)
+        val result = TagAutoRenameEngine.renamePairedTag(tab.content, offset, newTagName)
+        dismissTagRenameDialog()
+        if (result == null) {
+            showMessage("Invalid tag name or no paired tag found at cursor.")
+            return
+        }
+        if (result.updatedContent == tab.content) return
+        applyAtomicSingleTabMutation(
+            tab,
+            result.updatedContent,
+            "Rename tag <${result.oldTagName}> -> <${result.newTagName}>"
+        )
+    }
+
+    private fun applyAtomicSingleTabMutation(tab: OpenEditorTab, newContent: String, undoLabel: String) {
+        val project = _uiState.value.activeProject
+        val newToken = nextVersionToken()
+        if (project != null && tab.remoteOrigin == null) {
+            val root = File(project.rootPath)
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) {
+                    undoManager.applyBatch(
+                        label = undoLabel,
+                        mutations = mapOf(tab.relativePath to newContent),
+                        readFileOrNull = { p ->
+                            runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
+                        },
+                        writeFileAtomic = { p, c ->
+                            ZipWorkspaceManager.writeFileAtomic(root, p, c)
+                        }
+                    )
+                }
+                _uiState.update { state ->
+                    val updatedTabs = state.openTabs.map { t ->
+                        if (t.relativePath == tab.relativePath) {
+                            t.copy(content = newContent, savedContent = newContent, versionToken = newToken)
+                        } else t
+                    }
+                    state.copy(
+                        openTabs = updatedTabs,
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                scheduleSmartExtrasRefresh()
+                showMessage("$undoLabel (1-Tap Undo ready)")
+            }
+        } else {
+            _uiState.update { state ->
+                val updatedTabs = state.openTabs.map { t ->
+                    if (t.relativePath == tab.relativePath) {
+                        t.copy(content = newContent, versionToken = newToken)
+                    } else t
+                }
+                state.copy(openTabs = updatedTabs)
+            }
+            scheduleSmartExtrasRefresh()
+            showMessage(undoLabel)
+        }
+    }
+
+    private fun computeCursorOffset(content: String, line1Based: Int, col1Based: Int): Int {
+        if (content.isEmpty()) return 0
+        var line = 1
+        var idx = 0
+        val targetLine = line1Based.coerceAtLeast(1)
+        while (idx < content.length && line < targetLine) {
+            if (content[idx] == '\n') line++
+            idx++
+        }
+        val targetCol = (col1Based - 1).coerceAtLeast(0)
+        var col = 0
+        while (idx < content.length && content[idx] != '\n' && col < targetCol) {
+            idx++
+            col++
+        }
+        return idx.coerceIn(0, content.length)
+    }
+
+    // Customizable Quick Symbol Bar actions
+    fun addQuickSymbolKey(pageIndex: Int, label: String, insertText: String) {
+        val updated = QuickSymbolBarConfigStore.addCustomKey(_uiState.value.quickSymbolConfig, pageIndex, label, insertText)
+        persistQuickSymbolConfig(updated)
+    }
+
+    fun removeQuickSymbolKey(pageIndex: Int, keyId: String) {
+        val updated = QuickSymbolBarConfigStore.removeKey(_uiState.value.quickSymbolConfig, pageIndex, keyId)
+        persistQuickSymbolConfig(updated)
+    }
+
+    fun moveQuickSymbolKey(pageIndex: Int, index: Int, delta: Int) {
+        val updated = QuickSymbolBarConfigStore.moveKey(_uiState.value.quickSymbolConfig, pageIndex, index, delta)
+        persistQuickSymbolConfig(updated)
+    }
+
+    fun applyQuickSymbolPreset(preset: QuickSymbolPreset) {
+        val updated = QuickSymbolBarConfigStore.applyPreset(preset)
+        persistQuickSymbolConfig(updated)
+        showMessage("Applied Quick Bar preset: ${preset.displayName}")
+    }
+
+    fun resetQuickSymbolBarDefaults() {
+        val updated = QuickSymbolBarConfigStore.resetToDefaults()
+        persistQuickSymbolConfig(updated)
+        showMessage("Quick Symbol Bar reset to defaults.")
+    }
+
+    private fun persistQuickSymbolConfig(config: com.example.patchforge.smarteditor.QuickSymbolBarConfig) {
+        _uiState.update { it.copy(quickSymbolConfig = config) }
+        viewModelScope.launch {
+            prefsStore.setQuickSymbolConfigJson(QuickSymbolBarConfigStore.toJson(config))
+        }
+    }
+
+    // Opt-In LSP Client actions
+    fun updateLspConfig(config: LspServerConfig) {
+        lspClientManager.updateConfig(config)
+        viewModelScope.launch {
+            prefsStore.setLspConfigJson(LspServerConfig.toJson(config))
+        }
+    }
+
+    fun connectLspServer() {
+        val root = _uiState.value.activeProject?.rootPath?.let { File(it) }
+        lspClientManager.connect(root)
+    }
+
+    fun disconnectLspServer() {
+        lspClientManager.disconnect()
+        showMessage("Disconnected from LSP server.")
+    }
+
+    fun requestLspHoverAtCursor() {
+        val tab = _uiState.value.activeTab ?: return
+        val root = _uiState.value.activeProject?.rootPath?.let { File(it) } ?: return
+        val file = File(root, tab.relativePath)
+        lspClientManager.notifyDocumentOpened(file, _uiState.value.lspState.config.languageId, tab.content)
+        lspClientManager.requestHover(file, _uiState.value.cursorLine, _uiState.value.cursorColumn)
+    }
+
+    fun requestLspCompletionsAtCursor() {
+        val tab = _uiState.value.activeTab ?: return
+        val root = _uiState.value.activeProject?.rootPath?.let { File(it) } ?: return
+        val file = File(root, tab.relativePath)
+        lspClientManager.notifyDocumentOpened(file, _uiState.value.lspState.config.languageId, tab.content)
+        lspClientManager.requestCompletion(file, _uiState.value.cursorLine, _uiState.value.cursorColumn)
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {

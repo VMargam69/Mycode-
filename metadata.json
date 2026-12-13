@@ -1,6 +1,6 @@
 {
-  "name": "PatchForge IDE",
-  "description": "Offline Native Android Code Studio & C++17 Multi-File AI Patcher",
+  "name": "CodeForge IDE",
+  "description": "Full Online + Offline Native Android Coding IDE with Live Preview, Emmet, LSP, GitHub Workspace & C++17 AI Patcher",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

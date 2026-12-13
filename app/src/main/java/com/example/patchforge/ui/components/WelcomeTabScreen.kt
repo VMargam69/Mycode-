@@ -147,7 +147,7 @@ fun WelcomeTabScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "PatchForge IDE",
+                        text = "CodeForge IDE",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
@@ -327,7 +327,7 @@ fun WelcomeTabScreen(
                 WelcomeActionRow(
                     icon = Icons.Rounded.Info,
                     iconTint = ElectricIndigo,
-                    title = "About PatchForge IDE",
+                    title = "About CodeForge IDE",
                     subtitle = "Version, C++17 native engine & 16 KB alignment status",
                     tag = "welcome_about",
                     onClick = { showAboutDialog = true }
@@ -439,12 +439,12 @@ fun WelcomeTabScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.Tune, null, tint = ElectricIndigo)
-                    Text("About PatchForge IDE", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("About CodeForge IDE", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Version: 1.0.0 (Stage 11 Pro Hybrid)", color = TextPrimary, fontSize = 13.sp)
+                    Text("Version: 1.0.0 (Stage 12 Pro Hybrid)", color = TextPrimary, fontSize = 13.sp)
                     Text(
                         text = "Diff/Patch Engine: ${if (isNativeCppEngineActive) "C++17 NDK Native (libpatchforge_engine.so)" else "JVM Fallback"}",
                         color = EmeraldAccent,
@@ -452,7 +452,7 @@ fun WelcomeTabScreen(
                     )
                     Text("ELF Page Alignment: 16 KB (0x4000) Android 15+ Ready", color = BadgeCpp, fontSize = 12.sp)
                     Text("Editor Core: Sora Editor 0.24.4 + Odia UTF-8 NFC/ZWJ/ZWNJ", color = TextSecondary, fontSize = 12.sp)
-                    Text("Plugins: Zero-Bloat External Store + Sandboxed WebView & Grammar Packs", color = TextSecondary, fontSize = 12.sp)
+                    Text("Stage 12: HTML/JS & Markdown Preview, Emmet, Rainbow Brackets, Custom Quick Bar & LSP", color = TextSecondary, fontSize = 12.sp)
                 }
             },
             confirmButton = {

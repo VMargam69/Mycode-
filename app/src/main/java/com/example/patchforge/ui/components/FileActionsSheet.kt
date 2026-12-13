@@ -26,8 +26,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
@@ -117,6 +121,11 @@ fun FileActionsSheet(
     onInsertExternalSnippet: (ExternalSnippetItem) -> Unit = {},
     activeLanguageDisplayName: String? = null,
     onOpenLanguageModePicker: (() -> Unit)? = null,
+    onOpenHtmlPreview: (() -> Unit)? = null,
+    onOpenMarkdownPreview: (() -> Unit)? = null,
+    onRenamePairedTag: (() -> Unit)? = null,
+    onOpenQuickBarCustomizer: (() -> Unit)? = null,
+    onOpenLspSettings: (() -> Unit)? = null,
     onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -384,6 +393,75 @@ fun FileActionsSheet(
                             onClick = {
                                 onDismiss()
                                 onOpenInSvgStudio()
+                            }
+                        )
+                    }
+                    if (onOpenHtmlPreview != null &&
+                        (activeTab.relativePath.endsWith(".html", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".htm", ignoreCase = true))
+                    ) {
+                        PowerToolChip(
+                            icon = Icons.Default.Language,
+                            label = "Preview HTML",
+                            tag = "power_tool_preview_html",
+                            active = true,
+                            onClick = {
+                                onDismiss()
+                                onOpenHtmlPreview()
+                            }
+                        )
+                    }
+                    if (onOpenMarkdownPreview != null &&
+                        (activeTab.relativePath.endsWith(".md", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".markdown", ignoreCase = true))
+                    ) {
+                        PowerToolChip(
+                            icon = Icons.Default.Description,
+                            label = "Preview MD",
+                            tag = "power_tool_preview_md",
+                            active = true,
+                            onClick = {
+                                onDismiss()
+                                onOpenMarkdownPreview()
+                            }
+                        )
+                    }
+                    if (onRenamePairedTag != null &&
+                        (activeTab.relativePath.endsWith(".html", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".htm", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".xml", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".jsx", ignoreCase = true) ||
+                            activeTab.relativePath.endsWith(".tsx", ignoreCase = true))
+                    ) {
+                        PowerToolChip(
+                            icon = Icons.Default.Code,
+                            label = "Rename Tag",
+                            tag = "power_tool_rename_tag",
+                            onClick = {
+                                onDismiss()
+                                onRenamePairedTag()
+                            }
+                        )
+                    }
+                    if (onOpenQuickBarCustomizer != null) {
+                        PowerToolChip(
+                            icon = Icons.Default.Keyboard,
+                            label = "Customize Keys",
+                            tag = "power_tool_customize_keys",
+                            onClick = {
+                                onDismiss()
+                                onOpenQuickBarCustomizer()
+                            }
+                        )
+                    }
+                    if (onOpenLspSettings != null) {
+                        PowerToolChip(
+                            icon = Icons.Default.Hub,
+                            label = "LSP Settings",
+                            tag = "power_tool_lsp_settings",
+                            onClick = {
+                                onDismiss()
+                                onOpenLspSettings()
                             }
                         )
                     }

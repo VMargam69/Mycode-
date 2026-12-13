@@ -40,7 +40,10 @@ enum class GuideScreenId {
     FILE_ACTIONS,
     SELECTION_TOOLS,
     RUNNING_PROCESSES,
-    APP_LOCK_AND_SECURITY
+    APP_LOCK_AND_SECURITY,
+    WEB_AND_MARKDOWN_PREVIEW,
+    EDITOR_SMART_EXTRAS,
+    LSP_CLIENT
 }
 
 enum class BeginnerMilestone(
@@ -962,6 +965,96 @@ object StepByStepGuideCatalog {
                     "Brute-Force Lockout & Safe PIN Recovery",
                     "୫ ଥର ଭୁଲ୍ PIN ଦେଲେ ୩୦ ସେକେଣ୍ଡ୍ ଲକ୍ ହୁଏ। PIN ଭୁଲିଗଲେ 'Forgot PIN?' ଦବାଇ PIN ରିସେଟ୍ ଓ GitHub ସାଇନ୍-ଆଉଟ୍ କରିପାରିବେ (ଆପଣଙ୍କ କୋଡ୍ ସୁରକ୍ଷିତ ରହିବ)।",
                     "5 wrong PIN tries trigger a 30s cooldown. If forgotten, 'Forgot PIN?' clears the PIN & signs out GitHub while keeping local code safe."
+                )
+            )
+        ),
+        GuideScreenId.WEB_AND_MARKDOWN_PREVIEW to ScreenGuide(
+            screenId = GuideScreenId.WEB_AND_MARKDOWN_PREVIEW,
+            titleOdia = "HTML/JS ଓ Markdown ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ ଗାଇଡ୍",
+            titleEn = "HTML/JS & Markdown Live Preview Guide",
+            summaryOdia = "ଆପଣଙ୍କ ୱେବ୍ ପେଜ୍ (.html) ଏବଂ ଡକ୍ୟୁମେଣ୍ଟ୍ (.md) କୁ ତୁରନ୍ତ ଫୋନ୍ ଓ ଟ୍ୟାବଲେଟ୍ ଫ୍ରେମ୍‌ରେ ଚଲାଇ ଦେଖନ୍ତୁ।",
+            summaryEn = "Preview .html/.htm web pages with a built-in JS Console and view XSS-safe .md Markdown documents in Dark or Light mode.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "HTML/CSS/JS ଲାଇଭ୍ ପ୍ରିଭ୍ୟୁ ଖୋଲନ୍ତୁ",
+                    "Launch HTML/CSS/JS Live Preview",
+                    "ଯେକୌଣସି .html ଫାଇଲ୍ ଖୋଲି ତଳେ ଥିବା 'Preview HTML' ଚିପ୍ କିମ୍ବା କମାଣ୍ଡ୍ ପ୍ୟାଲେଟ୍ (> Preview HTML) ଦବାନ୍ତୁ।",
+                    "Open any .html or .htm file and tap the bottom 'Preview HTML' chip or run '> Preview HTML' in Command Palette."
+                ),
+                GuideStep(
+                    2,
+                    "ଡିଭାଇସ୍ ଫ୍ରେମ୍ ଓ JS କନସୋଲ୍ ଯାଞ୍ଚ କରନ୍ତୁ",
+                    "Switch Device Frames & Inspect JS Console",
+                    "360dp, 411dp, 800dp କିମ୍ବା Full ଫ୍ରେମ୍ ବଦଳାଇ ରେସ୍ପନ୍ସିଭ୍ ଡିଜାଇନ୍ ଦେଖନ୍ତୁ। 'Console' ଖୋଲି console.log ଓ JS ତ୍ରୁଟି କପି କରନ୍ତୁ।",
+                    "Test responsive layouts with 360dp, 411dp, 800dp, or Full width frames, and expand 'Console' to view or copy JS logs and errors."
+                ),
+                GuideStep(
+                    3,
+                    "Markdown (.md) ପ୍ରିଭ୍ୟୁ ଓ ଡାର୍କ/ଲାଇଟ୍ ମୋଡ୍",
+                    "Read Markdown Safely in Dark or Light Mode",
+                    "README.md ପରି ଫାଇଲ୍ ପାଇଁ 'Preview MD' ଦବାନ୍ତୁ। ଟେବୁଲ୍, ଚେକ୍‌ଲିଷ୍ଟ୍, କୋଡ୍ ବ୍ଲକ୍ ଓ ଓଡ଼ିଆ ଅକ୍ଷର ସୁରକ୍ଷିତ ଭାବେ ଦେଖାଯିବ।",
+                    "Tap 'Preview MD' on any .md file to render headings, tables, checklists, code blocks, and Odia UTF-8 text with XSS protection."
+                )
+            )
+        ),
+        GuideScreenId.EDITOR_SMART_EXTRAS to ScreenGuide(
+            screenId = GuideScreenId.EDITOR_SMART_EXTRAS,
+            titleOdia = "ସ୍ମାର୍ଟ ଏଡିଟର୍ ଓ କଷ୍ଟମ୍ କ୍ୱିକ୍ ବାର୍ ଗାଇଡ୍",
+            titleEn = "Editor Smart Extras & Custom Quick Bar Guide",
+            summaryOdia = "Rainbow Brackets, Inline Color Chips, Emmet, Tag Auto-Rename ଏବଂ ନିଜ ପସନ୍ଦର Quick Bar କୀ ସେଟ୍ କରନ୍ତୁ।",
+            summaryEn = "Speed up mobile coding with Rainbow Brackets, clickable Color Chips, Emmet expansion, paired Tag Rename, and customizable Quick Bar keys.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "Rainbow Brackets ଓ Inline Color Chips",
+                    "Use Rainbow Brackets & Inline Color Chips",
+                    "ତଳେ ଥିବା '{ }' ପିଲ୍‌ରେ ବ୍ରାକେଟ୍ ଡେପ୍ଥ୍ ଓ ଭୁଲ୍ ବ୍ରାକେଟ୍ ଦେଖନ୍ତୁ। କୋଡ୍‌ରେ #HEX କିମ୍ବା Color(0xFF...) ଥିଲେ ଉପରେ ଦେଖାଯାଉଥିବା ରଙ୍ଗ ଚିପ୍ ଦବାଇ ରଙ୍ଗ ବଦଳାନ୍ତୁ।",
+                    "Watch live bracket depth and unmatched counts in the '{ }' pill. Tap any detected #HEX or Color(0xFF...) swatch chip to pick and replace colors atomically."
+                ),
+                GuideStep(
+                    2,
+                    "⚡ Emmet ଓ Tag Auto-Rename ବ୍ୟବହାର କରନ୍ତୁ",
+                    "Expand Emmet & Rename Paired Tags",
+                    "HTML/XML ରେ 'ul>li*3' କିମ୍ବା '!' ଲେଖି '⚡Emmet' ଦବାନ୍ତୁ। ଟ୍ୟାଗ୍ ନାଁ ବଦଳାଇବାକୁ File Actions କିମ୍ବା '> Rename Tag' ବ୍ୟବହାର କରନ୍ତୁ।",
+                    "Type '!' or 'ul>li*3' in HTML/XML and tap '⚡Emmet' to expand instantly. Use '> Rename Tag' to rename both opening and closing tags together."
+                ),
+                GuideStep(
+                    3,
+                    "ନିଜ ପସନ୍ଦର Quick Symbol Bar ସଜାନ୍ତୁ",
+                    "Customize Quick Symbol Bar Keys & Presets",
+                    "ତଳେ ଥିବା '⚙ Keys' ଦବାଇ Kotlin, Web କିମ୍ବା C++ ପ୍ରିସେଟ୍ ବାଛନ୍ତୁ, ନୂଆ କୀ ଯୋଡ଼ନ୍ତୁ କିମ୍ବା ↑/↓ ଦବାଇ କ୍ରମ ବଦଳାନ୍ତୁ।",
+                    "Tap '⚙ Keys' to pick Kotlin/Android, Web HTML/CSS/JS, or C++ NDK presets, add custom symbols, or reorder keys with ↑/↓."
+                )
+            )
+        ),
+        GuideScreenId.LSP_CLIENT to ScreenGuide(
+            screenId = GuideScreenId.LSP_CLIENT,
+            titleOdia = "LSP ଲାଙ୍ଗୁଏଜ୍ ସର୍ଭର୍ କ୍ଲାଏଣ୍ଟ୍ ଗାଇଡ୍",
+            titleEn = "Opt-In LSP 3.17 Client Guide",
+            summaryOdia = "ଲୋକାଲ୍ Termux କିମ୍ବା ARM64 LSP ସର୍ଭର୍ ସହ ଯୋଡ଼ି ଲାଇଭ୍ ଡାଇଗ୍ନୋଷ୍ଟିକ୍ସ, ହୋଭର୍ ଓ କୋଡ୍ କମ୍ପ୍ଲିସନ୍ ପାଆନ୍ତୁ।",
+            summaryEn = "Connect optionally to a local TCP (127.0.0.1) or Stdio Language Server using JSON-RPC 2.0 for live diagnostics, hover, and completions.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଇଚ୍ଛାଧୀନ LSP ସ୍ୱିଚ୍ ଅନ କରନ୍ତୁ",
+                    "Enable the Opt-In LSP Client",
+                    "LSP ଡିଫଲ୍ଟ୍ ଭାବେ OFF ଥାଏ। '> LSP Settings' ଖୋଲି 'Enable Opt-In LSP Client' ସ୍ୱିଚ୍ ଅନ କରନ୍ତୁ ଏବଂ ଭାଷା ବାଛନ୍ତୁ।",
+                    "LSP is OFF by default for zero overhead. Open '> LSP Settings', toggle Enable ON, and pick your target language."
+                ),
+                GuideStep(
+                    2,
+                    "TCP (127.0.0.1) କିମ୍ବା Stdio କମାଣ୍ଡ୍ ଦିଅନ୍ତୁ",
+                    "Choose Loopback TCP or Local Stdio Transport",
+                    "ସୁରକ୍ଷା ପାଇଁ 127.0.0.1:<port> ବ୍ୟବହାର କରନ୍ତୁ କିମ୍ବା Termux/ARM64 ର stdio କମାଣ୍ଡ୍ (ଯଥା pylsp, clangd) ଦେଇ 'Connect' ଦବାନ୍ତୁ।",
+                    "Connect safely via loopback 127.0.0.1:<port> or enter a local stdio command (e.g., pylsp or clangd) and tap Connect."
+                ),
+                GuideStep(
+                    3,
+                    "ଲାଇଭ୍ ଡାଇଗ୍ନୋଷ୍ଟିକ୍ସ, Hover ଓ Completions",
+                    "Inspect Diagnostics, Hover & Completions",
+                    "ସର୍ଭର୍ ଯୋଡ଼ି ହେଲେ କୋଡ୍ ତ୍ରୁଟି Alerts ଟ୍ୟାବ୍‌ରେ ଦେଖାଯିବ। କର୍ସର୍ ସ୍ଥାନରେ 'Hover at Cursor' କିମ୍ବା 'Completions' ଚେଷ୍ଟା କରନ୍ତୁ।",
+                    "Published diagnostics appear in the Alerts tab automatically. Tap 'Hover at Cursor' or 'Completions' anytime while connected."
                 )
             )
         )

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/patchforge_icon_fg_1797006224891"
+        android:drawable="@drawable/codeforge_ide_icon_fg_1797149749575"
         android:gravity="center" />
 </layer-list>

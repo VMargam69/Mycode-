@@ -39,7 +39,13 @@ enum class IdeCommandId {
     OPEN_TERMINAL,
     NEW_TERMINAL,
     OPEN_BREADCRUMB_BROWSER,
-    CHANGE_LANGUAGE_MODE
+    CHANGE_LANGUAGE_MODE,
+    PREVIEW_HTML,
+    PREVIEW_MARKDOWN,
+    EXPAND_EMMET,
+    RENAME_TAG,
+    CUSTOMIZE_QUICK_BAR,
+    LSP_SETTINGS
 }
 
 @Immutable
@@ -294,6 +300,42 @@ object CommandPaletteMatcher {
             title = "Change Language Mode",
             subtitle = "Switch syntax highlighting mode (built-in or installed language pack)",
             keywords = "change language mode syntax grammar yaml python rust kotlin auto"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.PREVIEW_HTML,
+            title = "Preview HTML",
+            subtitle = "Render active .html/.htm file in sandboxed Live Preview with JS Console",
+            keywords = "preview html web live browser css js console device frame"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.PREVIEW_MARKDOWN,
+            title = "Preview Markdown",
+            subtitle = "Render active .md/.markdown file with XSS-safe Dark/Light reader",
+            keywords = "preview markdown md readme docs render"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.EXPAND_EMMET,
+            title = "Expand Emmet",
+            subtitle = "Expand Emmet abbreviation at cursor (e.g. !, ul>li*3, div.card)",
+            keywords = "emmet expand html xml jsx snippet abbreviation"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.RENAME_TAG,
+            title = "Rename Tag",
+            subtitle = "Atomically rename paired opening & closing XML/HTML tags at cursor",
+            keywords = "rename tag auto pair xml html edit"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.CUSTOMIZE_QUICK_BAR,
+            title = "Customize Quick Bar",
+            subtitle = "Add, remove, reorder Quick Symbol Bar keys or pick language presets",
+            keywords = "customize quick bar symbol keys preset keyboard"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.LSP_SETTINGS,
+            title = "LSP Settings",
+            subtitle = "Configure opt-in LSP 3.17 TCP/Stdio server for diagnostics, hover & completions",
+            keywords = "lsp language server json rpc diagnostics hover completion tcp stdio"
         )
     )
 

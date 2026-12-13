@@ -32,10 +32,15 @@ import com.example.patchforge.release.ReleaseGuardrailCheck
 import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
+import com.example.patchforge.lsp.LspClientUiState
 import com.example.patchforge.security.AppLockConfig
+import com.example.patchforge.smarteditor.DetectedColorChip
+import com.example.patchforge.smarteditor.QuickSymbolBarConfig
+import com.example.patchforge.smarteditor.RainbowBracketAnalysis
 import com.example.patchforge.terminal.TerminalSessionUiState
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.IdeAlertItem
+import com.example.patchforge.webpreview.WorkspaceWebAssetResolver
 import com.example.patchforge.workflows.InstalledWorkflowPack
 import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
@@ -67,7 +72,11 @@ enum class ActiveModalSheet {
     GITHUB_LIVE_WORKSPACE,
     PLUGIN_STORE,
     BREADCRUMB_FILE_BROWSER,
-    LANGUAGE_MODE_PICKER
+    LANGUAGE_MODE_PICKER,
+    WEB_LIVE_PREVIEW,
+    MARKDOWN_PREVIEW,
+    QUICK_SYMBOL_CUSTOMIZER,
+    LSP_SETTINGS
 }
 
 data class PatchForgeUiState(
@@ -177,10 +186,17 @@ data class PatchForgeUiState(
     val terminalSessions: Map<String, TerminalSessionUiState> = emptyMap(),
     val terminalCommandHistory: List<String> = emptyList(),
 
-    // Stage 12: Pro GitHub Login & Optional Hardware-Safe App Lock
+    // Stage 12: Pro GitHub Login, Optional App Lock, Smart Editor Extras, Custom Quick Bar & LSP
     val appLockConfig: AppLockConfig = AppLockConfig(),
     val isAppLocked: Boolean = false,
-    val appLockError: String? = null
+    val appLockError: String? = null,
+    val quickSymbolConfig: QuickSymbolBarConfig = QuickSymbolBarConfig(),
+    val rainbowBracketsEnabled: Boolean = true,
+    val rainbowBracketAnalysis: RainbowBracketAnalysis = RainbowBracketAnalysis(),
+    val detectedColorChips: List<DetectedColorChip> = emptyList(),
+    val pendingColorChipEdit: DetectedColorChip? = null,
+    val pendingTagRenameOldName: String? = null,
+    val lspState: LspClientUiState = LspClientUiState()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -190,6 +206,12 @@ data class PatchForgeUiState(
 
     val isActiveTabLayoutXml: Boolean
         get() = XmlLayoutPreviewParser.isLayoutXmlPath(activeTabPath)
+
+    val isActiveTabHtml: Boolean
+        get() = WorkspaceWebAssetResolver.isHtmlPath(activeTabPath)
+
+    val isActiveTabMarkdown: Boolean
+        get() = WorkspaceWebAssetResolver.isMarkdownPath(activeTabPath)
 
     val dirtyTabPaths: Set<String>
         get() = openTabs.filter { it.isDirty }.mapTo(LinkedHashSet()) { it.relativePath }
