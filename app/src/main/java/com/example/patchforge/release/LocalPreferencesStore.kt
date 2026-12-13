@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.ContextualGuideBannerCatalog
 import com.example.patchforge.guide.GuideLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +44,8 @@ class LocalPreferencesStore(private val context: Context) {
         val QUICK_SYMBOL_CONFIG_JSON = stringPreferencesKey("quick_symbol_bar_config_json")
         val RAINBOW_BRACKETS_ENABLED = booleanPreferencesKey("rainbow_brackets_enabled")
         val LSP_CONFIG_JSON = stringPreferencesKey("lsp_client_config_json")
+        val SHOW_STEP_BY_STEP_TIPS = booleanPreferencesKey("show_step_by_step_tips")
+        val DISMISSED_GUIDE_BANNERS = stringPreferencesKey("dismissed_guide_banners_csv")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -99,6 +102,14 @@ class LocalPreferencesStore(private val context: Context) {
         prefs[Keys.LSP_CONFIG_JSON].orEmpty()
     }
 
+    val showStepByStepTipsFlow: Flow<Boolean> = context.patchForgeDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_STEP_BY_STEP_TIPS] ?: true
+    }
+
+    val dismissedGuideBannersFlow: Flow<Set<String>> = context.patchForgeDataStore.data.map { prefs ->
+        ContextualGuideBannerCatalog.decodeDismissedCsv(prefs[Keys.DISMISSED_GUIDE_BANNERS])
+    }
+
     suspend fun setRecentFilesJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_FILES_JSON] = rawJson
@@ -126,6 +137,30 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun setLspConfigJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.LSP_CONFIG_JSON] = rawJson
+        }
+    }
+
+    suspend fun setShowStepByStepTips(enabled: Boolean) {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs[Keys.SHOW_STEP_BY_STEP_TIPS] = enabled
+        }
+    }
+
+    suspend fun dismissGuideBanner(bannerKey: String) {
+        val cleaned = bannerKey.trim()
+        if (cleaned.isEmpty()) return
+        context.patchForgeDataStore.edit { prefs ->
+            val current = ContextualGuideBannerCatalog.decodeDismissedCsv(prefs[Keys.DISMISSED_GUIDE_BANNERS])
+                .toMutableSet()
+            current.add(cleaned)
+            prefs[Keys.DISMISSED_GUIDE_BANNERS] = ContextualGuideBannerCatalog.encodeDismissedCsv(current)
+        }
+    }
+
+    suspend fun resetDismissedGuideBanners() {
+        context.patchForgeDataStore.edit { prefs ->
+            prefs.remove(Keys.DISMISSED_GUIDE_BANNERS)
+            prefs[Keys.SHOW_STEP_BY_STEP_TIPS] = true
         }
     }
 

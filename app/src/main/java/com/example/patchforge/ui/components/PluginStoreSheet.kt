@@ -84,6 +84,8 @@ import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.extplugins.ExternalSnippetItem
 import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.extplugins.RegistryPluginEntry
+import com.example.patchforge.guide.ContextualBannerId
+import com.example.patchforge.guide.GuideLanguage
 import com.example.ui.theme.AmberAccent as ObsidianAccentAmber
 import com.example.ui.theme.BadgeCpp as ObsidianAccentBlue
 import com.example.ui.theme.CrimsonError as ObsidianAccentRose
@@ -129,7 +131,11 @@ fun PluginStoreSheet(
     onApplyWorkflowPlugin: (InstalledExternalPlugin) -> Unit,
     onInsertSnippet: (ExternalSnippetItem) -> Unit,
     onOpenHelpGuide: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(if (state.installedPlugins.isNotEmpty() && state.explorePlugins.isEmpty()) 1 else 0) }
@@ -304,7 +310,18 @@ fun PluginStoreSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            ContextualNextStepBanner(
+                bannerId = ContextualBannerId.EXTERNAL_PLUGIN_STORE,
+                guideLanguage = guideLanguage,
+                showTipsEnabled = showStepByStepTips,
+                dismissedBannerKeys = dismissedGuideBanners,
+                onDismissBanner = onDismissGuideBanner,
+                onOpenFullGuide = onOpenHelpGuide
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Compact Search Bar
             OutlinedTextField(

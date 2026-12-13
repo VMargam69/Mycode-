@@ -11,6 +11,12 @@ import com.example.patchforge.autopilot.AutopilotOrchestrator
 import com.example.patchforge.autopilot.AutopilotPipelineType
 import com.example.patchforge.autopilot.AutopilotRunState
 import com.example.patchforge.autopilot.AutopilotStepStatus
+import com.example.patchforge.autopilot.guided.GradleBuildErrorExtractor
+import com.example.patchforge.autopilot.guided.GuidedTestApkStateMachine
+import com.example.patchforge.autopilot.guided.GuidedWizardStep
+import com.example.patchforge.composepreview.ComposeWireframeParser
+import com.example.patchforge.composepreview.SmartPreviewRouter
+import com.example.patchforge.composepreview.SmartPreviewTarget
 import com.example.patchforge.editor.CursorDirection
 import com.example.patchforge.editor.EditorCommand
 import com.example.patchforge.editor.LARGE_FILE_FAST_MODE_LINE_THRESHOLD
@@ -50,6 +56,7 @@ import com.example.patchforge.github.live.PendingRemoteCommitPrompt
 import com.example.patchforge.github.live.PendingRemoteConflictPrompt
 import com.example.patchforge.github.live.RemoteTabOrigin
 import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.ErrorDiagnosticsFormatter
 import com.example.patchforge.guide.ErrorSourceType
 import com.example.patchforge.guide.GuideLanguage
@@ -270,6 +277,16 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            prefsStore.showStepByStepTipsFlow.collect { enabled ->
+                _uiState.update { it.copy(showStepByStepTips = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.dismissedGuideBannersFlow.collect { dismissed ->
+                _uiState.update { it.copy(dismissedGuideBanners = dismissed) }
+            }
+        }
+        viewModelScope.launch {
             githubTokenStore.configFlow.collect { cfg ->
                 _uiState.update { it.copy(githubConfig = cfg) }
             }
@@ -296,6 +313,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             BuildSessionBus.state.collect { consoleState ->
                 _uiState.update { it.copy(buildConsole = consoleState) }
+                syncGuidedTestApkFromConsole(consoleState)
                 val res = consoleState.lastResult
                 if (!consoleState.isRunning && res != null && res !== lastRecordedResultRef) {
                     lastRecordedResultRef = res
@@ -2702,6 +2720,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 dismissSheet()
                 formatActiveFileWithAcodePlugin()
             }
+            IdeCommandId.PREVIEW_COMPOSE_WIREFRAME -> openComposeWireframePreview()
+            IdeCommandId.OPEN_GUIDED_TEST_APK -> openGuidedTestApkWizard()
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP -> dismissSheet()
@@ -6454,6 +6474,332 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         launchExternalWebToolPlugin(acodePlugin.id, autoRunFormatter = true)
+    }
+
+    // ============================================================================================
+    // Stage 15: Guided 4-Step 1-Click Test APK Wizard, Contextual Tips & Compose Wireframe Preview
+    // ============================================================================================
+
+    fun setShowStepByStepTips(enabled: Boolean) {
+        _uiState.update { it.copy(showStepByStepTips = enabled) }
+        viewModelScope.launch { prefsStore.setShowStepByStepTips(enabled) }
+    }
+
+    fun dismissContextualGuideBanner(id: ContextualBannerId) {
+        _uiState.update { it.copy(dismissedGuideBanners = it.dismissedGuideBanners + id.storageKey) }
+        viewModelScope.launch { prefsStore.dismissGuideBanner(id.storageKey) }
+    }
+
+    fun resetDismissedGuideBanners() {
+        _uiState.update { it.copy(dismissedGuideBanners = emptySet(), showStepByStepTips = true) }
+        viewModelScope.launch { prefsStore.resetDismissedGuideBanners() }
+        showMessage("Restored all step-by-step guide tips")
+    }
+
+    fun openSmartPreviewForActiveTab() {
+        when (_uiState.value.activeSmartPreviewTarget) {
+            SmartPreviewTarget.XML_LAYOUT -> openXmlLayoutPreview()
+            SmartPreviewTarget.HTML_WEB -> openHtmlLivePreview()
+            SmartPreviewTarget.MARKDOWN -> openMarkdownPreview()
+            SmartPreviewTarget.COMPOSE_WIREFRAME -> openComposeWireframePreview()
+            SmartPreviewTarget.UNSUPPORTED ->
+                showMessage("Open an XML layout, HTML, Markdown, or @Composable Kotlin file to preview.")
+        }
+    }
+
+    fun openComposeWireframePreview(preferredComposableName: String? = null) {
+        val tab = _uiState.value.activeTab
+        if (tab == null || !SmartPreviewRouter.isComposableKotlinFile(tab.relativePath, tab.content)) {
+            showMessage("Open a Kotlin file containing @Composable to preview its static wireframe.")
+            return
+        }
+        val parsed = ComposeWireframeParser.parse(
+            kotlinSource = tab.content,
+            preferredComposableName = preferredComposableName
+        )
+        _uiState.update {
+            it.copy(
+                composeWireframeResult = parsed,
+                activeSheet = ActiveModalSheet.COMPOSE_WIREFRAME_PREVIEW
+            )
+        }
+    }
+
+    fun openGuidedTestApkWizard() {
+        val state = _uiState.value
+        val hasAuth = state.githubConfig.hasTokenSaved || state.githubLiveState.prefs.account.isAuthenticated
+        val username = state.githubLiveState.prefs.account.username.takeIf { it.isNotBlank() }
+        val boundRepo = state.projectGitHubConfig.repoFullName.ifBlank { state.githubConfig.repoFullName }
+        val isBound = boundRepo.contains("/")
+        val suggestedSlug = GuidedTestApkStateMachine.suggestPrivateRepoSlug(state.activeProject?.name)
+        val lastApk = state.buildConsole.lastResult?.takeIf {
+            it.success && ApkInstallerHelper.isApkPath(it.outputArtifactPath)
+        }
+        val hasFailure = state.buildConsole.lastResult != null &&
+            state.buildConsole.lastResult.success.not() &&
+            !state.buildConsole.isRunning
+        val initialStep = GuidedTestApkStateMachine.resolveInitialStep(
+            hasGitHubAuth = hasAuth,
+            isRepoBound = isBound,
+            isBuildRunning = state.buildConsole.isRunning,
+            hasBuildFailure = hasFailure,
+            readyApkPath = lastApk?.outputArtifactPath
+        )
+        val (stages, progress) = GuidedTestApkStateMachine.mapBuildConsoleToStages(state.buildConsole)
+        _uiState.update { s ->
+            s.copy(
+                guidedTestApkState = s.guidedTestApkState.copy(
+                    currentStep = initialStep,
+                    suggestedRepoName = suggestedSlug,
+                    githubUsername = username,
+                    isBoundToRepo = isBound,
+                    boundRepoFullName = boundRepo,
+                    boundBranch = state.projectGitHubConfig.branch.ifBlank { "main" },
+                    stages = stages,
+                    progressFraction = progress,
+                    readyApkPath = lastApk?.outputArtifactPath,
+                    readyApkSizeBytes = lastApk?.outputArtifactSizeBytes ?: 0L,
+                    isRunning = state.buildConsole.isRunning,
+                    isCancelling = state.buildConsole.isCancelling,
+                    statusHint = null
+                ),
+                activeSheet = ActiveModalSheet.GUIDED_TEST_APK_WIZARD
+            )
+        }
+    }
+
+    fun selectGuidedWizardStep(step: GuidedWizardStep) {
+        _uiState.update { s ->
+            s.copy(guidedTestApkState = s.guidedTestApkState.copy(currentStep = step))
+        }
+    }
+
+    fun connectGitHubPatFromGuidedWizard(rawPat: String) {
+        val cleanPat = rawPat.trim()
+        if (cleanPat.length < 10) {
+            _uiState.update { s ->
+                s.copy(guidedTestApkState = s.guidedTestApkState.copy(statusHint = "Paste a valid GitHub PAT (ghp_... or github_pat_...)."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(guidedTestApkState = s.guidedTestApkState.copy(isConnectingPat = true, statusHint = null))
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubAuthManager.validateTokenWithHealthCheck(cleanPat, GitHubAuthMethod.PAT)
+            }
+            result.onSuccess { profile ->
+                withContext(Dispatchers.IO) {
+                    githubTokenStore.saveAuthenticatedAccount(cleanPat, profile)
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        guidedTestApkState = s.guidedTestApkState.copy(
+                            isConnectingPat = false,
+                            githubUsername = profile.username,
+                            currentStep = GuidedWizardStep.STEP_2_REPO_BINDING,
+                            statusHint = "Signed in as @${profile.username} (AES-256 encrypted)"
+                        )
+                    )
+                }
+                showMessage("Signed in to GitHub as @${profile.username}")
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        guidedTestApkState = s.guidedTestApkState.copy(
+                            isConnectingPat = false,
+                            statusHint = "GitHub PAT check failed: ${err.message ?: "Invalid token"}"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmGuidedRepoAndStartBuild(repoNameOrSlug: String, branchInput: String) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        if (!state.isOnline) {
+            showMessage("Connect to the internet to run Cloud APK Builds.")
+            return
+        }
+        val cleanInput = repoNameOrSlug.trim().ifBlank {
+            GuidedTestApkStateMachine.suggestPrivateRepoSlug(project.name)
+        }
+        val cleanBranch = branchInput.trim().ifBlank { "main" }
+
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                _uiState.update { s ->
+                    s.copy(
+                        guidedTestApkState = s.guidedTestApkState.copy(
+                            currentStep = GuidedWizardStep.STEP_1_GITHUB_LOGIN,
+                            statusHint = "Sign in to GitHub first to create/sync your private repo."
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            val resolvedFullRepo = if (cleanInput.contains("/")) {
+                cleanInput
+            } else {
+                val knownUser = state.guidedTestApkState.githubUsername
+                    ?: state.githubLiveState.prefs.account.username.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) {
+                        GitHubAuthManager.validateTokenWithHealthCheck(token, GitHubAuthMethod.PAT)
+                            .getOrNull()?.username
+                    }
+                if (knownUser.isNullOrBlank()) {
+                    _uiState.update { s ->
+                        s.copy(
+                            guidedTestApkState = s.guidedTestApkState.copy(
+                                statusHint = "Enter full 'owner/repo' or reconnect your GitHub token."
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                "$knownUser/$cleanInput"
+            }
+
+            val updatedCfg = state.projectGitHubConfig.copy(
+                repoFullName = resolvedFullRepo,
+                branch = cleanBranch,
+                autoCreatePrivateRepo = true,
+                defaultBuildMode = DefaultBuildMode.GITHUB,
+                variant = "debug",
+                format = "apk",
+                targetSdk = state.projectGitHubConfig.targetSdk.coerceAtLeast(36),
+                compileSdk = state.projectGitHubConfig.compileSdk.coerceAtLeast(36)
+            )
+            setSelectedBuildType(BuildType.DEBUG_APK)
+            updateProjectGitHubConfig(updatedCfg)
+            _uiState.update { s ->
+                s.copy(
+                    guidedTestApkState = s.guidedTestApkState.copy(
+                        currentStep = GuidedWizardStep.STEP_3_LIVE_BUILD,
+                        isBoundToRepo = true,
+                        boundRepoFullName = resolvedFullRepo,
+                        boundBranch = cleanBranch,
+                        extractedFailure = null,
+                        readyApkPath = null,
+                        statusHint = "Syncing code + PNG icons & starting GitHub Actions…"
+                    )
+                )
+            }
+            launchGuidedCloudApkBuildInternal(project, updatedCfg, token)
+        }
+    }
+
+    private fun launchGuidedCloudApkBuildInternal(
+        project: WorkspaceProject,
+        projCfg: ProjectGitHubConfig,
+        token: String
+    ) {
+        cloudBuildJob?.cancel()
+        val plugin = GitHubActionsBuildPlugin(
+            configProvider = {
+                GitHubActionsConfig(
+                    repoFullName = projCfg.repoFullName,
+                    branch = projCfg.branch,
+                    workflowFile = projCfg.workflowFileName,
+                    hasTokenSaved = true
+                )
+            },
+            tokenProvider = { githubTokenStore.readDecryptedToken() },
+            artifactsOutputDir = artifactsRoot
+        )
+
+        BuildSessionBus.startSession(
+            pluginName = "Guided 1-Click Test APK",
+            initialStage = "Syncing source, PNG icons & workflow to GitHub…"
+        ) {
+            cloudBuildJob?.cancel()
+            BuildSessionBus.appendLog("WARNING: Guided Test APK build cancelled by user.")
+            BuildSessionBus.finishSession(
+                BuildPluginResult(success = false, summaryMessage = "Guided Test APK build cancelled")
+            )
+        }
+
+        cloudBuildJob = viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            BuildSessionBus.updateStepProgress(1, 8, "Syncing Source & Icons to ${projCfg.repoFullName}")
+            val synced = GitHubCiManager.syncWorkspaceAndWorkflowToGitHub(
+                workspaceDir = File(project.rootPath),
+                config = projCfg,
+                token = token,
+                onLog = { line -> BuildSessionBus.appendLog(line, project.rootPath, listOf(token)) }
+            )
+            if (!synced) {
+                BuildSessionBus.finishSession(
+                    BuildPluginResult(success = false, summaryMessage = "GitHub repository sync failed")
+                )
+                return@launch
+            }
+            BuildSessionBus.updateStepProgress(2, 8, "Dispatching patchforge-android-build.yml")
+            val result = plugin.executeBuild(
+                projectDir = File(project.rootPath),
+                buildType = BuildType.DEBUG_APK,
+                onLog = { line -> BuildSessionBus.appendLog(line, project.rootPath, listOf(token)) }
+            )
+            BuildSessionBus.finishSession(result)
+        }
+    }
+
+    private fun syncGuidedTestApkFromConsole(consoleState: com.example.patchforge.plugin.local.BuildConsoleState) {
+        val current = _uiState.value
+        val (stages, progress) = GuidedTestApkStateMachine.mapBuildConsoleToStages(consoleState)
+        val runUrl = if (!consoleState.activeGitHubRepo.isNullOrBlank() && consoleState.activeGitHubRunId != null) {
+            GitHubCiManager.buildActionsRunWebUrl(consoleState.activeGitHubRepo, consoleState.activeGitHubRunId)
+        } else current.guidedTestApkState.actionsRunUrl
+
+        val res = consoleState.lastResult
+        val isSuccessApk = !consoleState.isRunning && res != null && res.success &&
+            ApkInstallerHelper.isApkPath(res.outputArtifactPath)
+        val isFailed = !consoleState.isRunning && res != null && !res.success
+
+        val failure = if (isFailed) {
+            val rawLines = consoleState.logs.map { it.text }
+                .ifEmpty { listOf(res.summaryMessage) }
+            GradleBuildErrorExtractor.extract(
+                rawLogLines = rawLines,
+                projectName = current.activeProject?.name ?: "CodeForge Workspace",
+                activeFilePath = current.activeTabPath,
+                activeLine = current.cursorLine,
+                buildMode = "Guided 1-Click Test APK (GitHub Actions)",
+                targetSdk = current.releaseInfo?.targetSdk ?: current.projectGitHubConfig.targetSdk
+            )
+        } else if (consoleState.isRunning) {
+            null
+        } else {
+            current.guidedTestApkState.extractedFailure
+        }
+
+        val nextStep = when {
+            isSuccessApk && current.guidedTestApkState.currentStep == GuidedWizardStep.STEP_3_LIVE_BUILD ->
+                GuidedWizardStep.STEP_4_INSTALL_RUN
+            else -> current.guidedTestApkState.currentStep
+        }
+
+        _uiState.update { s ->
+            s.copy(
+                guidedTestApkState = s.guidedTestApkState.copy(
+                    currentStep = nextStep,
+                    stages = stages,
+                    liveJobStepLabel = consoleState.currentStage,
+                    progressFraction = progress,
+                    actionsRunUrl = runUrl,
+                    readyApkPath = if (isSuccessApk) res.outputArtifactPath else s.guidedTestApkState.readyApkPath,
+                    readyApkSizeBytes = if (isSuccessApk) res.outputArtifactSizeBytes else s.guidedTestApkState.readyApkSizeBytes,
+                    extractedFailure = failure,
+                    isRunning = consoleState.isRunning,
+                    isCancelling = consoleState.isCancelling
+                )
+            )
+        }
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {

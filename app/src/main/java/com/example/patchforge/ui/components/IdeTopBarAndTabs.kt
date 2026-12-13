@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.patchforge.composepreview.SmartPreviewTarget
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.ui.theme.BadgeCpp
@@ -107,6 +108,8 @@ fun IdeTopBarAndTabs(
     onOpenCommandPalette: (commandMode: Boolean) -> Unit,
     onOpenFileActions: () -> Unit,
     onOpenXmlPreview: () -> Unit,
+    activeSmartPreviewTarget: SmartPreviewTarget = if (isActiveTabLayoutXml) SmartPreviewTarget.XML_LAYOUT else SmartPreviewTarget.UNSUPPORTED,
+    onOpenSmartPreview: () -> Unit = onOpenXmlPreview,
     onOpenProBuildDashboard: () -> Unit,
     onOpenProjectWizard: () -> Unit,
     onOpenIconGenerator: () -> Unit,
@@ -225,17 +228,24 @@ fun IdeTopBarAndTabs(
                 )
             }
 
-            // Contextual XML Preview shortcut when editing res/layout/*.xml
-            if (isActiveTabLayoutXml) {
+            // Smart Contextual Preview shortcut (XML Layout / HTML / Markdown / @Composable Wireframe)
+            if (activeSmartPreviewTarget != SmartPreviewTarget.UNSUPPORTED) {
+                val previewDesc = when (activeSmartPreviewTarget) {
+                    SmartPreviewTarget.XML_LAYOUT -> "Preview XML Layout"
+                    SmartPreviewTarget.HTML_WEB -> "Preview HTML Live"
+                    SmartPreviewTarget.MARKDOWN -> "Preview Markdown"
+                    SmartPreviewTarget.COMPOSE_WIREFRAME -> "Preview Compose Wireframe"
+                    SmartPreviewTarget.UNSUPPORTED -> "Preview"
+                }
                 IconButton(
-                    onClick = onOpenXmlPreview,
+                    onClick = onOpenSmartPreview,
                     modifier = Modifier
                         .size(38.dp)
                         .testTag("top_bar_preview_xml_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Visibility,
-                        contentDescription = "Preview XML Layout",
+                        contentDescription = previewDesc,
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(19.dp)
                     )

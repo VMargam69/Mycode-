@@ -25,6 +25,26 @@ object ApkInstallerHelper {
         return !path.isNullOrBlank() && path.lowercase().endsWith(".apk")
     }
 
+    fun canInstallPackages(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun openUnknownSourcesSettings(context: Context): ApkInstallLaunchResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return ApkInstallLaunchResult.InstallerOpened
+        }
+        val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(settingsIntent)
+            ApkInstallLaunchResult.NeedsUnknownSourcesPermission
+        }.getOrElse { err ->
+            ApkInstallLaunchResult.Error("Enable 'Install unknown apps' in Android Settings (${err.message})")
+        }
+    }
+
     fun installApk(context: Context, apkFile: File): ApkInstallLaunchResult {
         if (!apkFile.exists() || !apkFile.isFile) {
             return ApkInstallLaunchResult.Error("APK file not found on disk: ${apkFile.name}")
@@ -33,17 +53,8 @@ object ApkInstallerHelper {
             return ApkInstallLaunchResult.Error("Only .apk artifacts can be installed directly (.aab must be uploaded to Play Console).")
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return runCatching {
-                context.startActivity(settingsIntent)
-                ApkInstallLaunchResult.NeedsUnknownSourcesPermission
-            }.getOrElse { err ->
-                ApkInstallLaunchResult.Error("Enable 'Install unknown apps' in Android Settings (${err.message})")
-            }
+        if (!canInstallPackages(context)) {
+            return openUnknownSourcesSettings(context)
         }
 
         return runCatching {

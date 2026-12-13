@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.patchforge.engine.MatchOccurrence
+import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
@@ -142,7 +143,10 @@ fun AiPatcherFullScreen(
     onDiagnosticInsertLine: (String, Int, String) -> Unit,
     onDiagnosticDeleteLine: (String, Int) -> Unit,
     onDiagnosticExpandContext: (String) -> Unit,
-    onAutoFixChunk: (String) -> Unit
+    onAutoFixChunk: (String) -> Unit,
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
 ) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -308,6 +312,14 @@ fun AiPatcherFullScreen(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        ContextualNextStepBanner(
+                            bannerId = ContextualBannerId.AI_PATCHER,
+                            guideLanguage = guideLanguage,
+                            showTipsEnabled = showStepByStepTips,
+                            dismissedBannerKeys = dismissedGuideBanners,
+                            onDismissBanner = onDismissGuideBanner,
+                            onOpenFullGuide = onOpenGuide
+                        )
                         // 1. AI Response Paste Box Section
                         Surface(
                             color = MaterialTheme.colorScheme.surface,

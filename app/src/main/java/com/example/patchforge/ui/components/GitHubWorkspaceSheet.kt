@@ -74,6 +74,7 @@ import com.example.patchforge.github.live.GitHubLiveContentsClient
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
 import com.example.patchforge.github.live.GitHubRepoItem
 import com.example.patchforge.github.live.GitHubWorkspaceTab
+import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.security.AppLockConfig
 import com.example.patchforge.security.AppLockTimeout
@@ -124,7 +125,10 @@ fun GitHubWorkspaceSheet(
     onCreateGist: (description: String, isPublic: Boolean, fileName: String, content: String) -> Unit,
     onAddFileToGist: (gistId: String, fileName: String, content: String) -> Unit,
     onDeleteGist: (gistId: String) -> Unit,
-    onDeleteGistFile: (gistId: String, fileName: String) -> Unit
+    onDeleteGistFile: (gistId: String, fileName: String) -> Unit,
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -214,6 +218,15 @@ fun GitHubWorkspaceSheet(
                     )
                 }
             }
+
+            ContextualNextStepBanner(
+                bannerId = ContextualBannerId.GITHUB_LIVE_WORKSPACE,
+                guideLanguage = guideLanguage,
+                showTipsEnabled = showStepByStepTips,
+                dismissedBannerKeys = dismissedGuideBanners,
+                onDismissBanner = onDismissGuideBanner,
+                onOpenFullGuide = onOpenGuide
+            )
 
             if (state.isBusy) {
                 LinearProgressIndicator(

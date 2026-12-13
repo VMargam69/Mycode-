@@ -107,7 +107,13 @@ fun AutopilotHubSheet(
     // Artifact / Error actions
     onInstallApk: (String) -> Unit,
     onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
-    onCopyErrorForGemini: (String) -> Unit
+    onCopyErrorForGemini: (String) -> Unit,
+    // Stage 15: Guided 4-Step Test APK Wizard + Contextual Banner
+    guideLanguage: com.example.patchforge.guide.GuideLanguage = com.example.patchforge.guide.GuideLanguage.BILINGUAL,
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (com.example.patchforge.guide.ContextualBannerId) -> Unit = {},
+    onOpenGuidedTestApkWizard: () -> Unit = { onRunOneClickTestApk(null) }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -180,6 +186,15 @@ fun AutopilotHubSheet(
                     testTag = "autopilot_guide_button"
                 )
             }
+
+            ContextualNextStepBanner(
+                bannerId = com.example.patchforge.guide.ContextualBannerId.AUTOPILOT_HUB,
+                guideLanguage = guideLanguage,
+                showTipsEnabled = showStepByStepTips,
+                dismissedBannerKeys = dismissedGuideBanners,
+                onDismissBanner = onDismissGuideBanner,
+                onOpenFullGuide = onOpenGuide
+            )
 
             // Live Step Checklist Banner when a pipeline is running or finished
             if (runState.activePipeline != null && runState.steps.isNotEmpty()) {
@@ -304,11 +319,17 @@ fun AutopilotHubSheet(
                 icon = Icons.Default.RocketLaunch,
                 title = "3. 🚀 1-Click Test APK (Build + Install)",
                 subtitle = "Auto-picks ${if (isLocalToolchainReady) "Local Offline ARM64" else if (isOnline && hasGitHubPat) "GitHub Cloud CI" else "best available builder"} → app-debug.apk → Install & Run.",
-                primaryButtonLabel = "Build & Install Test APK",
+                primaryButtonLabel = if (apkBuilderOverride == null) "Open 4-Step Test APK Wizard" else "Build & Install Test APK",
                 primaryTestTag = "autopilot_run_test_apk_button",
                 manualExpanded = expandApkManual,
                 onToggleManual = { expandApkManual = !expandApkManual },
-                onPrimaryClick = { onRunOneClickTestApk(apkBuilderOverride) },
+                onPrimaryClick = {
+                    if (apkBuilderOverride == null) {
+                        onOpenGuidedTestApkWizard()
+                    } else {
+                        onRunOneClickTestApk(apkBuilderOverride)
+                    }
+                },
                 manualContent = {
                     BuilderOverrideSelector(
                         selected = apkBuilderOverride,

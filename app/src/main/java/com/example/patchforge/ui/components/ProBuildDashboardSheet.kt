@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.ErrorSourceType
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.install.ApkInstallerHelper
@@ -97,7 +98,10 @@ fun ProBuildDashboardSheet(
     onOpenBuildFeatures: () -> Unit = {},
     onOpenGitHubActionsUrl: (String) -> Unit = {},
     onExportArtifact: (artifactPath: String, suggestedName: String) -> Unit,
-    onInstallApk: (artifactPath: String) -> Unit
+    onInstallApk: (artifactPath: String) -> Unit,
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
@@ -159,6 +163,15 @@ fun ProBuildDashboardSheet(
                     }
                 }
             }
+
+            ContextualNextStepBanner(
+                bannerId = ContextualBannerId.PRO_BUILD_DASHBOARD,
+                guideLanguage = guideLanguage,
+                showTipsEnabled = showStepByStepTips,
+                dismissedBannerKeys = dismissedGuideBanners,
+                onDismissBanner = onDismissGuideBanner,
+                onOpenFullGuide = onOpenGuide
+            )
 
             // Build Details Card
             Surface(

@@ -69,11 +69,13 @@ import com.example.patchforge.ui.components.BreadcrumbFileBrowserSheet
 import com.example.patchforge.ui.components.BuildConsoleSheet
 import com.example.patchforge.ui.components.BuildFeaturesSheet
 import com.example.patchforge.ui.components.CommandPaletteSheet
+import com.example.patchforge.ui.components.ComposeWireframePreviewSheet
 import com.example.patchforge.ui.components.DrawerRailTab
 import com.example.patchforge.ui.components.FeatureStoreSheet
 import com.example.patchforge.ui.components.FileActionsSheet
 import com.example.patchforge.ui.components.GitHubWorkspaceSheet
 import com.example.patchforge.ui.components.GuideOverlaySheet
+import com.example.patchforge.ui.components.GuidedTestApkWizardSheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
 import com.example.patchforge.ui.components.LanguageModePickerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
@@ -446,6 +448,8 @@ fun PatchForgeIdeScreen(
                 onOpenCommandPalette = { cmdMode -> viewModel.openCommandPalette(cmdMode) },
                 onOpenFileActions = { viewModel.openSheet(ActiveModalSheet.FILE_ACTIONS) },
                 onOpenXmlPreview = viewModel::openXmlLayoutPreview,
+                activeSmartPreviewTarget = state.activeSmartPreviewTarget,
+                onOpenSmartPreview = viewModel::openSmartPreviewForActiveTab,
                 onOpenProBuildDashboard = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
                 onOpenProjectWizard = { viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD) },
                 onOpenIconGenerator = { viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR) },
@@ -592,6 +596,9 @@ fun PatchForgeIdeScreen(
                             accountUsername = state.githubLiveState.prefs.account.username,
                             isAppLockEnabled = state.appLockConfig.isEnabled,
                             onOpenAccountAndSecurity = viewModel::openAccountAndSecuritySheet,
+                            showStepByStepTips = state.showStepByStepTips,
+                            dismissedGuideBanners = state.dismissedGuideBanners,
+                            onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -783,7 +790,10 @@ fun PatchForgeIdeScreen(
                 onDiagnosticInsertLine = viewModel::diagnosticInsertLine,
                 onDiagnosticDeleteLine = viewModel::diagnosticDeleteLine,
                 onDiagnosticExpandContext = { chunkId -> viewModel.diagnosticExpandContext(chunkId, 2) },
-                onAutoFixChunk = viewModel::autoFixChunk
+                onAutoFixChunk = viewModel::autoFixChunk,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
             )
         }
         ActiveModalSheet.SELECTION_TOOLS -> {
@@ -924,7 +934,10 @@ fun PatchForgeIdeScreen(
                 onExportArtifact = { artifactPath, suggestedName ->
                     pendingArtifactExportPath = artifactPath
                     exportArtifactLauncher.launch(suggestedName)
-                }
+                },
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
             )
         }
         ActiveModalSheet.PROJECT_WIZARD -> {
@@ -1138,7 +1151,12 @@ fun PatchForgeIdeScreen(
                 },
                 onCopyErrorForGemini = { err ->
                     copyScrubbedErrorToGemini(ErrorSourceType.BUILD, err.lines())
-                }
+                },
+                guideLanguage = state.guideLanguage,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                onOpenGuidedTestApkWizard = viewModel::openGuidedTestApkWizard
             )
         }
         ActiveModalSheet.WORKFLOW_PACKS -> {
@@ -1233,7 +1251,10 @@ fun PatchForgeIdeScreen(
                 onCreateGist = viewModel::createGitHubGist,
                 onAddFileToGist = viewModel::addFileToGitHubGist,
                 onDeleteGist = viewModel::deleteGitHubGist,
-                onDeleteGistFile = viewModel::deleteGitHubGistFile
+                onDeleteGistFile = viewModel::deleteGitHubGistFile,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
             )
         }
         ActiveModalSheet.PLUGIN_STORE -> {
@@ -1269,7 +1290,11 @@ fun PatchForgeIdeScreen(
                 onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
                 onInsertSnippet = viewModel::insertExternalPluginSnippet,
                 onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
-                onDismiss = viewModel::dismissSheet
+                onDismiss = viewModel::dismissSheet,
+                guideLanguage = state.guideLanguage,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
             )
         }
         ActiveModalSheet.BREADCRUMB_FILE_BROWSER -> {
@@ -1390,6 +1415,44 @@ fun PatchForgeIdeScreen(
                     copyScrubbedErrorToGemini(ErrorSourceType.BUILD, listOf(err))
                 },
                 onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.REMOTE_FTP_SFTP) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.GUIDED_TEST_APK_WIZARD -> {
+            GuidedTestApkWizardSheet(
+                state = state.guidedTestApkState,
+                isOnline = state.isOnline,
+                guideLanguage = state.guideLanguage,
+                onSelectStep = viewModel::selectGuidedWizardStep,
+                onStartDeviceFlowLogin = {
+                    viewModel.openGitHubLiveWorkspace()
+                    viewModel.showMessage("Sign in with GitHub Device Flow, then return to 1-Click Test APK.")
+                },
+                onConnectGitHubPat = viewModel::connectGitHubPatFromGuidedWizard,
+                onConfirmRepoAndStartBuild = viewModel::confirmGuidedRepoAndStartBuild,
+                onCancelBuild = viewModel::cancelActiveBuild,
+                onRetryBuild = {
+                    val repo = state.guidedTestApkState.boundRepoFullName
+                        .ifBlank { state.guidedTestApkState.suggestedRepoName }
+                    val branch = state.guidedTestApkState.boundBranch.ifBlank { "main" }
+                    viewModel.confirmGuidedRepoAndStartBuild(repo, branch)
+                },
+                onExportApk = { apkPath ->
+                    pendingArtifactExportPath = apkPath
+                    exportArtifactLauncher.launch(File(apkPath).name)
+                },
+                onInstallFeedback = viewModel::showMessage,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.GUIDED_TEST_APK_WIZARD) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.COMPOSE_WIREFRAME_PREVIEW -> {
+            ComposeWireframePreviewSheet(
+                fileName = state.activeTab?.fileName ?: "Screen.kt",
+                parseResult = state.composeWireframeResult,
+                onSelectComposable = { fnName -> viewModel.openComposeWireframePreview(fnName) },
+                onLaunchOneClickTestApk = viewModel::openGuidedTestApkWizard,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.COMPOSE_WIREFRAME_PREVIEW) },
                 onDismiss = viewModel::dismissSheet
             )
         }
@@ -1580,7 +1643,11 @@ fun PatchForgeIdeScreen(
             guideLanguage = state.guideLanguage,
             onSelectLanguage = viewModel::setGuideLanguage,
             onDismiss = viewModel::dismissGuide,
-            onSelectScreen = viewModel::openGuide
+            onSelectScreen = viewModel::openGuide,
+            showStepByStepTips = state.showStepByStepTips,
+            dismissedBannerCount = state.dismissedGuideBanners.size,
+            onToggleShowStepByStepTips = viewModel::setShowStepByStepTips,
+            onResetDismissedTips = viewModel::resetDismissedGuideBanners
         )
     }
     }

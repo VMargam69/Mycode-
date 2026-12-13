@@ -48,7 +48,9 @@ enum class IdeCommandId {
     LSP_SETTINGS,
     OPEN_REMOTE_SERVER,
     SETUP_ALPINE_LINUX,
-    FORMAT_WITH_PLUGIN
+    FORMAT_WITH_PLUGIN,
+    PREVIEW_COMPOSE_WIREFRAME,
+    OPEN_GUIDED_TEST_APK
 }
 
 @Immutable
@@ -357,6 +359,18 @@ object CommandPaletteMatcher {
             title = "Format with Plugin",
             subtitle = "Run an enabled Acode-compat formatter plugin on the active editor file",
             keywords = "format formatter acode plugin prettier beautify code"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.PREVIEW_COMPOSE_WIREFRAME,
+            title = "Preview Compose Wireframe",
+            subtitle = "Offline static wireframe layout preview for active @Composable .kt file",
+            keywords = "preview compose wireframe kotlin ui layout offline phone tablet"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.OPEN_GUIDED_TEST_APK,
+            title = "Guided 1-Click Test APK",
+            subtitle = "4-step beginner wizard: GitHub Login -> Private Repo -> Live Build -> Install APK",
+            keywords = "guided 1 click test apk wizard build install github actions beginner"
         )
     )
 

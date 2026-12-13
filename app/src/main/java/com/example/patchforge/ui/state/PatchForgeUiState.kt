@@ -3,6 +3,10 @@ package com.example.patchforge.ui.state
 import android.graphics.Bitmap
 import com.example.patchforge.alpine.AlpineEnvironmentState
 import com.example.patchforge.autopilot.AutopilotRunState
+import com.example.patchforge.autopilot.guided.GuidedTestApkState
+import com.example.patchforge.composepreview.ComposeWireframeParseResult
+import com.example.patchforge.composepreview.SmartPreviewRouter
+import com.example.patchforge.composepreview.SmartPreviewTarget
 import com.example.patchforge.extplugins.ExternalPluginStoreState
 import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
@@ -79,7 +83,9 @@ enum class ActiveModalSheet {
     MARKDOWN_PREVIEW,
     QUICK_SYMBOL_CUSTOMIZER,
     LSP_SETTINGS,
-    REMOTE_SERVER
+    REMOTE_SERVER,
+    GUIDED_TEST_APK_WIZARD,
+    COMPOSE_WIREFRAME_PREVIEW
 }
 
 data class PatchForgeUiState(
@@ -204,7 +210,13 @@ data class PatchForgeUiState(
     // Stage 14: On-Demand Alpine Linux, Native FTP/FTPS/SFTP Client & Acode Compat Formatter
     val alpineState: AlpineEnvironmentState = AlpineEnvironmentState(),
     val remoteServerState: RemoteServerUiState = RemoteServerUiState(),
-    val autoRunAcodeFormatter: Boolean = false
+    val autoRunAcodeFormatter: Boolean = false,
+
+    // Stage 15: Guided 4-Step 1-Click Test APK Wizard, Contextual Guide Strips & Compose Wireframe Preview
+    val guidedTestApkState: GuidedTestApkState = GuidedTestApkState(),
+    val showStepByStepTips: Boolean = true,
+    val dismissedGuideBanners: Set<String> = emptySet(),
+    val composeWireframeResult: ComposeWireframeParseResult = ComposeWireframeParseResult()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -220,6 +232,9 @@ data class PatchForgeUiState(
 
     val isActiveTabMarkdown: Boolean
         get() = WorkspaceWebAssetResolver.isMarkdownPath(activeTabPath)
+
+    val activeSmartPreviewTarget: SmartPreviewTarget
+        get() = SmartPreviewRouter.resolveTarget(activeTabPath, activeTab?.content)
 
     val dirtyTabPaths: Set<String>
         get() = openTabs.filter { it.isDirty }.mapTo(LinkedHashSet()) { it.relativePath }

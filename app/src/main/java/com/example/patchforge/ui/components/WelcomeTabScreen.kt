@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.guide.BeginnerMilestone
+import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.RecentFileEntry
@@ -101,6 +102,9 @@ fun WelcomeTabScreen(
     accountUsername: String = "",
     isAppLockEnabled: Boolean = false,
     onOpenAccountAndSecurity: () -> Unit = {},
+    showStepByStepTips: Boolean = true,
+    dismissedGuideBanners: Set<String> = emptySet(),
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -161,6 +165,15 @@ fun WelcomeTabScreen(
                     )
                 }
             }
+
+            ContextualNextStepBanner(
+                bannerId = ContextualBannerId.WELCOME_HOME,
+                guideLanguage = guideLanguage,
+                showTipsEnabled = showStepByStepTips,
+                dismissedBannerKeys = dismissedGuideBanners,
+                onDismissBanner = onDismissGuideBanner,
+                onOpenFullGuide = onOpenHelpGuide
+            )
 
             // Section 1: GET STARTED
             WelcomeSectionCard(title = "GET STARTED") {

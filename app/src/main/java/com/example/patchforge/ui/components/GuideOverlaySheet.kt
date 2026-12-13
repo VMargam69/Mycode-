@@ -34,7 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +88,11 @@ fun GuideOverlaySheet(
     guideLanguage: GuideLanguage,
     onSelectLanguage: (GuideLanguage) -> Unit,
     onDismiss: () -> Unit,
-    onSelectScreen: (GuideScreenId) -> Unit = {}
+    onSelectScreen: (GuideScreenId) -> Unit = {},
+    showStepByStepTips: Boolean = true,
+    dismissedBannerCount: Int = 0,
+    onToggleShowStepByStepTips: (Boolean) -> Unit = {},
+    onResetDismissedTips: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var activeScreenId by remember(screenId) { mutableStateOf(screenId) }
@@ -196,6 +202,49 @@ fun GuideOverlaySheet(
                     },
                     modifier = Modifier.testTag("guide_all_index_toggle")
                 )
+            }
+
+            // Stage 15: Persisted "Show Step-by-Step Tips" Toggle + Restore Dismissed Tips
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("guide_step_tips_toggle_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (guideLanguage) {
+                                GuideLanguage.ODIA -> "ସ୍କ୍ରିନ୍ ଷ୍ଟେପ୍-ବାଏ-ଷ୍ଟେପ୍ ଟିପ୍ସ ଦେଖାନ୍ତୁ"
+                                GuideLanguage.ENGLISH -> "Show Step-by-Step Tips"
+                                GuideLanguage.BILINGUAL -> "Show Step-by-Step Tips (ଷ୍ଟେପ୍ ଟିପ୍ସ)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (dismissedBannerCount > 0) {
+                            TextButton(
+                                onClick = onResetDismissedTips,
+                                modifier = Modifier.testTag("guide_reset_dismissed_tips_btn")
+                            ) {
+                                Text("Restore $dismissedBannerCount dismissed tip(s)", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Switch(
+                        checked = showStepByStepTips,
+                        onCheckedChange = onToggleShowStepByStepTips,
+                        modifier = Modifier.testTag("guide_show_step_tips_switch")
+                    )
+                }
             }
 
             if (showAllGuidesIndex) {

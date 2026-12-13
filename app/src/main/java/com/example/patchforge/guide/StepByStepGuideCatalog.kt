@@ -46,7 +46,9 @@ enum class GuideScreenId {
     LSP_CLIENT,
     ALPINE_LINUX_TERMINAL,
     REMOTE_FTP_SFTP,
-    ACODE_COMPAT_PLUGINS
+    ACODE_COMPAT_PLUGINS,
+    GUIDED_TEST_APK_WIZARD,
+    COMPOSE_WIREFRAME_PREVIEW
 }
 
 enum class BeginnerMilestone(
@@ -1148,6 +1150,73 @@ object StepByStepGuideCatalog {
                     "Run Formatters via Command Palette",
                     "କୋଡ୍ ଫର୍ମାଟ୍ କରିବାକୁ Command Palette ରେ '> Format with Plugin' ଚଲାନ୍ତୁ କିମ୍ବା ପ୍ଲଗିନ୍ ଖୋଲି 'Format' ଦବାନ୍ତୁ।",
                     "Run '> Format with Plugin' from Command Palette or tap 'Format' inside the plugin sheet to format your active file with 1-tap Atomic Undo."
+                )
+            )
+        ),
+        GuideScreenId.GUIDED_TEST_APK_WIZARD to ScreenGuide(
+            screenId = GuideScreenId.GUIDED_TEST_APK_WIZARD,
+            titleOdia = "୪-ଷ୍ଟେପ୍ ଗାଇଡେଡ୍ 1-Click Test APK",
+            titleEn = "Guided 4-Step 1-Click Test APK Wizard",
+            summaryOdia = "କୌଣସି ଜଟିଳ YAML କିମ୍ବା ସେଟିଂସ୍ ବିନା ୪ଟି ସହଜ ଷ୍ଟେପ୍‌ରେ ଆପଣଙ୍କ ଆପ୍‌ର APK ତିଆରି କରି ଫୋନ୍‌ରେ ଚଲାନ୍ତୁ।",
+            summaryEn = "Build and install a real testable Android APK on your phone in 4 guided steps with zero manual YAML editing.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "Step 1: GitHub ରେ ଲଗ୍‌ଇନ୍ କରନ୍ତୁ",
+                    "Step 1: Guided GitHub Login Check",
+                    "8-ଅକ୍ଷର କୋଡ୍ (Device Flow) କିମ୍ବା Personal Access Token (PAT) ପେଷ୍ଟ କରି ଲଗ୍‌ଇନ୍ କରନ୍ତୁ। ଭିତରେ ଥିବା '30-Second PAT Guide' ଦେଖି ୩୦ ସେକେଣ୍ଡରେ ଟୋକେନ୍ ବନାଇପାରିବେ।",
+                    "Sign in with GitHub Device Flow (8-char code) or paste a Personal Access Token using the built-in 30-Second PAT Guide. Tokens are encrypted with AES-256-GCM."
+                ),
+                GuideStep(
+                    2,
+                    "Step 2: Private Repo ଓ ଅଟୋ-Sync",
+                    "Step 2: Zero-Touch Private Repo & Workflow",
+                    "ଆପ୍ ନିଜେ ଏକ ସୁରକ୍ଷିତ Private Repo ନାମ (codeforge-<app>) ସଜେଷ୍ଟ କରିବ। ୧-ଟ୍ୟାପ୍ ଦବାଇଲେ କୋଡ୍, PNG ଆଇକନ୍ ଓ Java 21 / SDK 36 ବିଲ୍ଡ ଫାଇଲ୍ ଆପେ Sync ହୋଇଯିବ।",
+                    "Confirm the suggested private repo name (codeforge-<project-slug>). One tap creates the private repo, syncs code + binary PNG icons, and writes the Java 21 + SDK 36 workflow."
+                ),
+                GuideStep(
+                    3,
+                    "Step 3: ୫-ଷ୍ଟେଜ୍ ଲାଇଭ୍ ବିଲ୍ଡ ଓ Error Copy",
+                    "Step 3: Live 5-Stage Tracker & Copy Error for Gemini",
+                    "ବିଲ୍ଡ ଚାଲିଥିବା ବେଳେ ୫ଟି ସ୍ପଷ୍ଟ ଷ୍ଟେଜ୍ ଦେଖିପାରିବେ ଓ ଦରକାର ହେଲେ Cancel କରିପାରିବେ। କୌଣସି ତ୍ରୁଟି ଆସିଲେ 'Copy Error for Gemini' ଦବାଇ ସୁରକ୍ଷିତ (ପାସୱାର୍ଡ/PAT ମୁକ୍ତ) ଏରର୍ କପି କରନ୍ତୁ।",
+                    "Track all 5 plain-language build stages live or cancel anytime. If compilation fails, root Gradle/Kotlin/C++ errors are extracted and secret-scrubbed for 1-tap 'Copy Error for Gemini'."
+                ),
+                GuideStep(
+                    4,
+                    "Step 4: ଫୋନ୍‌ରେ APK ଇନ୍‌ଷ୍ଟଲ୍ ଓ ଚଲାନ୍ତୁ",
+                    "Step 4: Guided 1-Tap APK Install & Run",
+                    "'Install & Run APK' ଦବାନ୍ତୁ। ଯଦି ପ୍ରଥମ ଥର Android 'Allow from this source' ମାଗେ, ତେବେ ତାହା ଅନ୍ କରି Back ଆସନ୍ତୁ ଓ ପୁଣି 'Install & Run APK' ଦବାନ୍ତୁ।",
+                    "Tap the emerald 'Install & Run APK' button. On first install, turn ON 'Allow from this source' using the helper card, return, and tap Install again."
+                )
+            )
+        ),
+        GuideScreenId.COMPOSE_WIREFRAME_PREVIEW to ScreenGuide(
+            screenId = GuideScreenId.COMPOSE_WIREFRAME_PREVIEW,
+            titleOdia = "ଅଫଲାଇନ୍ Compose ୱାୟାରଫ୍ରେମ୍ ପ୍ରିଭ୍ୟୁ",
+            titleEn = "Offline Static Compose Wireframe Preview",
+            summaryOdia = "ବିନା କମ୍ପାଇଲ୍‌ରେ @Composable Kotlin ଫାଇଲ୍‌ର ଲେଆଉଟ୍ ଢାଞ୍ଚା Phone/Tablet ଫ୍ରେମ୍‌ରେ ତୁରନ୍ତ ଦେଖନ୍ତୁ।",
+            summaryEn = "Instantly inspect the layout skeleton of any @Composable Kotlin file offline inside responsive Small, Phone, and Tablet device frames.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ସ୍ମାର୍ଟ ପ୍ରିଭ୍ୟୁ ଆଇକନ୍ କିମ୍ବା Command Palette",
+                    "Open via Top Bar Eye Icon or Command Palette",
+                    "ଯେକୌଣସି @Composable ଥିବା .kt ଫାଇଲ୍ ଖୋଲିଲେ ଉପରେ ଥିବା Eye (👁️) ଆଇକନ୍ ଆପେ ଦେଖାଯିବ। କିମ୍ବା Command Palette ରେ '> Preview Compose Wireframe' ଚଲାନ୍ତୁ।",
+                    "When editing any @Composable .kt file, tap the top-bar Eye icon (auto-routed for XML, HTML, Markdown, and Compose) or run '> Preview Compose Wireframe'."
+                ),
+                GuideStep(
+                    2,
+                    "Phone / Tablet ଫ୍ରେମ୍ ଓ Light/Dark ଯାଞ୍ଚ",
+                    "Test Small (360dp), Phone (411dp) & Tablet (800dp)",
+                    "ଉପରେ ଥିବା ଚିପ୍ସ ଦବାଇ Small, Phone, Tablet ସାଇଜ୍ ଓ Light/Dark ଥିମ୍ ଦେଖନ୍ତୁ। କୌଣସି ୱିଜେଟ୍‌ରେ ଟ୍ୟାପ୍ କଲେ ତାହାର padding ଓ ସାଇଜ୍ ତଳେ ଦେଖାଯିବ।",
+                    "Switch between Small 360dp, Phone 411dp, Tablet 800dp, and Light/Dark surfaces. Tap any rendered wireframe node to inspect its padding, height, and children."
+                ),
+                GuideStep(
+                    3,
+                    "ଅସଲି ଆପ୍ ପାଇଁ 1-Click Test APK",
+                    "Run Real Logic & Animations via 1-Click Test APK",
+                    "ଏହା ଏକ ଦ୍ରୁତ ଅଫଲାଇନ୍ ଷ୍ଟାଟିକ୍ ୱାୟାରଫ୍ରେମ୍। ଅସଲି ଆନିମେସନ୍, C++ ଇଞ୍ଜିନ୍ ଓ ବଟନ୍ ଲଜିକ୍ ପରୀକ୍ଷା କରିବାକୁ ହେଡର୍‌ରେ ଥିବା '🚀 1-Click Test APK' ବଟନ୍ ଦବାନ୍ତୁ।",
+                    "This preview is a fast offline static layout wireframe. Tap '🚀 1-Click Test APK' in the header whenever you want to test real animations, state logic, and C++ code on your phone."
                 )
             )
         )
