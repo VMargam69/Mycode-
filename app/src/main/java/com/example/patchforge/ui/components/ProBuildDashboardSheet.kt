@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
@@ -23,9 +25,12 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,14 +41,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.DefaultBuildMode
@@ -53,10 +67,14 @@ import com.example.patchforge.guide.ErrorSourceType
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.install.ApkInstallerHelper
 import com.example.patchforge.plugin.BuildType
+import com.example.patchforge.plugin.directbuild.DirectBuildEligibilityResult
+import com.example.patchforge.plugin.directbuild.DirectBuildTarget
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildHistoryEntry
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.release.GradleReleaseInfo
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workflows.InstalledWorkflowPack
 import java.io.File
 import java.text.SimpleDateFormat
@@ -101,11 +119,21 @@ fun ProBuildDashboardSheet(
     onInstallApk: (artifactPath: String) -> Unit,
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
-    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
+    directBuildEligibility: DirectBuildEligibilityResult? = null,
+    isJdk17Ready: Boolean = false,
+    isAndroidSdkReady: Boolean = false,
+    isBundletoolReady: Boolean = false,
+    hasKeystoreConfigured: Boolean = false,
+    onOpenDirectBuildGuide: () -> Unit = {},
+    onRunDirectBuild: (target: DirectBuildTarget, storePassword: String?, keyPassword: String?) -> Unit = { _, _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
     val variantLabel = if (selectedBuildType == BuildType.DEBUG_APK) "debug" else "release"
+    var pendingSignedDirectTarget by remember { mutableStateOf<DirectBuildTarget?>(null) }
+    var directStorePass by remember { mutableStateOf("") }
+    var directKeyPass by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -116,6 +144,7 @@ fun ProBuildDashboardSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -224,6 +253,51 @@ fun ProBuildDashboardSheet(
                     )
                 }
             }
+
+            // Stage 17: Ultra-Lightweight Direct Gradle-less Offline APK / Play Store .aab Card
+            DirectFastOfflineBuildCard(
+                eligibility = directBuildEligibility,
+                guideLanguage = guideLanguage,
+                isOnline = isOnline,
+                isBuildRunning = consoleState.isRunning,
+                isJdk17Ready = isJdk17Ready,
+                isAndroidSdkReady = isAndroidSdkReady,
+                isBundletoolReady = isBundletoolReady,
+                selectedBuildType = selectedBuildType,
+                onOpenGuide = onOpenDirectBuildGuide,
+                onOpenToolchainSetup = onOpenPluginStudio,
+                onBuildOfflineApk = {
+                    if (selectedBuildType == BuildType.RELEASE_APK && hasKeystoreConfigured) {
+                        directStorePass = ""
+                        directKeyPass = ""
+                        pendingSignedDirectTarget = DirectBuildTarget.DIRECT_RELEASE_APK
+                    } else {
+                        val target = if (selectedBuildType == BuildType.RELEASE_APK) {
+                            DirectBuildTarget.DIRECT_RELEASE_APK
+                        } else {
+                            DirectBuildTarget.DIRECT_DEBUG_APK
+                        }
+                        onRunDirectBuild(target, null, null)
+                    }
+                },
+                onBuildPlayStoreAab = {
+                    if (hasKeystoreConfigured) {
+                        directStorePass = ""
+                        directKeyPass = ""
+                        pendingSignedDirectTarget = DirectBuildTarget.DIRECT_PLAY_AAB
+                    } else {
+                        onRunDirectBuild(DirectBuildTarget.DIRECT_PLAY_AAB, null, null)
+                    }
+                },
+                onUseCloudFallback = {
+                    onUpdateProjectGitHubConfig(projectGitHubConfig.copy(defaultBuildMode = DefaultBuildMode.GITHUB))
+                    onRunAutoGitHubCiBuild()
+                },
+                onUseGradleFallback = {
+                    onUpdateProjectGitHubConfig(projectGitHubConfig.copy(defaultBuildMode = DefaultBuildMode.LOCAL))
+                    onRunLocalBuild()
+                }
+            )
 
             // Format / Build Type Selector + Auto-Create Private Repo Toggle
             Row(
@@ -488,7 +562,397 @@ fun ProBuildDashboardSheet(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    val signingTarget = pendingSignedDirectTarget
+    if (signingTarget != null) {
+        AlertDialog(
+            onDismissRequest = {
+                directStorePass = ""
+                directKeyPass = ""
+                pendingSignedDirectTarget = null
+            },
+            icon = {
+                Icon(
+                    Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_PASS_DIALOG_TITLE, guideLanguage),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = IdeUiStrings.subtitle(IdeStrKey.DIRECT_BUILD_PASS_DIALOG_BODY, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = directStorePass,
+                        onValueChange = { directStorePass = it },
+                        label = { Text(IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_STORE_PASS, guideLanguage)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("direct_build_store_pass_input")
+                    )
+                    OutlinedTextField(
+                        value = directKeyPass,
+                        onValueChange = { directKeyPass = it },
+                        label = { Text(IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_KEY_PASS, guideLanguage)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("direct_build_key_pass_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val sp = directStorePass
+                        val kp = directKeyPass.ifBlank { directStorePass }
+                        directStorePass = ""
+                        directKeyPass = ""
+                        pendingSignedDirectTarget = null
+                        onRunDirectBuild(signingTarget, sp, kp)
+                    },
+                    enabled = directStorePass.isNotBlank(),
+                    modifier = Modifier.testTag("direct_build_confirm_sign_button")
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_START_SIGN, guideLanguage))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        directStorePass = ""
+                        directKeyPass = ""
+                        pendingSignedDirectTarget = null
+                    }
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DirectFastOfflineBuildCard(
+    eligibility: DirectBuildEligibilityResult?,
+    guideLanguage: GuideLanguage,
+    isOnline: Boolean,
+    isBuildRunning: Boolean,
+    isJdk17Ready: Boolean,
+    isAndroidSdkReady: Boolean,
+    isBundletoolReady: Boolean,
+    selectedBuildType: BuildType,
+    onOpenGuide: () -> Unit,
+    onOpenToolchainSetup: () -> Unit,
+    onBuildOfflineApk: () -> Unit,
+    onBuildPlayStoreAab: () -> Unit,
+    onUseCloudFallback: () -> Unit,
+    onUseGradleFallback: () -> Unit
+) {
+    val isEligible = eligibility?.isEligible != false
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isEligible) MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("direct_fast_offline_build_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = if (isEligible) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_TITLE, guideLanguage),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                GuideHelpIconButton(
+                    onClick = onOpenGuide,
+                    testTag = "direct_offline_build_guide_button"
+                )
+            }
+
+            // Eligibility Badge + Honest Explanation
+            if (eligibility != null) {
+                Surface(
+                    color = if (isEligible) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isEligible) Icons.Default.CheckCircle else Icons.Default.Info,
+                            contentDescription = null,
+                            tint = if (isEligible) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = IdeUiStrings.text(
+                                if (isEligible) IdeStrKey.DIRECT_BUILD_ELIGIBLE_BADGE else IdeStrKey.DIRECT_BUILD_NEEDS_CLOUD_BADGE,
+                                guideLanguage
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isEligible) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+
+                val summaryText = when (guideLanguage) {
+                    GuideLanguage.ODIA -> eligibility.summaryOdia
+                    GuideLanguage.ENGLISH -> eligibility.summaryEn
+                    GuideLanguage.BILINGUAL -> "${eligibility.summaryEn}\n${eligibility.summaryOdia}"
+                }
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (eligibility.blockers.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        eligibility.blockers.take(3).forEach { blocker ->
+                            val blockerLine = when (guideLanguage) {
+                                GuideLanguage.ODIA -> "• ${blocker.explanationOdia}"
+                                GuideLanguage.ENGLISH -> "• ${blocker.explanationEn}"
+                                GuideLanguage.BILINGUAL -> "• ${blocker.explanationEn} (${blocker.explanationOdia})"
+                            }
+                            Text(
+                                text = blockerLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = IdeUiStrings.subtitle(IdeStrKey.DIRECT_BUILD_SUBTITLE, guideLanguage),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // 3 On-Demand Toolchain Readiness Chips (Zero APK Bloat)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ToolchainReadyMiniChip(
+                    label = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_CHIP_JDK, guideLanguage),
+                    isReady = isJdk17Ready,
+                    readyLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_READY, guideLanguage),
+                    setupLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_SETUP, guideLanguage),
+                    onClick = onOpenToolchainSetup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("direct_chip_jdk17")
+                )
+                ToolchainReadyMiniChip(
+                    label = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_CHIP_SDK, guideLanguage),
+                    isReady = isAndroidSdkReady,
+                    readyLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_READY, guideLanguage),
+                    setupLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_SETUP, guideLanguage),
+                    onClick = onOpenToolchainSetup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("direct_chip_android_sdk")
+                )
+                ToolchainReadyMiniChip(
+                    label = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_CHIP_BUNDLETOOL, guideLanguage),
+                    isReady = isBundletoolReady,
+                    readyLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_READY, guideLanguage),
+                    setupLabel = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_SETUP, guideLanguage),
+                    onClick = onOpenToolchainSetup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("direct_chip_bundletool")
+                )
+            }
+
+            // Primary Action Buttons
+            if (isEligible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onBuildOfflineApk,
+                        enabled = !isBuildRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("direct_build_offline_apk_button")
+                    ) {
+                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (selectedBuildType == BuildType.RELEASE_APK) {
+                                "${IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_BTN_APK, guideLanguage)} (Rel)"
+                            } else {
+                                IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_BTN_APK, guideLanguage)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onBuildPlayStoreAab,
+                        enabled = !isBuildRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("direct_build_play_aab_button")
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_BTN_AAB, guideLanguage),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onUseCloudFallback,
+                        enabled = isOnline && !isBuildRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("direct_fallback_cloud_button")
+                    ) {
+                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_BTN_CLOUD_FALLBACK, guideLanguage),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onUseGradleFallback,
+                        enabled = !isBuildRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("direct_fallback_gradle_button")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.DIRECT_BUILD_BTN_GRADLE_FALLBACK, guideLanguage),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolchainReadyMiniChip(
+    label: String,
+    isReady: Boolean,
+    readyLabel: String,
+    setupLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = if (isReady) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isReady) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (isReady) Icons.Default.CheckCircle else Icons.Default.Download,
+                    contentDescription = null,
+                    tint = if (isReady) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (isReady) readyLabel else setupLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isReady) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

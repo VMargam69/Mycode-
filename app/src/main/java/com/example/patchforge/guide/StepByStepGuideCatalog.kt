@@ -50,7 +50,8 @@ enum class GuideScreenId {
     GUIDED_TEST_APK_WIZARD,
     COMPOSE_WIREFRAME_PREVIEW,
     TOOLS_HUB_AND_SEARCH,
-    THEME_STUDIO_AND_SETTINGS
+    THEME_STUDIO_AND_SETTINGS,
+    DIRECT_OFFLINE_BUILD
 }
 
 enum class BeginnerMilestone(
@@ -1279,6 +1280,36 @@ object StepByStepGuideCatalog {
                     "Zero-Secret settings.json Backup, Edit & Restore",
                     "Backup ଦବାଇ ନିଜ ସେଟିଂସ୍ ସେଭ୍ କରନ୍ତୁ କିମ୍ବା 'Edit settings.json' ରେ ସିଧା ଏଡିଟ୍ କରନ୍ତୁ। GitHub PAT, ପାସୱାର୍ଡ ଓ App Lock PIN କେବେ ବି settings.json ରେ ଯାଏ ନାହିଁ।",
                     "Export or import settings.json via Android storage, or edit JSON directly with live validation. GitHub PATs, FTP/SFTP passwords, SSH keys, and App Lock PINs are never exported."
+                )
+            )
+        ),
+        GuideScreenId.DIRECT_OFFLINE_BUILD to ScreenGuide(
+            screenId = GuideScreenId.DIRECT_OFFLINE_BUILD,
+            titleOdia = "ସିଧା ଅଫଲାଇନ୍ ବିଲ୍ଡ (Gradle ବିନା APK ଓ .aab)",
+            titleEn = "Lightweight Offline Build (No Gradle APK & .aab)",
+            summaryOdia = "ସରଳ Java/Kotlin/XML Android ଆପ୍‌କୁ Gradle ବିନା ସିଧା AAPT2, D8 ଓ bundletool ଦ୍ୱାରା ଅଫଲାଇନ୍ APK କିମ୍ବା Play Store .aab ତିଆରି କରନ୍ତୁ।",
+            summaryEn = "Compile pure Java/Kotlin/XML Android projects directly offline into signed APKs or Play Store .aab bundles using AAPT2, D8, and bundletool without Gradle.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ପ୍ରୋଜେକ୍ଟ ଯୋଗ୍ୟତା (Eligibility) ଯାଞ୍ଚ",
+                    "Check Direct Build Eligibility Automatically",
+                    "Pro Build Dashboard ଖୋଲିଲେ ଆପ୍ ଆପେ ଯାଞ୍ଚ କରେ। ସାଧା Java/Kotlin/XML ପ୍ରୋଜେକ୍ଟରେ ସବୁଜ 'Direct Fast Ready' ବ୍ୟାଜ୍ ଦେଖାଏ। Compose, C++ NDK, Room/KSP କିମ୍ବା ବାହାର Maven .aar ଥିଲେ ୧-କ୍ଲିକ୍ କ୍ଲାଉଡ୍ ବିଲ୍ଡ ବା On-Device Gradle ବ୍ୟବହାର କରନ୍ତୁ।",
+                    "Opening Pro Build Dashboard inspects your project automatically. Pure Java/Kotlin/XML apps show a green 'Direct Fast Ready' badge. Projects with Jetpack Compose, C++ NDK, Room/KSP, or remote Maven .aar libraries automatically offer 1-tap Cloud Build or On-Device Gradle."
+                ),
+                GuideStep(
+                    2,
+                    "ଅନ୍-ଡିମାଣ୍ଡ ଟୁଲ୍‌ଚେନ୍ (JDK 17, AAPT2 + D8, bundletool.jar)",
+                    "Install On-Demand Offline Toolchains (Zero APK Bloat)",
+                    "ଆପ୍ ସାଇଜ୍ ହାଲୁକା ରଖିବା ପାଇଁ JDK 17, Android SDK (AAPT2 + D8) ଓ bundletool.jar ଆଗରୁ ପ୍ୟାକ୍ ହୋଇନଥାଏ। ପ୍ରତ୍ୟେକ ଚିପ୍‌ରେ Setup କିମ୍ବା Import ଦବାଇ ଥରେ ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ।",
+                    "To keep CodeForge IDE lightweight, JDK 17, Android SDK (AAPT2 + D8), and bundletool.jar are never bundled inside the app. Tap Setup or Import on each status chip once to install them offline."
+                ),
+                GuideStep(
+                    3,
+                    "ଅଫଲାଇନ୍ APK (apksigner) ଓ Play Store .aab (jarsigner)",
+                    "Build Signed Offline APK or Play Store .aab Safely",
+                    "'Build Offline APK' ଦବାଇଲେ AAPT2 + D8 + zipalign + apksigner (v2/v3) ରେ APK ତିଆରି ହୁଏ। 'Build Play Store .aab' ଦବାଇଲେ proto-format + bundletool + jarsigner (SHA256withRSA) ରେ targetSdk 36 ଅନୁଯାୟୀ Play Store ବଣ୍ଡଲ୍ ତିଆରି ହୁଏ — ପାସୱାର୍ଡ କେବେ ସେଭ୍ ବା ଲଗ୍ ହୁଏ ନାହିଁ।",
+                    "Tap 'Build Offline APK' for AAPT2 + D8 + zipalign + apksigner (v2/v3). Tap 'Build Play Store .aab' for AAPT2 proto-format + bundletool + jarsigner (SHA256withRSA) with targetSdk 36 compliance — keystore passwords are passed via environment variables and never logged or saved."
                 )
             )
         )

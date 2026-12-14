@@ -558,7 +558,7 @@ fun SettingsHubSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 

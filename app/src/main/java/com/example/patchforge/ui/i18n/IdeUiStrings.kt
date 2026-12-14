@@ -208,7 +208,42 @@ enum class IdeStrKey(
         "All open files are saved. Do you want to close CodeForge IDE?",
         "ସବୁ ଖୋଲା ଫାଇଲ୍ ସେଭ୍ ଅଛି। ଆପଣ CodeForge IDE ବନ୍ଦ କରିବାକୁ ଚାହୁଁଛନ୍ତି କି?"
     ),
-    CONFIRM_EXIT_APP_ACTION("Exit", "ବାହାରକୁ ଯାଆନ୍ତୁ");
+    CONFIRM_EXIT_APP_ACTION("Exit", "ବାହାରକୁ ଯାଆନ୍ତୁ"),
+
+    // ── Stage 16.2 Streamlined Overflow Import Picker ──
+    MENU_IMPORT_PROJECT("Import ZIP / Folder", "ZIP / ଫୋଲ୍ଡର୍ ଇମ୍ପୋର୍ଟ"),
+    IMPORT_PROJECT_DIALOG_TITLE("Import Project", "ପ୍ରୋଜେକ୍ଟ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ"),
+    IMPORT_PROJECT_DIALOG_SUB(
+        "Choose how you want to import your Android or web project:",
+        "ଆପଣଙ୍କ ପ୍ରୋଜେକ୍ଟ କିପରି ଇମ୍ପୋର୍ଟ କରିବେ ବାଛନ୍ତୁ:"
+    ),
+
+    // ── Stage 17 Direct Fast Offline Build (No Gradle) ──
+    DIRECT_BUILD_TITLE("Direct Fast Offline Build (No Gradle)", "ସିଧା ଦ୍ରୁତ ଅଫଲାଇନ୍ ବିଲ୍ଡ (Gradle ବିନା)"),
+    DIRECT_BUILD_SUBTITLE(
+        "Compile pure Java/Kotlin/XML Android apps offline using AAPT2, D8, and bundletool without Gradle overhead.",
+        "Gradle ବିନା ସିଧା AAPT2, D8 ଓ bundletool ଦ୍ୱାରା ଅଫଲାଇନ୍ APK ଏବଂ Play Store .aab ତିଆରି କରନ୍ତୁ।"
+    ),
+    DIRECT_BUILD_ELIGIBLE_BADGE("Direct Fast Ready", "ସିଧା ବିଲ୍ଡ ପାଇଁ ପ୍ରସ୍ତୁତ"),
+    DIRECT_BUILD_NEEDS_CLOUD_BADGE("Needs Gradle / Cloud", "Gradle / କ୍ଲାଉଡ୍ ଦରକାର"),
+    DIRECT_BUILD_BTN_APK("Build Offline APK", "ଅଫଲାଇନ୍ APK ତିଆରି"),
+    DIRECT_BUILD_BTN_AAB("Build Play Store .aab", "Play Store .aab ତିଆରି"),
+    DIRECT_BUILD_BTN_CLOUD_FALLBACK("Use 1-Click Cloud Build", "୧-କ୍ଲିକ୍ କ୍ଲାଉଡ୍ ବିଲ୍ଡ ଚଲାନ୍ତୁ"),
+    DIRECT_BUILD_BTN_GRADLE_FALLBACK("Use On-Device Gradle", "ଫୋନ୍ Gradle ବ୍ୟବହାର କରନ୍ତୁ"),
+    DIRECT_BUILD_CHIP_JDK("JDK 17", "JDK 17 (ଜାଭା)"),
+    DIRECT_BUILD_CHIP_SDK("AAPT2 + D8", "AAPT2 + D8 (ଟୁଲ୍ସ)"),
+    DIRECT_BUILD_CHIP_BUNDLETOOL("bundletool.jar", "bundletool.jar (ବଣ୍ଡଲ୍)"),
+    DIRECT_BUILD_READY("Ready", "ପ୍ରସ୍ତୁତ"),
+    DIRECT_BUILD_SETUP("Setup", "ସେଟଅପ୍"),
+    DIRECT_BUILD_IMPORT("Import", "ଇମ୍ପୋର୍ଟ"),
+    DIRECT_BUILD_PASS_DIALOG_TITLE("Sign Direct Release Build", "ରିଲିଜ୍ ବିଲ୍ଡ ସାଇନ୍ କରନ୍ତୁ"),
+    DIRECT_BUILD_PASS_DIALOG_BODY(
+        "Enter your keystore passwords (never saved to disk or shown in logs). Play Store .aab is signed with jarsigner (SHA256withRSA).",
+        "ଆପଣଙ୍କ Keystore ପାସୱାର୍ଡ ଦିଅନ୍ତୁ (ଏହା କେବେ ସେଭ୍ ବା ଲଗ୍ ହୁଏ ନାହିଁ)। Play Store .aab କେବଳ jarsigner ଦ୍ୱାରା ସାଇନ୍ ହୁଏ।"
+    ),
+    DIRECT_BUILD_STORE_PASS("Keystore Password", "Keystore ପାସୱାର୍ଡ"),
+    DIRECT_BUILD_KEY_PASS("Key Password", "Key ପାସୱାର୍ଡ"),
+    DIRECT_BUILD_START_SIGN("Start Signed Build", "ସାଇନ୍ ଓ ବିଲ୍ଡ ଆରମ୍ଭ କରନ୍ତୁ");
 
     fun resolve(language: GuideLanguage): String = when (language) {
         GuideLanguage.ODIA -> odia

@@ -23,6 +23,7 @@ import com.example.patchforge.parser.PatchChunk
 import com.example.patchforge.plugin.BuildPlugin
 import com.example.patchforge.plugin.BuildPluginRegistry
 import com.example.patchforge.plugin.BuildType
+import com.example.patchforge.plugin.directbuild.DirectBuildEligibilityResult
 import com.example.patchforge.plugin.github.GitHubActionsConfig
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildHistoryEntry
@@ -225,7 +226,10 @@ data class PatchForgeUiState(
 
     // Stage 16: Theme Studio, Categorized Settings Hub & Recent Projects
     val ideSettings: IdeSettingsSnapshot = IdeSettingsSnapshot.DEFAULT,
-    val persistedRecentProjects: List<RecentProjectEntry> = emptyList()
+    val persistedRecentProjects: List<RecentProjectEntry> = emptyList(),
+
+    // Stage 17: Ultra-Lightweight Direct Gradle-less Offline APK & Play Store .aab Builder
+    val directBuildEligibility: DirectBuildEligibilityResult? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -248,7 +252,15 @@ data class PatchForgeUiState(
     val dirtyTabPaths: Set<String>
         get() = openTabs.filter { it.isDirty }.mapTo(LinkedHashSet()) { it.relativePath }
 
+    val isJdk17Ready: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.OPENJDK_17 && it.isInstalled }
+
+    val isAndroidSdkReady: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.ANDROID_SDK_ARM64 && it.isInstalled }
+
+    val isBundletoolReady: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.BUNDLETOOL_JAR && it.isInstalled }
+
     val isLocalArm64ToolchainReady: Boolean
-        get() = toolchainStatuses.any { it.slot == ToolchainSlot.OPENJDK_17 && it.isInstalled } &&
-            toolchainStatuses.any { it.slot == ToolchainSlot.ANDROID_SDK_ARM64 && it.isInstalled }
+        get() = isJdk17Ready && isAndroidSdkReady
 }

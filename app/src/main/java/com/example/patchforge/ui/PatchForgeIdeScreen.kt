@@ -1035,7 +1035,16 @@ fun PatchForgeIdeScreen(
                 },
                 showStepByStepTips = state.showStepByStepTips,
                 dismissedGuideBanners = state.dismissedGuideBanners,
-                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                directBuildEligibility = state.directBuildEligibility,
+                isJdk17Ready = state.isJdk17Ready,
+                isAndroidSdkReady = state.isAndroidSdkReady,
+                isBundletoolReady = state.isBundletoolReady,
+                hasKeystoreConfigured = state.keystoreMetadata != null,
+                onOpenDirectBuildGuide = { viewModel.openGuide(GuideScreenId.DIRECT_OFFLINE_BUILD) },
+                onRunDirectBuild = { target, storePass, keyPass ->
+                    viewModel.startDirectLightweightBuild(target, storePass, keyPass)
+                }
             )
         }
         ActiveModalSheet.PROJECT_WIZARD -> {
@@ -1640,6 +1649,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.GUIDED_TEST_APK -> viewModel.openGuidedTestApkWizard()
                         ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                         ToolsHubActionId.PRO_BUILD_DASHBOARD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                        ToolsHubActionId.DIRECT_OFFLINE_BUILD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
                         ToolsHubActionId.LIVE_LOGCAT -> viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER)
                         ToolsHubActionId.RELEASE_HELPER -> viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER)
                         ToolsHubActionId.BUILD_FEATURES -> viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES)

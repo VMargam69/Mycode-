@@ -218,7 +218,7 @@ fun ThemeStudioSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(CodeForgeThemePresets.ALL, key = { it.id }) { preset ->

@@ -60,6 +60,13 @@ enum class ToolchainSlot(
         description = "On-demand lightweight Alpine ARM64 rootfs (~3.4 MB) for Terminal users. Never bundled in APK.",
         defaultDownloadUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz",
         requiredMarkers = listOf("etc/alpine-release")
+    ),
+    BUNDLETOOL_JAR(
+        id = "bundletool-jar",
+        title = "Android Bundletool (.aab Builder)",
+        description = "On-demand bundletool-all.jar (~28 MB) required for Direct Gradle-less Play Store .aab packaging. Never bundled in APK.",
+        defaultDownloadUrl = "https://github.com/google/bundletool/releases/latest/download/bundletool-all.jar",
+        requiredMarkers = listOf("bundletool-all.jar")
     )
 }
 
@@ -177,6 +184,59 @@ class ToolchainManager(
             ?: findFileByName(dir, "aapt2")?.absolutePath
     }
 
+    fun resolveBundletoolJarPath(): String? {
+        val dir = slotDir(ToolchainSlot.BUNDLETOOL_JAR)
+        val direct = findMarkerFile(dir, "bundletool-all.jar")
+        if (direct != null) return direct.absolutePath
+        return dir.listFiles()?.firstOrNull {
+            it.isFile && it.extension.equals("jar", ignoreCase = true) && it.length() > 0L
+        }?.absolutePath
+    }
+
+    fun resolveAndroidJarPath(preferredApi: Int = 36): String? {
+        val dir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        return findMarkerFile(dir, "platforms/android-$preferredApi/android.jar")?.absolutePath
+            ?: findFileByName(dir, "android.jar")?.absolutePath
+    }
+
+    fun resolveD8Path(): String? {
+        val dir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        return findFileByName(dir, "d8")?.absolutePath
+    }
+
+    fun resolveR8JarPath(): String? {
+        val dir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        return findFileByName(dir, "r8.jar")?.absolutePath
+            ?: findFileByName(dir, "d8.jar")?.absolutePath
+    }
+
+    fun resolveZipalignPath(): String? {
+        val dir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        return findFileByName(dir, "zipalign")?.absolutePath
+    }
+
+    fun resolveApksignerPath(): String? {
+        val dir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        return findFileByName(dir, "apksigner")?.absolutePath
+    }
+
+    fun resolveJavacPath(): String? {
+        val javaHome = resolveJavaHome() ?: return null
+        return File(javaHome, "bin/javac").takeIf { it.exists() }?.absolutePath
+    }
+
+    fun resolveJarsignerPath(): String? {
+        val javaHome = resolveJavaHome() ?: return null
+        return File(javaHome, "bin/jarsigner").takeIf { it.exists() }?.absolutePath
+    }
+
+    fun resolveKotlincPath(): String? {
+        val sdkDir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
+        val jdkDir = slotDir(ToolchainSlot.OPENJDK_17)
+        return findFileByName(sdkDir, "kotlinc")?.absolutePath
+            ?: findFileByName(jdkDir, "kotlinc")?.absolutePath
+    }
+
     fun resolveNdkHome(): String? {
         val dir = slotDir(ToolchainSlot.ANDROID_NDK_ARM64)
         val marker = findMarkerFile(dir, "ndk-build") ?: return null
@@ -231,6 +291,7 @@ class ToolchainManager(
     fun validateArchiveName(fileName: String): ArchiveFormat? {
         val lower = fileName.lowercase()
         return when {
+            lower.endsWith(".jar") -> ArchiveFormat.JAR
             lower.endsWith(".zip") -> ArchiveFormat.ZIP
             lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> ArchiveFormat.TAR_GZ
             lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> ArchiveFormat.TAR_XZ
@@ -239,7 +300,7 @@ class ToolchainManager(
     }
 
     /**
-     * Imports a local toolchain archive stream (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`) into [slot]
+     * Imports a local toolchain archive stream (`.jar`, `.zip`, `.tar.gz`, `.tgz`, `.tar.xz`) into [slot]
      * with optional SHA-256 digest verification and strict Zip-Slip / Tar-Slip confinement.
      */
     fun importArchiveStream(
@@ -249,13 +310,18 @@ class ToolchainManager(
         expectedSha256: String? = null
     ): Int {
         val format = validateArchiveName(fileName)
-            ?: throw IllegalArgumentException("Unsupported toolchain archive format: $fileName (expected .zip, .tar.gz, or .tar.xz)")
+            ?: throw IllegalArgumentException("Unsupported toolchain archive format: $fileName (expected .jar, .zip, .tar.gz, or .tar.xz)")
+
+        if (format == ArchiveFormat.JAR && slot != ToolchainSlot.BUNDLETOOL_JAR) {
+            throw IllegalArgumentException(".jar import is only supported for the bundletool-jar slot")
+        }
 
         val targetDir = slotDir(slot).apply { mkdirs() }
         val digest = MessageDigest.getInstance("SHA-256")
         val digestStream = DigestInputStream(BufferedInputStream(inputStream), digest)
 
         val extractedCount = when (format) {
+            ArchiveFormat.JAR -> copyJarConfined(digestStream, targetDir, maxBytes = MAX_BUNDLETOOL_JAR_BYTES)
             ArchiveFormat.ZIP -> extractZipConfined(digestStream, targetDir)
             ArchiveFormat.TAR_GZ -> extractTarStreamConfined(GZIPInputStream(digestStream), targetDir)
             ArchiveFormat.TAR_XZ -> extractTarStreamConfined(XZCompressorInputStream(digestStream), targetDir)
@@ -282,13 +348,20 @@ class ToolchainManager(
         onProgress: (percent: Int, message: String) -> Unit
     ): ToolchainStatus = withContext(Dispatchers.IO) {
         val parsed = URL(downloadUrl)
-        require(parsed.protocol == "https" || parsed.protocol == "http") {
-            "Only HTTPS/HTTP download URLs are permitted"
+        if (slot == ToolchainSlot.BUNDLETOOL_JAR) {
+            require(parsed.protocol == "https") {
+                "Only HTTPS download URLs are permitted for bundletool.jar"
+            }
+        } else {
+            require(parsed.protocol == "https" || parsed.protocol == "http") {
+                "Only HTTPS/HTTP download URLs are permitted"
+            }
         }
 
         val downloadsDir = File(toolchainsRoot, ".downloads").apply { mkdirs() }
-        val inferredName = parsed.path.substringAfterLast('/').ifBlank { "${slot.id}.tar.gz" }
-        val safeName = if (validateArchiveName(inferredName) != null) inferredName else "${slot.id}.tar.gz"
+        val defaultExt = if (slot == ToolchainSlot.BUNDLETOOL_JAR) "jar" else "tar.gz"
+        val inferredName = parsed.path.substringAfterLast('/').ifBlank { "${slot.id}.$defaultExt" }
+        val safeName = if (validateArchiveName(inferredName) != null) inferredName else "${slot.id}.$defaultExt"
         val partFile = File(downloadsDir, "$safeName.part")
 
         var downloadedBytes = if (partFile.exists()) partFile.length() else 0L
@@ -345,6 +418,30 @@ class ToolchainManager(
         partFile.delete()
         onProgress(100, "${slot.title} installed")
         inspectSlot(slot)
+    }
+
+    private fun copyJarConfined(input: InputStream, targetDir: File, maxBytes: Long): Int {
+        val dest = File(targetDir, "bundletool-all.jar")
+        val buf = ByteArray(16_384)
+        var total = 0L
+        FileOutputStream(dest).use { fos ->
+            var read = input.read(buf)
+            while (read != -1) {
+                total += read
+                if (total > maxBytes) {
+                    fos.close()
+                    dest.delete()
+                    throw SecurityException("bundletool.jar exceeds maximum allowed size (${formatBytes(maxBytes)})")
+                }
+                fos.write(buf, 0, read)
+                read = input.read(buf)
+            }
+        }
+        if (total == 0L) {
+            dest.delete()
+            throw IllegalArgumentException("Empty .jar file cannot be installed")
+        }
+        return 1
     }
 
     private fun extractZipConfined(input: InputStream, targetDir: File): Int {
@@ -439,6 +536,16 @@ class ToolchainManager(
                 },
                 githubToken = githubToken
             )?.let { results[ToolchainSlot.ANDROID_SDK_ARM64] = it }
+
+            fetchLatestGitHubReleaseAsset(
+                slot = ToolchainSlot.BUNDLETOOL_JAR,
+                repoFullName = "google/bundletool",
+                assetMatcher = { name ->
+                    val lower = name.lowercase()
+                    lower.contains("bundletool") && lower.endsWith(".jar")
+                },
+                githubToken = githubToken
+            )?.let { results[ToolchainSlot.BUNDLETOOL_JAR] = it }
 
             results
         }
@@ -535,9 +642,11 @@ class ToolchainManager(
         return total
     }
 
-    enum class ArchiveFormat { ZIP, TAR_GZ, TAR_XZ }
+    enum class ArchiveFormat { JAR, ZIP, TAR_GZ, TAR_XZ }
 
     companion object {
+        const val MAX_BUNDLETOOL_JAR_BYTES: Long = 128L * 1024L * 1024L
+
         fun formatBytes(bytes: Long): String {
             return when {
                 bytes >= 1_073_741_824L -> "%.2f GB".format(bytes / 1_073_741_824.0)

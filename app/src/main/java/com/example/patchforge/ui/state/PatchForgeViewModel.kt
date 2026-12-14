@@ -98,6 +98,11 @@ import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
+import com.example.patchforge.plugin.directbuild.DirectBuildEligibilityAnalyzer
+import com.example.patchforge.plugin.directbuild.DirectBuildRequest
+import com.example.patchforge.plugin.directbuild.DirectBuildTarget
+import com.example.patchforge.plugin.directbuild.DirectBuildToolchainPaths
+import com.example.patchforge.plugin.directbuild.DirectLightweightBuildPipeline
 import com.example.patchforge.plugin.BuildPluginResult
 import com.example.patchforge.plugin.BuildType
 import com.example.patchforge.plugin.github.GitHubActionsBuildPlugin
@@ -229,6 +234,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val githubLiveCache = GitHubLiveCache()
     private var deviceFlowJob: Job? = null
     private var cloudBuildJob: Job? = null
+    private var directBuildJob: Job? = null
+    private val directBuildPipeline = DirectLightweightBuildPipeline()
     private var projectSearchJob: Job? = null
     private var autosaveJob: Job? = null
     private var logcatJob: Job? = null
@@ -562,6 +569,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             recordOpenedProjectInRecents(project.copy(fileCount = allPaths.size))
 
             refreshReleaseInfo()
+            refreshDirectBuildEligibility()
 
             if (openDefaultFile) {
                 val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
@@ -1069,6 +1077,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(activeSheet = sheet) }
         when (sheet) {
             ActiveModalSheet.RELEASE_HELPER -> refreshReleaseInfo()
+            ActiveModalSheet.PRO_BUILD_DASHBOARD -> {
+                refreshToolchains()
+                refreshDirectBuildEligibility()
+            }
             ActiveModalSheet.AI_PATCHER -> if (_uiState.value.chunks.isNotEmpty()) evaluateAllChunks()
             ActiveModalSheet.PLUGIN_MANAGER -> refreshToolchains()
             ActiveModalSheet.LOGCAT_VIEWER -> startLogcatStream()
@@ -1918,6 +1930,127 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // === Stage 17: Ultra-Lightweight Direct Gradle-less Offline APK & Play Store .aab Builder ===
+
+    fun refreshDirectBuildEligibility() {
+        val project = _uiState.value.activeProject ?: run {
+            _uiState.update { it.copy(directBuildEligibility = null) }
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                DirectBuildEligibilityAnalyzer.analyze(File(project.rootPath))
+            }
+            _uiState.update { it.copy(directBuildEligibility = result) }
+        }
+    }
+
+    fun startDirectLightweightBuild(
+        target: DirectBuildTarget,
+        storePassword: String? = null,
+        keyPassword: String? = null
+    ) {
+        val state = _uiState.value
+        val project = state.activeProject ?: run {
+            showMessage("No active project to build")
+            return
+        }
+        directBuildJob?.cancel()
+        val mappedBuildType = when (target) {
+            DirectBuildTarget.DIRECT_DEBUG_APK -> BuildType.DEBUG_APK
+            DirectBuildTarget.DIRECT_RELEASE_APK -> BuildType.RELEASE_APK
+            DirectBuildTarget.DIRECT_PLAY_AAB -> BuildType.RELEASE_AAB
+        }
+        _uiState.update { it.copy(selectedBuildType = mappedBuildType) }
+
+        BuildSessionBus.startSession(
+            pluginName = "Direct Offline Builder (${target.labelEn})",
+            initialStage = "Preparing Direct Gradle-less pipeline..."
+        ) {
+            directBuildJob?.cancel()
+            directBuildPipeline.cancelActiveProcess()
+            BuildSessionBus.appendLog("WARNING: Direct lightweight offline build cancelled by user.")
+            BuildSessionBus.finishSession(
+                BuildPluginResult(success = false, summaryMessage = "Direct build cancelled")
+            )
+        }
+        openSheet(ActiveModalSheet.BUILD_CONSOLE)
+
+        directBuildJob = viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val projectDir = File(project.rootPath)
+            val eligibility = withContext(Dispatchers.IO) {
+                DirectBuildEligibilityAnalyzer.analyze(projectDir)
+            }
+            _uiState.update { it.copy(directBuildEligibility = eligibility) }
+
+            val javaHome = toolchainManager.resolveJavaHome()
+            val javaBin = javaHome?.let { File(it, "bin/java").absolutePath } ?: ""
+            val javacBin = toolchainManager.resolveJavacPath().orEmpty()
+            val jarsignerBin = toolchainManager.resolveJarsignerPath().orEmpty()
+            val aapt2Bin = toolchainManager.resolveAapt2Path().orEmpty()
+            val d8Bin = toolchainManager.resolveD8Path().orEmpty()
+            val r8Jar = toolchainManager.resolveR8JarPath()
+            val zipalignBin = toolchainManager.resolveZipalignPath().orEmpty()
+            val apksignerBin = toolchainManager.resolveApksignerPath().orEmpty()
+            val androidJar = toolchainManager.resolveAndroidJarPath(eligibility.detectedTargetSdk).orEmpty()
+            val bundletoolJar = toolchainManager.resolveBundletoolJarPath()
+            val kotlincBin = toolchainManager.resolveKotlincPath()
+
+            val moduleRoot = DirectBuildEligibilityAnalyzer.resolveAndroidModuleRoot(projectDir)
+            val localJars = File(moduleRoot, "libs")
+                .takeIf { it.exists() && it.isDirectory }
+                ?.listFiles()
+                ?.filter { it.isFile && it.extension.equals("jar", ignoreCase = true) }
+                ?.sortedBy { it.name }
+                ?.map { it.absolutePath }
+                ?: emptyList()
+
+            val keystoreMeta = _uiState.value.keystoreMetadata
+            val request = DirectBuildRequest(
+                projectDir = projectDir,
+                target = target,
+                toolchain = DirectBuildToolchainPaths(
+                    javaBin = javaBin,
+                    javacBin = javacBin,
+                    jarsignerBin = jarsignerBin,
+                    kotlincBin = kotlincBin,
+                    aapt2Bin = aapt2Bin,
+                    d8Bin = d8Bin,
+                    r8Jar = r8Jar,
+                    zipalignBin = zipalignBin,
+                    apksignerBin = apksignerBin,
+                    androidJar = androidJar,
+                    bundletoolJar = bundletoolJar
+                ),
+                minSdk = _uiState.value.releaseInfo?.minSdk ?: eligibility.detectedMinSdk,
+                targetSdk = _uiState.value.releaseInfo?.targetSdk ?: eligibility.detectedTargetSdk,
+                keystorePath = keystoreMeta?.internalPath,
+                keyAlias = keystoreMeta?.keyAlias,
+                storePassword = storePassword?.takeIf { it.isNotBlank() },
+                keyPassword = keyPassword?.takeIf { it.isNotBlank() },
+                hasKotlinSources = eligibility.hasKotlinSources,
+                hasJavaSources = eligibility.hasJavaSources,
+                localJarPaths = localJars
+            )
+
+            val secrets = listOfNotNull(
+                storePassword?.takeIf { it.isNotBlank() },
+                keyPassword?.takeIf { it.isNotBlank() }
+            )
+            val result = directBuildPipeline.execute(
+                request = request,
+                onStepProgress = { current, total, label ->
+                    BuildSessionBus.updateStepProgress(current, total, label)
+                },
+                onLog = { line ->
+                    BuildSessionBus.appendLog(line, project.rootPath, secrets)
+                }
+            )
+            BuildSessionBus.finishSession(result)
+        }
+    }
+
     fun saveGitHubConfig(repo: String, branch: String, workflowFile: String, pat: String?) {
         viewModelScope.launch {
             githubTokenStore.saveConfig(repo, branch, workflowFile, pat)
@@ -2018,7 +2151,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private fun recordBuildResultIntoHistory(pluginName: String, result: BuildPluginResult) {
         val state = _uiState.value
         val project = state.activeProject ?: return
-        val mode = if (pluginName.contains("GitHub", ignoreCase = true)) "GitHub" else "Local Offline"
+        val mode = when {
+            pluginName.contains("GitHub", ignoreCase = true) -> "GitHub"
+            pluginName.contains("Direct", ignoreCase = true) -> "Direct Offline"
+            else -> "Local Offline"
+        }
         val bt = state.selectedBuildType
         val entry = BuildHistoryEntry(
             id = System.currentTimeMillis(),

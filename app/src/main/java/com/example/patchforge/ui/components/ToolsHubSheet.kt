@@ -77,6 +77,7 @@ enum class ToolsHubActionId {
     GUIDED_TEST_APK,
     AUTOPILOT_HUB,
     PRO_BUILD_DASHBOARD,
+    DIRECT_OFFLINE_BUILD,
     LIVE_LOGCAT,
     RELEASE_HELPER,
     BUILD_FEATURES,
@@ -218,6 +219,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Live GitHub Actions progress, Local ARM64 builds & history",
                         subtitleOdia = "ଲାଇଭ୍ ବିଲ୍ଡ୍ ପ୍ରୋଗ୍ରେସ୍, Local ARM64 ଓ ପୁରୁଣା ହିଷ୍ଟ୍ରି ଦେଖନ୍ତୁ",
                         keywords = "pro build dashboard github actions local arm64 history"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.DIRECT_OFFLINE_BUILD,
+                        icon = Icons.Default.Bolt,
+                        titleEn = "Direct Offline APK & Play Store .aab (No Gradle)",
+                        titleOdia = "ସିଧା ଅଫଲାଇନ୍ APK ଓ Play Store .aab (Gradle ବିନା)",
+                        subtitleEn = "Fast Gradle-less AAPT2 + D8 + bundletool offline builder",
+                        subtitleOdia = "Gradle ବିନା ସିଧା AAPT2, D8 ଓ bundletool ରେ ଅଫଲାଇନ୍ ବିଲ୍ଡ",
+                        keywords = "direct offline build no gradle apk aab play store bundletool aapt2 d8 jarsigner"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.LIVE_LOGCAT,
@@ -398,7 +408,7 @@ fun ToolsHubSheet(
                         icon = Icons.AutoMirrored.Filled.HelpOutline,
                         titleEn = "Step-by-Step Guides (ଓଡ଼ିଆ / EN)",
                         titleOdia = "ଷ୍ଟେପ୍-ବାଇ-ଷ୍ଟେପ୍ ଗାଇଡ୍ (ଓଡ଼ିଆ / EN)",
-                        subtitleEn = "37 interactive beginner tutorials covering every IDE screen",
+                        subtitleEn = "38 interactive beginner tutorials covering every IDE screen",
                         subtitleOdia = "ସବୁ ସ୍କ୍ରିନ୍ ପାଇଁ ସହଜ ଓଡ଼ିଆ ଓ ଇଂରାଜୀ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ",
                         keywords = "help guide odia english tutorial beginner"
                     )
@@ -505,7 +515,7 @@ fun ToolsHubSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (filteredCategories.isEmpty()) {

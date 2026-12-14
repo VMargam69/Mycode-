@@ -11,53 +11,47 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
-import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +142,7 @@ fun IdeTopBarAndTabs(
     modifier: Modifier = Modifier
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
+    var showImportPickerDialog by remember { mutableStateOf(false) }
     val activeTab = openTabs.firstOrNull { it.relativePath == activeTabPath }
     val remoteBadge = activeTab?.remoteOrigin?.displayBadge()
         ?: activeTab?.remoteServerOrigin?.tabBadgeLabel
@@ -349,238 +344,122 @@ fun IdeTopBarAndTabs(
                 DropdownMenu(
                     expanded = overflowExpanded,
                     onDismissRequest = { overflowExpanded = false },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .widthIn(min = 230.dp, max = 280.dp)
+                        .heightIn(max = 420.dp)
+                        .testTag("top_bar_overflow_menu")
                 ) {
+                    // 1. Tools Hub (All 27 IDE tools organized in 5 categories)
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TOOLS_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        text = {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.MENU_TOOLS_HUB, guideLanguage),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenToolsHub()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_tools_hub")
                     )
+                    // 2. Theme Studio
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_THEME_STUDIO, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenThemeStudio()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_theme_studio")
                     )
+                    // 3. Settings Hub
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SETTINGS_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenSettingsHub()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_settings_hub")
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // 4. 1-Click Autopilot / Build
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_AUTOPILOT_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenAutopilot()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_autopilot")
                     )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGIN_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenPluginStore()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_GITHUB_LIVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenGitHubLiveWorkspace()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_REMOTE_SFTP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenRemoteServer()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TERMINAL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenTerminalTab()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WELCOME_HOME, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenWelcomeTab()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FILE_BROWSER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenBreadcrumbBrowser()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WORKFLOW_PACKS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenWorkflowPacks()
-                        }
-                    )
-                    HorizontalDivider()
+                    // 5. New File
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_NEW_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onCreateNewFilePrompt()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_new_file")
                     )
+                    // 6. Save
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.SAVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onSaveActive()
-                        }
+                        },
+                        modifier = Modifier.testTag("overflow_item_save")
                     )
+                    // 7. Import ZIP / Folder
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_PROJECT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            showImportPickerDialog = true
+                        },
+                        modifier = Modifier.testTag("overflow_item_import_project")
+                    )
+                    // 8. Export Project ZIP
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_EXPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
                             onExportZip()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_OPEN_RECENT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenCommandPalette(false)
-                        }
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PRO_BUILD_DASHBOARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenProBuildDashboard()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_LIVE_LOGCAT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenLogcat()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RUNNING_PROCESSES, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenRunningProcesses()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RELEASE_HELPER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenReleaseHelper()
-                        }
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PROJECT_WIZARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenProjectWizard()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_APP_ICON_GEN, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenIconGenerator()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FEATURE_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenFeatureStore()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGINS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onOpenPlugins()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = IdeUiStrings.text(
-                                    if (isBuildRunning) IdeStrKey.MENU_BUILD_CONSOLE_LIVE else IdeStrKey.MENU_BUILD_CONSOLE,
-                                    guideLanguage
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         },
+                        modifier = Modifier.testTag("overflow_item_export_zip")
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // 9. Interactive Terminal
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TERMINAL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
-                            onOpenBuildConsole()
-                        }
+                            onOpenTerminalTab()
+                        },
+                        modifier = Modifier.testTag("overflow_item_terminal")
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // 10. Welcome Home
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SELECTION_TOOLS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WELCOME_HOME, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
-                            onOpenSelectionTools()
-                        }
+                            onOpenWelcomeTab()
+                        },
+                        modifier = Modifier.testTag("overflow_item_welcome_home")
                     )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onImportZip()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_FOLDER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            overflowExpanded = false
-                            onImportFolder()
-                        }
-                    )
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -711,5 +590,60 @@ fun IdeTopBarAndTabs(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
+    }
+
+    if (showImportPickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportPickerDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.IMPORT_PROJECT_DIALOG_TITLE, guideLanguage),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.IMPORT_PROJECT_DIALOG_SUB, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            showImportPickerDialog = false
+                            onImportZip()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("overflow_import_zip_choice")
+                    ) {
+                        Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_ZIP, guideLanguage), maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            showImportPickerDialog = false
+                            onImportFolder()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("overflow_import_folder_choice")
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_FOLDER, guideLanguage), maxLines = 1)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showImportPickerDialog = false }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
     }
 }
