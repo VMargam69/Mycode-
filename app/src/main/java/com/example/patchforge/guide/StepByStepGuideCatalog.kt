@@ -51,7 +51,8 @@ enum class GuideScreenId {
     COMPOSE_WIREFRAME_PREVIEW,
     TOOLS_HUB_AND_SEARCH,
     THEME_STUDIO_AND_SETTINGS,
-    DIRECT_OFFLINE_BUILD
+    DIRECT_OFFLINE_BUILD,
+    GITHUB_SYNC_AND_PUSH
 }
 
 enum class BeginnerMilestone(
@@ -1310,6 +1311,36 @@ object StepByStepGuideCatalog {
                     "Build Signed Offline APK or Play Store .aab Safely",
                     "'Build Offline APK' ଦବାଇଲେ AAPT2 + D8 + zipalign + apksigner (v2/v3) ରେ APK ତିଆରି ହୁଏ। 'Build Play Store .aab' ଦବାଇଲେ proto-format + bundletool + jarsigner (SHA256withRSA) ରେ targetSdk 36 ଅନୁଯାୟୀ Play Store ବଣ୍ଡଲ୍ ତିଆରି ହୁଏ — ପାସୱାର୍ଡ କେବେ ସେଭ୍ ବା ଲଗ୍ ହୁଏ ନାହିଁ।",
                     "Tap 'Build Offline APK' for AAPT2 + D8 + zipalign + apksigner (v2/v3). Tap 'Build Play Store .aab' for AAPT2 proto-format + bundletool + jarsigner (SHA256withRSA) with targetSdk 36 compliance — keystore passwords are passed via environment variables and never logged or saved."
+                )
+            )
+        ),
+        GuideScreenId.GITHUB_SYNC_AND_PUSH to ScreenGuide(
+            screenId = GuideScreenId.GITHUB_SYNC_AND_PUSH,
+            titleOdia = "GitHub ସିଙ୍କ୍, ଭିଜୁଆଲ୍ ଡିଫ୍ ଓ ଅଟୋମିକ୍ ପୁସ୍",
+            titleEn = "GitHub Sync, Visual Diff & Atomic Push",
+            summaryOdia = "ଗୋଟିଏ କ୍ଲିକ୍‌ରେ GitHub ସହ ସିଙ୍କ୍ ସ୍ଥିତି ଯାଞ୍ଚ କରନ୍ତୁ, ଲାଲ୍/ସବୁଜ ଡିଫ୍ ଦେଖନ୍ତୁ, ଏବଂ ସବୁ ପରିବର୍ତ୍ତିତ ଫାଇଲ୍‌କୁ ଗୋଟିଏ ଅଟୋମିକ୍ କମିଟ୍‌ରେ ପୁସ୍ କରନ୍ତୁ।",
+            summaryEn = "Check exact Git Blob SHA-1 sync status, inspect line-by-line Red/Green visual diffs, and push all changed files in one clean atomic GitHub commit.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଆକାଉଣ୍ଟ ଓ ରିପୋଜିଟୋରୀ ଯୋଡ଼ନ୍ତୁ",
+                    "Connect Account & Repository",
+                    "ଆପଣଙ୍କ GitHub ଆକାଉଣ୍ଟ ସହ ପୁରୁଣା ରିପୋଜିଟୋରୀ ଯୋଡ଼ନ୍ତୁ କିମ୍ବା ନୂଆ ପ୍ରାଇଭେଟ୍ ରିପୋ ତିଆରି କରନ୍ତୁ। ପରେ ଯେକୌଣସି ସମୟରେ Disconnect ଆଇକନ୍ ଦବାଇ ସୁରକ୍ଷିତ ଭାବେ ଅଲଗା କରିପାରିବେ (GitHub ରୁ ରିପୋ ଡିଲିଟ୍ ହୁଏ ନାହିଁ)।",
+                    "Link your workspace to an existing GitHub repository or create a new private repo in one tap. You can safely disconnect anytime without deleting anything on GitHub."
+                ),
+                GuideStep(
+                    2,
+                    "ପରିବର୍ତ୍ତିତ ଫାଇଲ୍ ଓ ଲାଲ୍/ସବୁଜ ଭିଜୁଆଲ୍ ଡିଫ୍ ଦେଖନ୍ତୁ",
+                    "Review Changed Files & Red/Green Visual Diff",
+                    "'Check sync status' ଦବାଇଲେ Modified, Added ଓ Deleted ଫାଇଲ୍ ତାଲିକା ଦେଖାଯିବ। ଯେକୌଣସି ଫାଇଲ୍‌ରେ ଟ୍ୟାପ୍ କରି Unified କିମ୍ବା Side-by-Side ଲାଲ୍/ସବୁଜ ଡିଫ୍ ଦେଖନ୍ତୁ।",
+                    "Tap 'Check sync status' to see Modified, Added, and Deleted files. Tap any changed file to inspect its Red/Green visual diff in Unified or Side-by-Side mode."
+                ),
+                GuideStep(
+                    3,
+                    "ଗୋଟିଏ ଅଟୋମିକ୍ କମିଟ୍‌ରେ ପୁସ୍ କିମ୍ବା ସୁରକ୍ଷିତ Pull କରନ୍ତୁ",
+                    "1-Click Atomic Push or Safe Pull (No Force-Push)",
+                    "କମିଟ୍ ମେସେଜ୍ ଲେଖି 'Push changes to GitHub' ଦବାଇଲେ ସବୁ ବାଛିଥିବା ଫାଇଲ୍ ଗୋଟିଏ ସଫା କମିଟ୍‌ରେ ଅପଲୋଡ୍ ହୁଏ। ଯଦି GitHub ରେ ନୂଆ କମିଟ୍ ଥାଏ ତେବେ Force-Push ହୁଏ ନାହିଁ — ପ୍ରଥମେ 'Pull latest' କରି ସୁରକ୍ଷିତ ଭାବେ ଅପଡେଟ୍ କରନ୍ତୁ।",
+                    "Enter an optional commit message and tap 'Push changes to GitHub' to upload all selected files in one atomic commit. Force-push is always disabled — if GitHub is newer, tap 'Pull latest' safely."
                 )
             )
         )

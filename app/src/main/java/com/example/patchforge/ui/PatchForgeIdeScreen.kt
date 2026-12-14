@@ -102,6 +102,7 @@ import com.example.patchforge.ui.components.SplashStudioSheet
 import com.example.patchforge.ui.components.SvgStudioSheet
 import com.example.patchforge.ui.components.TerminalTabView
 import com.example.patchforge.ui.components.ThemeStudioSheet
+import com.example.patchforge.ui.components.GitHubSyncSheet
 import com.example.patchforge.ui.components.ToolsHubActionId
 import com.example.patchforge.ui.components.ToolsHubSheet
 import com.example.patchforge.ui.components.WebLivePreviewSheet
@@ -1391,7 +1392,8 @@ fun PatchForgeIdeScreen(
                 onDeleteGistFile = viewModel::deleteGitHubGistFile,
                 showStepByStepTips = state.showStepByStepTips,
                 dismissedGuideBanners = state.dismissedGuideBanners,
-                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                onOpenSyncPanel = { viewModel.openGitHubSyncPanel() }
             )
         }
         ActiveModalSheet.PLUGIN_STORE -> {
@@ -1596,7 +1598,8 @@ fun PatchForgeIdeScreen(
         }
         ActiveModalSheet.TOOLS_HUB,
         ActiveModalSheet.THEME_STUDIO,
-        ActiveModalSheet.SETTINGS_HUB -> {
+        ActiveModalSheet.SETTINGS_HUB,
+        ActiveModalSheet.GITHUB_SYNC -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
@@ -1660,6 +1663,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.SVG_STUDIO -> viewModel.openSheet(ActiveModalSheet.SVG_STUDIO)
                         ToolsHubActionId.APP_ICON_GENERATOR -> viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR)
                         ToolsHubActionId.SPLASH_STUDIO -> viewModel.openSheet(ActiveModalSheet.SPLASH_STUDIO)
+                        ToolsHubActionId.GITHUB_SYNC_PUSH -> viewModel.openGitHubSyncPanel()
                         ToolsHubActionId.GITHUB_LIVE_WORKSPACE -> viewModel.openGitHubLiveWorkspace()
                         ToolsHubActionId.REMOTE_FTP_SFTP -> viewModel.openRemoteServerSheet()
                         ToolsHubActionId.PLUGIN_STORE -> viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE)
@@ -1709,6 +1713,40 @@ private fun Stage16ModalSheetsHost(
                 onRestoreDefaults = viewModel::restoreDefaultIdeSettings,
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.THEME_STUDIO_AND_SETTINGS) },
                 onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.GITHUB_SYNC -> {
+            val hostContext = LocalContext.current
+            GitHubSyncSheet(
+                syncState = state.githubSyncState,
+                account = state.githubLiveState.prefs.account,
+                availableRepos = state.githubLiveState.repositories,
+                workspaceDefaultName = state.activeProject?.name ?: "codeforge-android-app",
+                isOnline = state.isOnline,
+                guideLanguage = state.guideLanguage,
+                onDismiss = viewModel::dismissSheet,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.GITHUB_SYNC_AND_PUSH) },
+                onOpenAccountManager = {
+                    viewModel.openGitHubLiveWorkspace(com.example.patchforge.github.live.GitHubWorkspaceTab.ACCOUNT)
+                },
+                onRefreshRepos = { viewModel.loadGitHubRepositories(forceRefresh = true) },
+                onConnectExistingRepo = viewModel::connectGitHubSyncRepo,
+                onCreateAndConnectPrivateRepo = viewModel::createAndConnectPrivateSyncRepo,
+                onDisconnectRepo = viewModel::disconnectGitHubSyncRepo,
+                onOpenUrl = { url ->
+                    runCatching {
+                        hostContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.onFailure {
+                        viewModel.showMessage("Could not open browser for $url")
+                    }
+                },
+                onCheckSyncStatus = viewModel::checkGitHubSyncStatus,
+                onCommitMessageChanged = viewModel::updateGitHubSyncCommitMessage,
+                onToggleFileSelected = viewModel::toggleGitHubSyncFileSelected,
+                onOpenFileDiff = viewModel::openGitHubSyncFileDiff,
+                onDismissFileDiff = viewModel::dismissGitHubSyncFileDiff,
+                onPushChanges = viewModel::pushGitHubSyncChangesAtomically,
+                onPullLatest = viewModel::pullGitHubSyncLatestChanges
             )
         }
         else -> Unit

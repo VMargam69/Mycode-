@@ -55,7 +55,10 @@ enum class IdeCommandId {
     OPEN_THEME_STUDIO,
     OPEN_SETTINGS_HUB,
     BACKUP_SETTINGS_JSON,
-    RESTORE_SETTINGS_JSON
+    RESTORE_SETTINGS_JSON,
+    GITHUB_SYNC_PANEL,
+    GITHUB_PUSH_CHANGES,
+    GITHUB_CHECK_SYNC_STATUS
 }
 
 @Immutable
@@ -406,6 +409,24 @@ object CommandPaletteMatcher {
             title = "Restore Settings",
             subtitle = "Import and validate IDE settings from a settings.json backup file",
             keywords = "restore import settings json preferences"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_SYNC_PANEL,
+            title = "GitHub Sync & Push",
+            subtitle = "Open AI Studio-style GitHub Sync panel with visual diff & 1-click atomic push",
+            keywords = "github sync push pull diff atomic commit branch repository"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_PUSH_CHANGES,
+            title = "Push Changes to GitHub",
+            subtitle = "Review changed files, inspect red/green diff, and push 1 atomic commit to GitHub",
+            keywords = "push changes github commit atomic upload sync"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.GITHUB_CHECK_SYNC_STATUS,
+            title = "Check GitHub Sync Status",
+            subtitle = "Compare local workspace Git Blob SHA-1 hashes against remote GitHub branch",
+            keywords = "check github sync status pull diff sha compare"
         )
     )
 

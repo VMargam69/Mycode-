@@ -70,6 +70,7 @@
 -keep class com.example.patchforge.theme.** { *; }
 -keep class com.example.patchforge.settings.** { *; }
 -keep class com.example.patchforge.plugin.directbuild.** { *; }
+-keep class com.example.patchforge.github.sync.** { *; }
 
 # 5b. Stage 14 Native FTP/FTPS (Apache Commons Net) & SFTP (mwiede/jsch)
 -keep class org.apache.commons.net.** { *; }

@@ -87,6 +87,7 @@ enum class ToolsHubActionId {
     APP_ICON_GENERATOR,
     SPLASH_STUDIO,
     // 4. Cloud, Remote & Plugins
+    GITHUB_SYNC_PUSH,
     GITHUB_LIVE_WORKSPACE,
     REMOTE_FTP_SFTP,
     PLUGIN_STORE,
@@ -307,6 +308,15 @@ fun ToolsHubSheet(
                 accentProvider = { MaterialTheme.colorScheme.primary },
                 items = listOf(
                     ToolsHubItem(
+                        id = ToolsHubActionId.GITHUB_SYNC_PUSH,
+                        icon = Icons.Default.Cloud,
+                        titleEn = "GitHub Sync & Push (Visual Diff)",
+                        titleOdia = "GitHub ସିଙ୍କ୍ ଓ ପୁସ୍ (ଭିଜୁଆଲ୍ ଡିଫ୍)",
+                        subtitleEn = "Check sync status, inspect red/green diffs & push 1 atomic commit",
+                        subtitleOdia = "ପରିବର୍ତ୍ତନ ଦେଖନ୍ତୁ, ଲାଲ୍/ସବୁଜ ଡିଫ୍ ଯାଞ୍ଚ କରି ୧-କ୍ଲିକ୍‌ରେ ପୁସ୍ କରନ୍ତୁ",
+                        keywords = "github sync push pull diff atomic commit branch disconnect"
+                    ),
+                    ToolsHubItem(
                         id = ToolsHubActionId.GITHUB_LIVE_WORKSPACE,
                         icon = Icons.Default.Cloud,
                         titleEn = "GitHub Live Workspace & Gists",
@@ -408,7 +418,7 @@ fun ToolsHubSheet(
                         icon = Icons.AutoMirrored.Filled.HelpOutline,
                         titleEn = "Step-by-Step Guides (ଓଡ଼ିଆ / EN)",
                         titleOdia = "ଷ୍ଟେପ୍-ବାଇ-ଷ୍ଟେପ୍ ଗାଇଡ୍ (ଓଡ଼ିଆ / EN)",
-                        subtitleEn = "38 interactive beginner tutorials covering every IDE screen",
+                        subtitleEn = "39 interactive beginner tutorials covering every IDE screen",
                         subtitleOdia = "ସବୁ ସ୍କ୍ରିନ୍ ପାଇଁ ସହଜ ଓଡ଼ିଆ ଓ ଇଂରାଜୀ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ",
                         keywords = "help guide odia english tutorial beginner"
                     )

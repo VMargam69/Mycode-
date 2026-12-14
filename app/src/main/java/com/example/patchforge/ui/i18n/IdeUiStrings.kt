@@ -243,7 +243,66 @@ enum class IdeStrKey(
     ),
     DIRECT_BUILD_STORE_PASS("Keystore Password", "Keystore ପାସୱାର୍ଡ"),
     DIRECT_BUILD_KEY_PASS("Key Password", "Key ପାସୱାର୍ଡ"),
-    DIRECT_BUILD_START_SIGN("Start Signed Build", "ସାଇନ୍ ଓ ବିଲ୍ଡ ଆରମ୍ଭ କରନ୍ତୁ");
+    DIRECT_BUILD_START_SIGN("Start Signed Build", "ସାଇନ୍ ଓ ବିଲ୍ଡ ଆରମ୍ଭ କରନ୍ତୁ"),
+
+    // ── Stage 18 AI Studio-Style GitHub Sync, Visual Diff & Atomic Push ──
+    GH_SYNC_TITLE("GitHub Sync", "GitHub ସିଙ୍କ୍"),
+    GH_SYNC_SUBTITLE("Atomic multi-file push, pull & visual diff", "ଏକାଧିକ ଫାଇଲ୍‌ର ଅଟୋମିକ୍ ପୁସ୍, ପୁଲ୍ ଓ ଭିଜୁଆଲ୍ ଡିଫ୍"),
+    GH_SYNC_ACCOUNT_SECTION("GitHub account", "GitHub ଆକାଉଣ୍ଟ"),
+    GH_SYNC_SIGN_IN_BTN("Sign in to GitHub", "GitHub ରେ ସାଇନ୍-ଇନ୍ କରନ୍ତୁ"),
+    GH_SYNC_SWITCH_ACCOUNT("Switch / Manage Account", "ଆକାଉଣ୍ଟ ବଦଳାନ୍ତୁ / ପରିଚାଳନା"),
+    GH_SYNC_REPO_SECTION("Repository", "ରିପୋଜିଟୋରୀ"),
+    GH_SYNC_CONNECT_EXISTING("Connect Existing Repository", "ପୁରୁଣା ରିପୋଜିଟୋରୀ ଯୋଡ଼ନ୍ତୁ"),
+    GH_SYNC_CREATE_PRIVATE("Create New Private Repo & Connect", "ନୂଆ ପ୍ରାଇଭେଟ୍ ରିପୋ ତିଆରି ଓ ଯୋଡ଼ନ୍ତୁ"),
+    GH_SYNC_STATUS_IN_SYNC(
+        "GitHub & CodeForge IDE are currently in sync",
+        "GitHub ଓ CodeForge IDE ବର୍ତ୍ତମାନ ସମ୍ପୂର୍ଣ୍ଣ ସିଙ୍କ୍ ଅଛି"
+    ),
+    GH_SYNC_STATUS_IN_SYNC_HINT(
+        "Code in GitHub & CodeForge IDE are the same",
+        "GitHub ଏବଂ CodeForge IDE ରେ ଥିବା କୋଡ୍ ସମାନ ଅଛି"
+    ),
+    GH_SYNC_STATUS_AHEAD(
+        "Changes in CodeForge IDE are ready to be pushed",
+        "CodeForge IDE ର ପରିବର୍ତ୍ତନଗୁଡ଼ିକ GitHub କୁ ପୁସ୍ ହେବାକୁ ପ୍ରସ୍ତୁତ"
+    ),
+    GH_SYNC_STATUS_BEHIND(
+        "Newer commits are available on GitHub",
+        "GitHub ରେ ନୂଆ କମିଟ୍ ଅଛି — ପ୍ରଥମେ Pull କରନ୍ତୁ"
+    ),
+    GH_SYNC_STATUS_DIVERGED(
+        "Both GitHub and CodeForge IDE have new changes. Pull latest before pushing (force-push is disabled).",
+        "GitHub ଓ CodeForge IDE ଉଭୟରେ ନୂଆ ପରିବର୍ତ୍ତନ ଅଛି। ପୁସ୍ କରିବା ପୂର୍ବରୁ Pull କରନ୍ତୁ (Force-push ବନ୍ଦ ଅଛି)।"
+    ),
+    GH_SYNC_STATUS_DISCONNECTED(
+        "Connect a GitHub repository to track changes, inspect visual diffs, and push atomically.",
+        "ପରିବର୍ତ୍ତନ ଦେଖିବାକୁ ଓ ୧-କ୍ଲିକ୍‌ରେ ପୁସ୍ କରିବାକୁ ଏକ GitHub ରିପୋଜିଟୋରୀ ଯୋଡ଼ନ୍ତୁ।"
+    ),
+    GH_SYNC_COMMIT_MESSAGE("Commit message", "କମିଟ୍ ମେସେଜ୍"),
+    GH_SYNC_COMMIT_PLACEHOLDER(
+        "Describe your changes (optional — smart default used if blank)",
+        "ଆପଣଙ୍କ ପରିବର୍ତ୍ତନ ବିଷୟରେ ଲେଖନ୍ତୁ (ଇଚ୍ଛାଧୀନ)"
+    ),
+    GH_SYNC_CHANGED_FILES("changed files", "ଟି ପରିବର୍ତ୍ତିତ ଫାଇଲ୍"),
+    GH_SYNC_BADGE_MODIFIED("Modified", "ପରିବର୍ତ୍ତିତ"),
+    GH_SYNC_BADGE_ADDED("Added", "ନୂଆ"),
+    GH_SYNC_BADGE_DELETED("Deleted", "ବିଲୋପ"),
+    GH_SYNC_BTN_CHECK("Check sync status", "ସିଙ୍କ୍ ସ୍ଥିତି ଯାଞ୍ଚ କରନ୍ତୁ"),
+    GH_SYNC_BTN_PUSH("Push changes to GitHub", "GitHub କୁ ପରିବର୍ତ୍ତନ ପୁସ୍ କରନ୍ତୁ"),
+    GH_SYNC_BTN_PULL("Pull latest from GitHub", "GitHub ରୁ ସଦ୍ୟତମ Pull କରନ୍ତୁ"),
+    GH_SYNC_DISCONNECT_TITLE("Disconnect GitHub repository", "GitHub ରିପୋଜିଟୋରୀ ବିଚ୍ଛିନ୍ନ କରିବେ କି?"),
+    GH_SYNC_DISCONNECT_CONFIRM("Disconnect", "ବିଚ୍ଛିନ୍ନ କରନ୍ତୁ"),
+    GH_SYNC_OPEN_GITHUB("Open on GitHub", "GitHub ରେ ଖୋଲନ୍ତୁ"),
+    GH_SYNC_DIFF_UNIFIED("Unified", "ଏକତ୍ର"),
+    GH_SYNC_DIFF_SPLIT("Side-by-Side", "ପାଖାପାଖି"),
+    GH_SYNC_DIFF_LAST_SYNCED("Last synced with GitHub", "GitHub ସହ ଶେଷ ସିଙ୍କ୍"),
+    GH_SYNC_DIFF_CURRENT("Current changes", "ବର୍ତ୍ତମାନର ପରିବର୍ତ୍ତନ"),
+    GH_SYNC_DIFF_BINARY(
+        "Binary file — line-by-line text diff is unavailable.",
+        "ଏହା ଏକ ବାଇନାରୀ ଫାଇଲ୍ — ଟେକ୍ସଟ୍ ଡିଫ୍ ଦେଖାଇହେବ ନାହିଁ।"
+    ),
+    GH_SYNC_LAST_SYNCED_NEVER("Not synced yet", "ଏପର୍ଯ୍ୟନ୍ତ ସିଙ୍କ୍ ହୋଇନାହିଁ"),
+    GH_SYNC_CREATE_CONFIRM("Create & Connect", "ତିଆରି ଓ ଯୋଡ଼ନ୍ତୁ");
 
     fun resolve(language: GuideLanguage): String = when (language) {
         GuideLanguage.ODIA -> odia

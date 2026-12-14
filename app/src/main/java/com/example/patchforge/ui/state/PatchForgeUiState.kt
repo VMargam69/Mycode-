@@ -12,6 +12,7 @@ import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
 import com.example.patchforge.github.live.PendingRemoteCommitPrompt
 import com.example.patchforge.github.live.PendingRemoteConflictPrompt
+import com.example.patchforge.github.sync.GitHubSyncUiState
 import com.example.patchforge.remote.RemoteServerUiState
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.GuideLanguage
@@ -91,7 +92,8 @@ enum class ActiveModalSheet {
     COMPOSE_WIREFRAME_PREVIEW,
     TOOLS_HUB,
     THEME_STUDIO,
-    SETTINGS_HUB
+    SETTINGS_HUB,
+    GITHUB_SYNC
 }
 
 data class PatchForgeUiState(
@@ -229,7 +231,10 @@ data class PatchForgeUiState(
     val persistedRecentProjects: List<RecentProjectEntry> = emptyList(),
 
     // Stage 17: Ultra-Lightweight Direct Gradle-less Offline APK & Play Store .aab Builder
-    val directBuildEligibility: DirectBuildEligibilityResult? = null
+    val directBuildEligibility: DirectBuildEligibilityResult? = null,
+
+    // Stage 18: AI Studio-Style GitHub Sync Panel, Visual Diff & 1-Click Atomic Push
+    val githubSyncState: GitHubSyncUiState = GitHubSyncUiState()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

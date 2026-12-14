@@ -128,7 +128,8 @@ fun GitHubWorkspaceSheet(
     onDeleteGistFile: (gistId: String, fileName: String) -> Unit,
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
-    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
+    onOpenSyncPanel: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -202,7 +203,23 @@ fun GitHubWorkspaceSheet(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenSyncPanel,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("github_live_open_sync_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sync", style = MaterialTheme.typography.labelSmall)
+                    }
                     if (state.prefs.account.isAuthenticated) {
                         IconButton(
                             onClick = onRefreshCurrent,

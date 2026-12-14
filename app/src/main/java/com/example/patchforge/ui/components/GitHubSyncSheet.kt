@@ -1,0 +1,1143 @@
+package com.example.patchforge.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.patchforge.github.live.GitHubAccountProfile
+import com.example.patchforge.github.live.GitHubRepoItem
+import com.example.patchforge.github.sync.GitHubSyncFileChange
+import com.example.patchforge.github.sync.GitHubSyncStatus
+import com.example.patchforge.github.sync.GitHubSyncUiState
+import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
+import com.example.ui.theme.JetBrainsMonoFamily
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val EmeraldSyncAccent = Color(0xFF22C55E)
+private val AmberSyncAccent = Color(0xFFF59E0B)
+
+/**
+ * Stage 18 AI Studio-Style Full-Screen GitHub Sync Panel:
+ * - Material 3 `Scaffold` + sticky `bottomBar` with `navigationBarsPadding().imePadding()`
+ * - Section 1: GitHub Account pill with quick Switch/Manage Account dropdown
+ * - Section 2: Connected Repository row (`owner/repo • branch`, Disconnect & Open on GitHub)
+ * - Section 3: Calm Sync Status card (`IN_SYNC`, `AHEAD_READY_TO_PUSH`, `BEHIND_REMOTE_NEWER`, `DIVERGED_CONFLICT`) + Last synced timestamp
+ * - Section 4: Collapsible Commit message + Expandable `N changed files` list (tap row -> Visual Red/Green Diff)
+ * - Safe Disconnect confirmation dialog, Connect Existing Repo picker, and Create New Private Repo dialog
+ */
+@Composable
+fun GitHubSyncSheet(
+    syncState: GitHubSyncUiState,
+    account: GitHubAccountProfile,
+    availableRepos: List<GitHubRepoItem>,
+    workspaceDefaultName: String,
+    isOnline: Boolean,
+    guideLanguage: GuideLanguage,
+    onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenAccountManager: () -> Unit,
+    onRefreshRepos: () -> Unit,
+    onConnectExistingRepo: (owner: String, repo: String, branch: String) -> Unit,
+    onCreateAndConnectPrivateRepo: (repoName: String) -> Unit,
+    onDisconnectRepo: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onCheckSyncStatus: () -> Unit,
+    onCommitMessageChanged: (String) -> Unit,
+    onToggleFileSelected: (relativePath: String) -> Unit,
+    onOpenFileDiff: (GitHubSyncFileChange) -> Unit,
+    onDismissFileDiff: () -> Unit,
+    onPushChanges: () -> Unit,
+    onPullLatest: () -> Unit
+) {
+    BackHandler(onBack = {
+        if (syncState.activeDiffPreview != null) {
+            onDismissFileDiff()
+        } else {
+            onDismiss()
+        }
+    })
+
+    var showAccountMenu by remember { mutableStateOf(false) }
+    var showInSyncInfoTooltip by remember { mutableStateOf(false) }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+    var showConnectRepoDialog by remember { mutableStateOf(false) }
+    var showCreateRepoDialog by remember { mutableStateOf(false) }
+
+    var commitSectionExpanded by remember { mutableStateOf(true) }
+    var filesSectionExpanded by remember { mutableStateOf(true) }
+
+    val binding = syncState.binding
+    val isConnected = binding?.isConnected == true
+    val isBusy = syncState.status == GitHubSyncStatus.CHECKING ||
+        syncState.status == GitHubSyncStatus.PUSHING ||
+        syncState.status == GitHubSyncStatus.PULLING
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("github_sync_sheet"),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 2.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Sync,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.GH_SYNC_TITLE, guideLanguage),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.GH_SYNC_SUBTITLE, guideLanguage),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                GuideHelpIconButton(
+                                    onClick = onOpenGuide,
+                                    testTag = "github_sync_guide_button"
+                                )
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.testTag("github_sync_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                        if (isBusy) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    if (syncState.progressFraction > 0f) syncState.progressFraction else 0.35f
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                if (account.isAuthenticated && isConnected) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isBusy && syncState.progressLabel.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = syncState.progressLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            when (syncState.status) {
+                                GitHubSyncStatus.AHEAD_READY_TO_PUSH -> {
+                                    Button(
+                                        onClick = onPushChanges,
+                                        enabled = isOnline && !isBusy && syncState.selectedChangeCount > 0,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("github_sync_push_button")
+                                    ) {
+                                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "${IdeUiStrings.text(IdeStrKey.GH_SYNC_BTN_PUSH, guideLanguage)} (${syncState.selectedChangeCount})",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                                GitHubSyncStatus.BEHIND_REMOTE_NEWER,
+                                GitHubSyncStatus.DIVERGED_CONFLICT -> {
+                                    Button(
+                                        onClick = onPullLatest,
+                                        enabled = isOnline && !isBusy,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("github_sync_pull_button")
+                                    ) {
+                                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = IdeUiStrings.text(IdeStrKey.GH_SYNC_BTN_PULL, guideLanguage),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    FilledTonalButton(
+                                        onClick = onCheckSyncStatus,
+                                        enabled = isOnline && !isBusy,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("github_sync_check_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = IdeUiStrings.text(IdeStrKey.GH_SYNC_BTN_CHECK, guideLanguage),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // ── Section 1: GitHub Account Pill ──
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.GH_SYNC_ACCOUNT_SECTION, guideLanguage),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (account.isAuthenticated) {
+                        Box {
+                            Surface(
+                                onClick = { showAccountMenu = true },
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(24.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.testTag("github_sync_account_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = account.username.take(1).uppercase(Locale.US),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = "@${account.username}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showAccountMenu,
+                                onDismissRequest = { showAccountMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_SWITCH_ACCOUNT, guideLanguage))
+                                    },
+                                    onClick = {
+                                        showAccountMenu = false
+                                        onOpenAccountManager()
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = IdeUiStrings.subtitle(IdeStrKey.GH_SYNC_STATUS_DISCONNECTED, guideLanguage),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = onOpenAccountManager,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("github_sync_sign_in_button")
+                                ) {
+                                    Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_SIGN_IN_BTN, guideLanguage))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Section 2: Repository Row ──
+                if (account.isAuthenticated) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.GH_SYNC_REPO_SECTION, guideLanguage),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (binding != null && binding.isConnected) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("github_sync_connected_repo_row")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = binding.fullName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AccountTree,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = binding.branch,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { showDisconnectDialog = true },
+                                            modifier = Modifier.testTag("github_sync_disconnect_icon")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LinkOff,
+                                                contentDescription = IdeUiStrings.text(IdeStrKey.GH_SYNC_DISCONNECT_CONFIRM, guideLanguage),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onOpenUrl(binding.branchHtmlUrl) },
+                                            modifier = Modifier.testTag("github_sync_open_web_icon")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = IdeUiStrings.text(IdeStrKey.GH_SYNC_OPEN_GITHUB, guideLanguage),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        onRefreshRepos()
+                                        showConnectRepoDialog = true
+                                    },
+                                    enabled = isOnline,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("github_sync_connect_existing_button")
+                                ) {
+                                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_CONNECT_EXISTING, guideLanguage))
+                                }
+                                OutlinedButton(
+                                    onClick = { showCreateRepoDialog = true },
+                                    enabled = isOnline,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("github_sync_create_private_button")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_CREATE_PRIVATE, guideLanguage))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Section 3: Sync Status Card + Last Synced ──
+                if (account.isAuthenticated && binding != null && binding.isConnected) {
+                    val lastSyncedLabel = remember(binding.lastSyncedTimestampMs, guideLanguage) {
+                        if (binding.lastSyncedTimestampMs > 0L) {
+                            val fmt = SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.US)
+                                .format(Date(binding.lastSyncedTimestampMs))
+                            "Last synced $fmt"
+                        } else {
+                            IdeUiStrings.text(IdeStrKey.GH_SYNC_LAST_SYNCED_NEVER, guideLanguage)
+                        }
+                    }
+
+                    SyncStatusBannerCard(
+                        status = syncState.status,
+                        guideLanguage = guideLanguage,
+                        showInSyncTooltip = showInSyncInfoTooltip,
+                        onToggleInSyncTooltip = { showInSyncInfoTooltip = !showInSyncInfoTooltip }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = lastSyncedLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (syncState.lastPushCommitSha.isNotBlank() && syncState.lastPushCommitUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = { onOpenUrl(syncState.lastPushCommitUrl) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Commit ${syncState.lastPushCommitSha.take(7)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFamily
+                                )
+                            }
+                        }
+                    }
+
+                    if (!syncState.errorMessage.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = syncState.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    if (syncState.skippedOversizedFiles.isNotEmpty()) {
+                        Surface(
+                            color = AmberSyncAccent.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, AmberSyncAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Skipped ${syncState.skippedOversizedFiles.size} file(s) larger than 10 MB: ${syncState.skippedOversizedFiles.take(3).joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    // ── Section 4: Collapsible Commit Message & Expandable Changed Files ──
+                    if (syncState.hasLocalChanges) {
+                        // Collapsible Commit Message
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { commitSectionExpanded = !commitSectionExpanded }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_MESSAGE, guideLanguage),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = if (commitSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (commitSectionExpanded) {
+                                    OutlinedTextField(
+                                        value = syncState.commitMessage,
+                                        onValueChange = onCommitMessageChanged,
+                                        placeholder = {
+                                            Text(
+                                                text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_PLACEHOLDER, guideLanguage),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        },
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                                            .testTag("github_sync_commit_message_input")
+                                    )
+                                }
+                            }
+                        }
+
+                        // Expandable N changed files
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { filesSectionExpanded = !filesSectionExpanded }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${syncState.changes.size} ${IdeUiStrings.text(IdeStrKey.GH_SYNC_CHANGED_FILES, guideLanguage)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = if (filesSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (filesSectionExpanded) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    syncState.changes.forEachIndexed { idx, change ->
+                                        ChangedFileSyncRow(
+                                            change = change,
+                                            guideLanguage = guideLanguage,
+                                            onToggleSelected = { onToggleFileSelected(change.relativePath) },
+                                            onInspectDiff = { onOpenFileDiff(change) }
+                                        )
+                                        if (idx < syncState.changes.lastIndex) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        // Visual Red/Green Diff Overlay
+        syncState.activeDiffPreview?.let { diffPreview ->
+            GitHubSyncDiffDialog(
+                preview = diffPreview,
+                guideLanguage = guideLanguage,
+                onDismiss = onDismissFileDiff
+            )
+        }
+    }
+
+    // ── Safe Disconnect Confirmation Dialog ──
+    if (showDisconnectDialog && binding != null) {
+        AlertDialog(
+            onDismissRequest = { showDisconnectDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.LinkOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.GH_SYNC_DISCONNECT_TITLE, guideLanguage),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to disconnect ${binding.fullName} from this workspace? This will not delete the repository on GitHub. You can reconnect or switch accounts anytime.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDisconnectDialog = false
+                        onDisconnectRepo()
+                    },
+                    modifier = Modifier.testTag("github_sync_disconnect_confirm_button")
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_DISCONNECT_CONFIRM, guideLanguage))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnectDialog = false }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+
+    // ── Connect Existing Repository Picker Dialog ──
+    if (showConnectRepoDialog) {
+        ConnectExistingRepoDialog(
+            repositories = availableRepos,
+            guideLanguage = guideLanguage,
+            onDismiss = { showConnectRepoDialog = false },
+            onRefreshRepos = onRefreshRepos,
+            onSelectRepo = { owner, repo, branch ->
+                showConnectRepoDialog = false
+                onConnectExistingRepo(owner, repo, branch)
+            }
+        )
+    }
+
+    // ── Create New Private Repository Dialog ──
+    if (showCreateRepoDialog) {
+        var newRepoName by remember {
+            mutableStateOf(
+                workspaceDefaultName
+                    .lowercase(Locale.US)
+                    .replace(Regex("[^a-z0-9._-]+"), "-")
+                    .trim('-')
+                    .ifBlank { "codeforge-android-app" }
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showCreateRepoDialog = false },
+            title = { Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_CREATE_PRIVATE, guideLanguage)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newRepoName,
+                        onValueChange = { newRepoName = it },
+                        label = { Text("Repository name") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("github_sync_new_repo_input")
+                    )
+                    Text(
+                        text = "Creates a private repository with an initial main branch and connects this workspace.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = newRepoName.trim()
+                        if (clean.isNotBlank()) {
+                            showCreateRepoDialog = false
+                            onCreateAndConnectPrivateRepo(clean)
+                        }
+                    },
+                    enabled = newRepoName.isNotBlank(),
+                    modifier = Modifier.testTag("github_sync_create_private_confirm")
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.GH_SYNC_CREATE_CONFIRM, guideLanguage))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateRepoDialog = false }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SyncStatusBannerCard(
+    status: GitHubSyncStatus,
+    guideLanguage: GuideLanguage,
+    showInSyncTooltip: Boolean,
+    onToggleInSyncTooltip: () -> Unit
+) {
+    when (status) {
+        GitHubSyncStatus.IN_SYNC -> {
+            Surface(
+                color = EmeraldSyncAccent.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, EmeraldSyncAccent.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_sync_status_in_sync")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldSyncAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.GH_SYNC_STATUS_IN_SYNC, guideLanguage),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleInSyncTooltip,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "Sync info",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (showInSyncTooltip) {
+                        Text(
+                            text = IdeUiStrings.subtitle(IdeStrKey.GH_SYNC_STATUS_IN_SYNC_HINT, guideLanguage),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+        GitHubSyncStatus.AHEAD_READY_TO_PUSH -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_sync_status_ahead")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudUpload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = IdeUiStrings.subtitle(IdeStrKey.GH_SYNC_STATUS_AHEAD, guideLanguage),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+        GitHubSyncStatus.BEHIND_REMOTE_NEWER,
+        GitHubSyncStatus.DIVERGED_CONFLICT -> {
+            val key = if (status == GitHubSyncStatus.DIVERGED_CONFLICT) {
+                IdeStrKey.GH_SYNC_STATUS_DIVERGED
+            } else {
+                IdeStrKey.GH_SYNC_STATUS_BEHIND
+            }
+            Surface(
+                color = AmberSyncAccent.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AmberSyncAccent.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_sync_status_behind_or_diverged")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = AmberSyncAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = IdeUiStrings.subtitle(key, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun ChangedFileSyncRow(
+    change: GitHubSyncFileChange,
+    guideLanguage: GuideLanguage,
+    onToggleSelected: () -> Unit,
+    onInspectDiff: () -> Unit
+) {
+    val compactPath = remember(change.relativePath) {
+        if (change.relativePath.length > 36) {
+            "..." + change.relativePath.takeLast(33)
+        } else {
+            change.relativePath
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onInspectDiff)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("github_sync_file_row_${change.relativePath}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Checkbox(
+            checked = change.selected,
+            onCheckedChange = { onToggleSelected() }
+        )
+        Text(
+            text = compactPath,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = JetBrainsMonoFamily,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        SyncChangeBadge(changeType = change.changeType, guideLanguage = guideLanguage)
+    }
+}
+
+@Composable
+private fun ConnectExistingRepoDialog(
+    repositories: List<GitHubRepoItem>,
+    guideLanguage: GuideLanguage,
+    onDismiss: () -> Unit,
+    onRefreshRepos: () -> Unit,
+    onSelectRepo: (owner: String, repo: String, branch: String) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var customBranch by remember { mutableStateOf("") }
+    val filtered = remember(repositories, query) {
+        val q = query.trim().lowercase(Locale.US)
+        if (q.isEmpty()) repositories
+        else repositories.filter { it.fullName.lowercase(Locale.US).contains(q) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.GH_SYNC_CONNECT_EXISTING, guideLanguage),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onRefreshRepos) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Filter repositories...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customBranch,
+                    onValueChange = { customBranch = it },
+                    placeholder = { Text("Branch override (optional, default branch used)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "No repositories loaded yet. Tap refresh or check your GitHub connection.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filtered, key = { it.fullName }) { repo ->
+                            Surface(
+                                onClick = {
+                                    val chosenBranch = customBranch.trim().ifBlank { repo.defaultBranch.ifBlank { "main" } }
+                                    onSelectRepo(repo.owner, repo.name, chosenBranch)
+                                },
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (repo.isPrivate) Icons.Rounded.Lock else Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = repo.fullName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "branch: ${repo.defaultBranch}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage))
+            }
+        }
+    )
+}

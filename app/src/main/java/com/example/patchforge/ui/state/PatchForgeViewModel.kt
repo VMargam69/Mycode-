@@ -55,6 +55,17 @@ import com.example.patchforge.github.live.GitHubWorkspaceTab
 import com.example.patchforge.github.live.PendingRemoteCommitPrompt
 import com.example.patchforge.github.live.PendingRemoteConflictPrompt
 import com.example.patchforge.github.live.RemoteTabOrigin
+import com.example.patchforge.github.sync.GitHubAtomicPushResult
+import com.example.patchforge.github.sync.GitHubAtomicSyncClient
+import com.example.patchforge.github.sync.GitHubPullResult
+import com.example.patchforge.github.sync.GitHubSyncBinding
+import com.example.patchforge.github.sync.GitHubSyncBindingStore
+import com.example.patchforge.github.sync.GitHubSyncChangeType
+import com.example.patchforge.github.sync.GitHubSyncDiffEngine
+import com.example.patchforge.github.sync.GitHubSyncDiffPreviewState
+import com.example.patchforge.github.sync.GitHubSyncFileChange
+import com.example.patchforge.github.sync.GitHubSyncStatus
+import com.example.patchforge.github.sync.GitHubSyncUiState
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.ErrorDiagnosticsFormatter
@@ -189,6 +200,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val externalRegistryCacheFile = File(application.filesDir, "plugins/.registry_cache.json")
     private val artifactsRoot: File = File(application.filesDir, "artifacts")
     private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
+    private val syncBindingStore = GitHubSyncBindingStore(File(application.filesDir, "sync_bindings"))
     private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
     private val githubTokenStore = SecureTokenStore(application)
@@ -570,6 +582,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
             refreshReleaseInfo()
             refreshDirectBuildEligibility()
+            loadGitHubSyncBindingForActiveProject()
 
             if (openDefaultFile) {
                 val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
@@ -2944,6 +2957,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             IdeCommandId.OPEN_TOOLS_HUB -> openSheet(ActiveModalSheet.TOOLS_HUB)
             IdeCommandId.OPEN_THEME_STUDIO -> openSheet(ActiveModalSheet.THEME_STUDIO)
             IdeCommandId.OPEN_SETTINGS_HUB -> openSheet(ActiveModalSheet.SETTINGS_HUB)
+            IdeCommandId.GITHUB_SYNC_PANEL -> openGitHubSyncPanel()
+            IdeCommandId.GITHUB_PUSH_CHANGES -> openGitHubSyncPanel()
+            IdeCommandId.GITHUB_CHECK_SYNC_STATUS -> openGitHubSyncPanel(autoCheck = true)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP,
@@ -7309,6 +7325,501 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val rootPath = _uiState.value.activeProject?.rootPath ?: return null
         val file = File(rootPath, tab.relativePath)
         return if (file.exists() && file.isFile) file else null
+    }
+
+    // === Stage 18: AI Studio-Style GitHub Sync Panel, Visual Diff & Atomic Multi-File Push ===
+
+    private fun loadGitHubSyncBindingForActiveProject() {
+        val project = _uiState.value.activeProject ?: run {
+            _uiState.update { it.copy(githubSyncState = GitHubSyncUiState()) }
+            return
+        }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                syncBindingStore.load(project.id)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    githubSyncState = GitHubSyncUiState(
+                        binding = saved,
+                        status = if (saved?.isConnected == true) GitHubSyncStatus.IN_SYNC else GitHubSyncStatus.DISCONNECTED
+                    )
+                )
+            }
+        }
+    }
+
+    fun openGitHubSyncPanel(autoCheck: Boolean = true) {
+        val project = _uiState.value.activeProject
+        _uiState.update { it.copy(activeSheet = ActiveModalSheet.GITHUB_SYNC) }
+        viewModelScope.launch {
+            if (project != null) {
+                val saved = withContext(Dispatchers.IO) { syncBindingStore.load(project.id) }
+                _uiState.update { state ->
+                    val current = state.githubSyncState
+                    val resolvedBinding = current.binding?.takeIf { it.workspaceId == project.id } ?: saved
+                    state.copy(
+                        githubSyncState = current.copy(
+                            binding = resolvedBinding,
+                            status = if (resolvedBinding?.isConnected == true) {
+                                if (current.status == GitHubSyncStatus.DISCONNECTED) GitHubSyncStatus.IN_SYNC else current.status
+                            } else {
+                                GitHubSyncStatus.DISCONNECTED
+                            },
+                            errorMessage = null
+                        )
+                    )
+                }
+            }
+            val s = _uiState.value
+            if (autoCheck && s.isOnline && s.githubLiveState.prefs.account.isAuthenticated && s.githubSyncState.binding?.isConnected == true) {
+                checkGitHubSyncStatus()
+            }
+        }
+    }
+
+    fun connectGitHubSyncRepo(owner: String, repo: String, branch: String) {
+        val project = _uiState.value.activeProject ?: run {
+            showMessage("Open a workspace before connecting a GitHub repository.")
+            return
+        }
+        val cleanBranch = branch.trim().ifBlank { "main" }
+        val newBinding = GitHubSyncBinding(
+            workspaceId = project.id,
+            owner = owner.trim(),
+            repo = repo.trim(),
+            branch = cleanBranch
+        )
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { syncBindingStore.save(newBinding) }
+            _uiState.update { state ->
+                state.copy(
+                    githubSyncState = GitHubSyncUiState(
+                        binding = newBinding,
+                        status = GitHubSyncStatus.CHECKING
+                    )
+                )
+            }
+            showMessage("Connected ${newBinding.fullName} ($cleanBranch)")
+            if (_uiState.value.isOnline) {
+                checkGitHubSyncStatus()
+            }
+        }
+    }
+
+    fun createAndConnectPrivateSyncRepo(repoName: String) {
+        val project = _uiState.value.activeProject ?: return
+        if (!_uiState.value.isOnline) {
+            showMessage("Connect to the internet to create a GitHub repository.")
+            return
+        }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                showMessage("Sign in to GitHub first.")
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    githubSyncState = it.githubSyncState.copy(
+                        status = GitHubSyncStatus.CHECKING,
+                        progressLabel = "Creating private repository '$repoName'...",
+                        progressFraction = 0.35f,
+                        errorMessage = null
+                    )
+                )
+            }
+            val createRes = withContext(Dispatchers.IO) {
+                GitHubAtomicSyncClient.createPrivateRepository(token, repoName)
+            }
+            createRes.onSuccess { repoItem ->
+                val binding = GitHubSyncBinding(
+                    workspaceId = project.id,
+                    owner = repoItem.owner,
+                    repo = repoItem.name,
+                    branch = repoItem.defaultBranch.ifBlank { "main" }
+                )
+                withContext(Dispatchers.IO) { syncBindingStore.save(binding) }
+                _uiState.update {
+                    it.copy(
+                        githubSyncState = GitHubSyncUiState(
+                            binding = binding,
+                            status = GitHubSyncStatus.CHECKING
+                        )
+                    )
+                }
+                showMessage("Created private repo ${repoItem.fullName}")
+                checkGitHubSyncStatus()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        githubSyncState = it.githubSyncState.copy(
+                            status = GitHubSyncStatus.ERROR,
+                            progressLabel = "",
+                            progressFraction = 0f,
+                            errorMessage = err.message ?: "Failed to create repository."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun disconnectGitHubSyncRepo() {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { syncBindingStore.delete(project.id) }
+            _uiState.update { it.copy(githubSyncState = GitHubSyncUiState(status = GitHubSyncStatus.DISCONNECTED)) }
+            showMessage("Disconnected GitHub repository from this workspace (GitHub repo untouched)")
+        }
+    }
+
+    fun checkGitHubSyncStatus() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected } ?: return
+        if (!state.isOnline) {
+            _uiState.update {
+                it.copy(
+                    githubSyncState = it.githubSyncState.copy(
+                        errorMessage = "Offline — connect to the internet to check GitHub sync status."
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        githubSyncState = it.githubSyncState.copy(
+                            status = GitHubSyncStatus.ERROR,
+                            errorMessage = "GitHub token missing — sign in to your GitHub account."
+                        )
+                    )
+                }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    githubSyncState = it.githubSyncState.copy(
+                        status = GitHubSyncStatus.CHECKING,
+                        progressLabel = "Comparing local files with ${binding.fullName}@${binding.branch}...",
+                        progressFraction = 0.4f,
+                        errorMessage = null
+                    )
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubAtomicSyncClient.checkSyncStatus(
+                    token = token,
+                    binding = binding,
+                    workspaceDir = File(project.rootPath)
+                )
+            }
+            val refreshedBinding = if (result.status == GitHubSyncStatus.IN_SYNC && result.remoteHeadCommitSha.isNotBlank()) {
+                binding.copy(
+                    lastSyncedCommitSha = result.remoteHeadCommitSha,
+                    lastSyncedTreeSha = result.remoteBaseTreeSha,
+                    lastSyncedTimestampMs = if (binding.lastSyncedTimestampMs > 0L) binding.lastSyncedTimestampMs else System.currentTimeMillis(),
+                    lastSyncedFileShas = result.remoteFileShas
+                ).also { b -> withContext(Dispatchers.IO) { syncBindingStore.save(b) } }
+            } else {
+                binding
+            }
+            _uiState.update { s ->
+                s.copy(
+                    githubSyncState = s.githubSyncState.copy(
+                        binding = refreshedBinding,
+                        status = result.status,
+                        changes = result.changes,
+                        skippedOversizedFiles = result.skippedOversizedFiles,
+                        remoteHeadCommitSha = result.remoteHeadCommitSha,
+                        remoteBaseTreeSha = result.remoteBaseTreeSha,
+                        progressLabel = "",
+                        progressFraction = 0f,
+                        errorMessage = result.errorMessage
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateGitHubSyncCommitMessage(message: String) {
+        _uiState.update { s ->
+            s.copy(githubSyncState = s.githubSyncState.copy(commitMessage = message))
+        }
+    }
+
+    fun toggleGitHubSyncFileSelected(relativePath: String) {
+        _uiState.update { s ->
+            val updated = s.githubSyncState.changes.map { ch ->
+                if (ch.relativePath == relativePath) ch.copy(selected = !ch.selected) else ch
+            }
+            s.copy(githubSyncState = s.githubSyncState.copy(changes = updated))
+        }
+    }
+
+    fun openGitHubSyncFileDiff(change: GitHubSyncFileChange) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected } ?: return
+        _uiState.update { s ->
+            s.copy(
+                githubSyncState = s.githubSyncState.copy(
+                    activeDiffPreview = GitHubSyncDiffPreviewState(
+                        fileChange = change,
+                        isLoading = true,
+                        lastSyncedTimestampMs = binding.lastSyncedTimestampMs
+                    )
+                )
+            )
+        }
+        viewModelScope.launch {
+            val preview = withContext(Dispatchers.IO) {
+                if (change.isBinary) {
+                    return@withContext GitHubSyncDiffPreviewState(
+                        fileChange = change,
+                        isLoading = false,
+                        diffResult = GitHubSyncDiffEngine.computeDiff(null, null, isBinary = true),
+                        lastSyncedTimestampMs = binding.lastSyncedTimestampMs
+                    )
+                }
+                val localText = if (change.changeType == GitHubSyncChangeType.DELETED) {
+                    null
+                } else {
+                    val f = File(project.rootPath, change.relativePath)
+                    if (f.exists() && f.isFile) runCatching { f.readText(StandardCharsets.UTF_8) }.getOrNull() else null
+                }
+                val remoteText = if (change.changeType == GitHubSyncChangeType.ADDED || change.remoteSha.isNullOrBlank()) {
+                    null
+                } else {
+                    val token = githubTokenStore.readDecryptedToken()
+                    if (token.isNullOrBlank()) {
+                        return@withContext GitHubSyncDiffPreviewState(
+                            fileChange = change,
+                            isLoading = false,
+                            errorMessage = "GitHub token unavailable to load remote version.",
+                            lastSyncedTimestampMs = binding.lastSyncedTimestampMs
+                        )
+                    }
+                    val fetched = GitHubAtomicSyncClient.fetchBlobText(
+                        token = token,
+                        owner = binding.owner,
+                        repo = binding.repo,
+                        blobSha = change.remoteSha
+                    )
+                    fetched.getOrElse { err ->
+                        return@withContext GitHubSyncDiffPreviewState(
+                            fileChange = change,
+                            isLoading = false,
+                            errorMessage = err.message ?: "Could not load remote file for diff.",
+                            lastSyncedTimestampMs = binding.lastSyncedTimestampMs
+                        )
+                    }
+                }
+                GitHubSyncDiffPreviewState(
+                    fileChange = change,
+                    isLoading = false,
+                    diffResult = GitHubSyncDiffEngine.computeDiff(remoteText, localText, isBinary = false),
+                    lastSyncedTimestampMs = binding.lastSyncedTimestampMs
+                )
+            }
+            _uiState.update { s ->
+                s.copy(githubSyncState = s.githubSyncState.copy(activeDiffPreview = preview))
+            }
+        }
+    }
+
+    fun dismissGitHubSyncFileDiff() {
+        _uiState.update { s ->
+            s.copy(githubSyncState = s.githubSyncState.copy(activeDiffPreview = null))
+        }
+    }
+
+    fun pushGitHubSyncChangesAtomically() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected } ?: return
+        val selected = state.githubSyncState.changes.filter { it.selected }
+        if (selected.isEmpty()) {
+            showMessage("Select at least one changed file to push.")
+            return
+        }
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                showMessage("Sign in to GitHub before pushing.")
+                return@launch
+            }
+            _uiState.update { s ->
+                s.copy(
+                    githubSyncState = s.githubSyncState.copy(
+                        status = GitHubSyncStatus.PUSHING,
+                        progressLabel = "Starting atomic push...",
+                        progressFraction = 0.05f,
+                        errorMessage = null
+                    )
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubAtomicSyncClient.pushChangesAtomically(
+                    token = token,
+                    binding = binding,
+                    workspaceDir = File(project.rootPath),
+                    selectedChanges = selected,
+                    commitMessage = _uiState.value.githubSyncState.commitMessage,
+                    onProgress = { label, fraction ->
+                        _uiState.update { s ->
+                            s.copy(
+                                githubSyncState = s.githubSyncState.copy(
+                                    progressLabel = label,
+                                    progressFraction = fraction
+                                )
+                            )
+                        }
+                    }
+                )
+            }
+            when (result) {
+                is GitHubAtomicPushResult.Success -> {
+                    withContext(Dispatchers.IO) { syncBindingStore.save(result.updatedBinding) }
+                    val remainingUnselected = _uiState.value.githubSyncState.changes.filterNot { it.selected }
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                binding = result.updatedBinding,
+                                status = if (remainingUnselected.isEmpty()) GitHubSyncStatus.IN_SYNC else GitHubSyncStatus.AHEAD_READY_TO_PUSH,
+                                changes = remainingUnselected,
+                                commitMessage = "",
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = null,
+                                lastPushCommitSha = result.newCommitSha,
+                                lastPushCommitUrl = result.commitUrl
+                            )
+                        )
+                    }
+                    showMessage("Pushed ${result.pushedCount} file(s) in 1 atomic commit (${result.newCommitSha.take(7)})")
+                }
+                is GitHubAtomicPushResult.Conflict -> {
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                status = GitHubSyncStatus.DIVERGED_CONFLICT,
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = result.message
+                            )
+                        )
+                    }
+                }
+                is GitHubAtomicPushResult.Error -> {
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                status = GitHubSyncStatus.AHEAD_READY_TO_PUSH,
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = result.message
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun pullGitHubSyncLatestChanges() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected } ?: return
+        viewModelScope.launch {
+            saveAllDirtyTabsInternal()
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                showMessage("Sign in to GitHub before pulling.")
+                return@launch
+            }
+            _uiState.update { s ->
+                s.copy(
+                    githubSyncState = s.githubSyncState.copy(
+                        status = GitHubSyncStatus.PULLING,
+                        progressLabel = "Pulling latest changes from GitHub...",
+                        progressFraction = 0.08f,
+                        errorMessage = null
+                    )
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubAtomicSyncClient.pullLatestChanges(
+                    token = token,
+                    binding = binding,
+                    workspaceDir = File(project.rootPath),
+                    onProgress = { label, fraction ->
+                        _uiState.update { s ->
+                            s.copy(
+                                githubSyncState = s.githubSyncState.copy(
+                                    progressLabel = label,
+                                    progressFraction = fraction
+                                )
+                            )
+                        }
+                    }
+                )
+            }
+            when (result) {
+                is GitHubPullResult.Success -> {
+                    withContext(Dispatchers.IO) { syncBindingStore.save(result.updatedBinding) }
+                    val touched = (result.updatedPaths + result.deletedPaths).toSet()
+                    if (touched.isNotEmpty()) {
+                        reloadOpenTabs(touched)
+                        refreshFileTree()
+                        refreshReleaseInfo()
+                    }
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                binding = result.updatedBinding,
+                                status = GitHubSyncStatus.IN_SYNC,
+                                changes = emptyList(),
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                    showMessage("Pulled ${result.updatedPaths.size} updated, ${result.deletedPaths.size} deleted file(s)")
+                }
+                is GitHubPullResult.SecurityRejected -> {
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                status = GitHubSyncStatus.ERROR,
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = result.message
+                            )
+                        )
+                    }
+                }
+                is GitHubPullResult.Error -> {
+                    _uiState.update { s ->
+                        s.copy(
+                            githubSyncState = s.githubSyncState.copy(
+                                status = GitHubSyncStatus.ERROR,
+                                progressLabel = "",
+                                progressFraction = 0f,
+                                errorMessage = result.message
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun pushRecentFile(current: List<String>, path: String): List<String> {
