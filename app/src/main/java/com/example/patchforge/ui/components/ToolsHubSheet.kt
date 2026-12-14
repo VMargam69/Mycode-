@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Memory
@@ -78,6 +80,9 @@ enum class ToolsHubActionId {
     AUTOPILOT_HUB,
     PRO_BUILD_DASHBOARD,
     DIRECT_OFFLINE_BUILD,
+    BUILD_CONSOLE,
+    BUILD_PLUGINS,
+    NEW_PROJECT_WIZARD,
     LIVE_LOGCAT,
     RELEASE_HELPER,
     BUILD_FEATURES,
@@ -95,6 +100,7 @@ enum class ToolsHubActionId {
     FEATURE_STORE,
     // 5. Terminal & System
     TERMINAL_ALPINE,
+    FILE_BROWSER,
     RUNNING_PROCESSES,
     APP_LOCK_SECURITY,
     THEME_STUDIO,
@@ -249,6 +255,33 @@ fun ToolsHubSheet(
                         keywords = "release helper play store audit version keystore signing"
                     ),
                     ToolsHubItem(
+                        id = ToolsHubActionId.BUILD_CONSOLE,
+                        icon = Icons.Default.Terminal,
+                        titleEn = IdeStrKey.MENU_BUILD_CONSOLE.en,
+                        titleOdia = IdeStrKey.MENU_BUILD_CONSOLE.odia,
+                        subtitleEn = "Inspect live build output, compiler logs & error jumps",
+                        subtitleOdia = "ଲାଇଭ୍ ବିଲ୍ଡ୍ ଆଉଟପୁଟ୍, କମ୍ପାଇଲର୍ ଲଗ୍ ଓ ତ୍ରୁଟି ଦେଖନ୍ତୁ",
+                        keywords = "build console output compiler logs errors gradle"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.BUILD_PLUGINS,
+                        icon = Icons.Default.Extension,
+                        titleEn = IdeStrKey.MENU_PLUGINS.en,
+                        titleOdia = IdeStrKey.MENU_PLUGINS.odia,
+                        subtitleEn = "Manage GitHub Actions, Android CI & build helper plugins",
+                        subtitleOdia = "GitHub Actions ଓ ବିଲ୍ଡ୍ ପ୍ଲଗିନ୍ସ ପରିଚାଳନା କରନ୍ତୁ",
+                        keywords = "build plugins github actions ci manager"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.NEW_PROJECT_WIZARD,
+                        icon = Icons.Default.CreateNewFolder,
+                        titleEn = IdeStrKey.MENU_PROJECT_WIZARD.en,
+                        titleOdia = IdeStrKey.MENU_PROJECT_WIZARD.odia,
+                        subtitleEn = "Create a fresh Compose, XML, Web, or Kotlin project template",
+                        subtitleOdia = "ନୂଆ Compose, XML, Web କିମ୍ବା Kotlin ପ୍ରୋଜେକ୍ଟ ତିଆରି କରନ୍ତୁ",
+                        keywords = "new project wizard create template compose android web"
+                    ),
+                    ToolsHubItem(
                         id = ToolsHubActionId.BUILD_FEATURES,
                         icon = Icons.Default.Tune,
                         titleEn = "Build & App Features",
@@ -376,6 +409,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Run shell commands or 1-tap on-demand Alpine Linux with apk",
                         subtitleOdia = "ଟର୍ମିନାଲ୍ ଖୋଲନ୍ତୁ କିମ୍ବା ୧-ଟ୍ୟାପ୍ Alpine Linux ଚଲାନ୍ତୁ",
                         keywords = "terminal shell bash alpine linux proot apk"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.FILE_BROWSER,
+                        icon = Icons.Default.FolderOpen,
+                        titleEn = IdeStrKey.MENU_FILE_BROWSER.en,
+                        titleOdia = IdeStrKey.MENU_FILE_BROWSER.odia,
+                        subtitleEn = "Navigate project folders with breadcrumb path bar & file tools",
+                        subtitleOdia = "ବ୍ରେଡକ୍ରମ୍ବ ପାଥ୍ ବାର୍ ସହ ପ୍ରୋଜେକ୍ଟ ଫୋଲ୍ଡର୍ ଓ ଫାଇଲ୍ ଦେଖନ୍ତୁ",
+                        keywords = "file browser breadcrumb folder explorer workspace"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.RUNNING_PROCESSES,

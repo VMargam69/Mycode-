@@ -549,6 +549,10 @@ fun PatchForgeIdeScreen(
                 onOpenToolsHub = { viewModel.openSheet(ActiveModalSheet.TOOLS_HUB) },
                 onOpenThemeStudio = { viewModel.openSheet(ActiveModalSheet.THEME_STUDIO) },
                 onOpenSettingsHub = { viewModel.openSheet(ActiveModalSheet.SETTINGS_HUB) },
+                githubSyncStatus = state.githubSyncState.status,
+                githubSyncPendingCount = state.githubSyncState.changes.size,
+                onOpenGitHubSync = { viewModel.openGitHubSyncPanel() },
+                onOpenDirectOfflineBuild = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
@@ -1653,6 +1657,9 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                         ToolsHubActionId.PRO_BUILD_DASHBOARD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
                         ToolsHubActionId.DIRECT_OFFLINE_BUILD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                        ToolsHubActionId.BUILD_CONSOLE -> viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE)
+                        ToolsHubActionId.BUILD_PLUGINS -> viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER)
+                        ToolsHubActionId.NEW_PROJECT_WIZARD -> viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD)
                         ToolsHubActionId.LIVE_LOGCAT -> viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER)
                         ToolsHubActionId.RELEASE_HELPER -> viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER)
                         ToolsHubActionId.BUILD_FEATURES -> viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES)
@@ -1673,6 +1680,7 @@ private fun Stage16ModalSheetsHost(
                             viewModel.dismissSheet()
                             viewModel.openOrCreateTerminalTab(forceNew = false)
                         }
+                        ToolsHubActionId.FILE_BROWSER -> viewModel.openSheet(ActiveModalSheet.BREADCRUMB_FILE_BROWSER)
                         ToolsHubActionId.RUNNING_PROCESSES -> viewModel.openSheet(ActiveModalSheet.RUNNING_PROCESSES)
                         ToolsHubActionId.APP_LOCK_SECURITY -> viewModel.openAccountAndSecuritySheet()
                         ToolsHubActionId.THEME_STUDIO -> viewModel.openSheet(ActiveModalSheet.THEME_STUDIO)

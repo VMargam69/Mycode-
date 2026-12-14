@@ -24,23 +24,36 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -66,8 +79,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.patchforge.composepreview.SmartPreviewTarget
+import com.example.patchforge.github.sync.GitHubSyncStatus
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.ui.i18n.IdeStrKey
 import com.example.patchforge.ui.i18n.IdeUiStrings
@@ -134,7 +149,11 @@ fun IdeTopBarAndTabs(
     onOpenToolsHub: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
     onOpenSettingsHub: () -> Unit = {},
-    onOpenGuide: () -> Unit,
+    githubSyncStatus: GitHubSyncStatus = GitHubSyncStatus.DISCONNECTED,
+    githubSyncPendingCount: Int = 0,
+    onOpenGitHubSync: () -> Unit = {},
+    onOpenDirectOfflineBuild: () -> Unit = onOpenProBuildDashboard,
+    onOpenGuide: () -> Unit = {},
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
@@ -154,18 +173,19 @@ fun IdeTopBarAndTabs(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
     ) {
-        // Ultra-Compact Pro IDE Header (46dp)
+        // Ultra-Compact Pro IDE Header (46dp) tailored for 360dp-411dp portrait phones
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
                 .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(
                 onClick = onOpenDrawer,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .testTag("open_drawer_button")
             ) {
                 Icon(
@@ -249,19 +269,19 @@ fun IdeTopBarAndTabs(
                 IconButton(
                     onClick = onOpenSmartPreview,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(34.dp)
                         .testTag("top_bar_preview_xml_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Visibility,
                         contentDescription = previewDesc,
                         tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // ⚡ AI Primary Compact Pill
+            // AI Primary Compact Pill
             Surface(
                 onClick = onOpenAiPatcher,
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -272,7 +292,7 @@ fun IdeTopBarAndTabs(
                     .testTag("ai_patcher_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -280,7 +300,7 @@ fun IdeTopBarAndTabs(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = stringResource(R.string.cd_ai_patcher),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (activeChunkCount > 0) "AI ($activeChunkCount)" else "AI",
@@ -291,54 +311,161 @@ fun IdeTopBarAndTabs(
                 }
             }
 
-            // 🔍 Quick Open / Command Palette
+            // Stage 18.1: 1-Tap GitHub Sync & Push shortcut with live sync status badge/dot
+            val syncEmerald = Color(0xFF10B981)
+            val syncAmber = Color(0xFFF59E0B)
+            val syncIconTint = when (githubSyncStatus) {
+                GitHubSyncStatus.IN_SYNC -> syncEmerald
+                GitHubSyncStatus.AHEAD_READY_TO_PUSH,
+                GitHubSyncStatus.PUSHING,
+                GitHubSyncStatus.PULLING,
+                GitHubSyncStatus.CHECKING -> MaterialTheme.colorScheme.primary
+                GitHubSyncStatus.BEHIND_REMOTE_NEWER,
+                GitHubSyncStatus.DIVERGED_CONFLICT -> syncAmber
+                GitHubSyncStatus.ERROR -> MaterialTheme.colorScheme.error
+                GitHubSyncStatus.DISCONNECTED -> MaterialTheme.colorScheme.onSurface
+            }
+            Box(
+                modifier = Modifier.size(36.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                IconButton(
+                    onClick = onOpenGitHubSync,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("top_bar_github_sync_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudUpload,
+                        contentDescription = IdeUiStrings.text(IdeStrKey.MENU_GITHUB_SYNC_PUSH, guideLanguage),
+                        tint = syncIconTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                when (githubSyncStatus) {
+                    GitHubSyncStatus.AHEAD_READY_TO_PUSH -> {
+                        if (githubSyncPendingCount > 0) {
+                            Surface(
+                                color = syncEmerald,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 1.dp)
+                                    .testTag("top_bar_github_sync_badge_count")
+                            ) {
+                                Text(
+                                    text = if (githubSyncPendingCount > 9) "9+" else githubSyncPendingCount.toString(),
+                                    color = Color(0xFF042F1E),
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 5.dp, end = 4.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(syncEmerald)
+                                    .testTag("top_bar_github_sync_dot")
+                            )
+                        }
+                    }
+                    GitHubSyncStatus.IN_SYNC -> {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 4.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(syncEmerald)
+                                .testTag("top_bar_github_sync_dot")
+                        )
+                    }
+                    GitHubSyncStatus.BEHIND_REMOTE_NEWER,
+                    GitHubSyncStatus.DIVERGED_CONFLICT -> {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 4.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(syncAmber)
+                                .testTag("top_bar_github_sync_dot")
+                        )
+                    }
+                    GitHubSyncStatus.PUSHING,
+                    GitHubSyncStatus.PULLING,
+                    GitHubSyncStatus.CHECKING -> {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 4.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    GitHubSyncStatus.ERROR -> {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 4.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error)
+                        )
+                    }
+                    GitHubSyncStatus.DISCONNECTED -> Unit
+                }
+            }
+
+            // Quick Open / Command Palette
             IconButton(
                 onClick = { onOpenCommandPalette(false) },
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(34.dp)
                     .testTag("top_bar_command_palette_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Quick Open & Command Palette",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
-            // ✏️ File & Tab Power Bottom Sheet
+            // File & Tab Power Bottom Sheet
             IconButton(
                 onClick = onOpenFileActions,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(34.dp)
                     .testTag("top_bar_file_actions_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "File & Tab Actions",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
 
-            // ? Bilingual Step-by-Step Guide
-            GuideHelpIconButton(
-                onClick = onOpenGuide,
-                testTag = "top_bar_guide_button"
-            )
-
-            // ⋮ Overflow Menu
+            // Complete Scrollable Overflow Menu (safe height above Android 14-16 Gesture Bar)
             Box {
                 IconButton(
                     onClick = { overflowExpanded = true },
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(34.dp)
                         .testTag("top_bar_more_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = stringResource(R.string.cd_more_options),
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 DropdownMenu(
@@ -346,11 +473,11 @@ fun IdeTopBarAndTabs(
                     onDismissRequest = { overflowExpanded = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .widthIn(min = 230.dp, max = 280.dp)
-                        .heightIn(max = 420.dp)
+                        .widthIn(min = 240.dp, max = 280.dp)
+                        .heightIn(max = 520.dp)
                         .testTag("top_bar_overflow_menu")
                 ) {
-                    // 1. Tools Hub (All 27 IDE tools organized in 5 categories)
+                    // ── Group 1: Core Hubs & Appearance ──
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -367,7 +494,6 @@ fun IdeTopBarAndTabs(
                         },
                         modifier = Modifier.testTag("overflow_item_tools_hub")
                     )
-                    // 2. Theme Studio
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_THEME_STUDIO, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
@@ -377,7 +503,6 @@ fun IdeTopBarAndTabs(
                         },
                         modifier = Modifier.testTag("overflow_item_theme_studio")
                     )
-                    // 3. Settings Hub
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SETTINGS_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
@@ -387,59 +512,62 @@ fun IdeTopBarAndTabs(
                         },
                         modifier = Modifier.testTag("overflow_item_settings_hub")
                     )
+
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    // 4. 1-Click Autopilot / Build
+
+                    // ── Group 2: Autopilot, Cloud, Remote & Workspace ──
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_AUTOPILOT_HUB, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
                             onOpenAutopilot()
                         },
                         modifier = Modifier.testTag("overflow_item_autopilot")
                     )
-                    // 5. New File
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_NEW_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        text = {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.MENU_GITHUB_SYNC_PUSH, guideLanguage),
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             overflowExpanded = false
-                            onCreateNewFilePrompt()
+                            onOpenGitHubSync()
                         },
-                        modifier = Modifier.testTag("overflow_item_new_file")
+                        modifier = Modifier.testTag("overflow_item_github_sync")
                     )
-                    // 6. Save
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.SAVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGIN_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             overflowExpanded = false
-                            onSaveActive()
+                            onOpenPluginStore()
                         },
-                        modifier = Modifier.testTag("overflow_item_save")
+                        modifier = Modifier.testTag("overflow_item_plugin_store")
                     )
-                    // 7. Import ZIP / Folder
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_PROJECT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_GITHUB_LIVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
-                            showImportPickerDialog = true
+                            onOpenGitHubLiveWorkspace()
                         },
-                        modifier = Modifier.testTag("overflow_item_import_project")
+                        modifier = Modifier.testTag("overflow_item_github_live")
                     )
-                    // 8. Export Project ZIP
                     DropdownMenuItem(
-                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_EXPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_REMOTE_SFTP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                         onClick = {
                             overflowExpanded = false
-                            onExportZip()
+                            onOpenRemoteServer()
                         },
-                        modifier = Modifier.testTag("overflow_item_export_zip")
+                        modifier = Modifier.testTag("overflow_item_remote_sftp")
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    // 9. Interactive Terminal
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_TERMINAL, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
@@ -449,7 +577,6 @@ fun IdeTopBarAndTabs(
                         },
                         modifier = Modifier.testTag("overflow_item_terminal")
                     )
-                    // 10. Welcome Home
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WELCOME_HOME, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
@@ -459,7 +586,190 @@ fun IdeTopBarAndTabs(
                         },
                         modifier = Modifier.testTag("overflow_item_welcome_home")
                     )
-                    Spacer(Modifier.height(8.dp))
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FILE_BROWSER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenBreadcrumbBrowser()
+                        },
+                        modifier = Modifier.testTag("overflow_item_file_browser")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_WORKFLOW_PACKS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Workspaces, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenWorkflowPacks()
+                        },
+                        modifier = Modifier.testTag("overflow_item_workflow_packs")
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // ── Group 3: File Operations ──
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_NEW_FILE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onCreateNewFilePrompt()
+                        },
+                        modifier = Modifier.testTag("overflow_item_new_file")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.SAVE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onSaveActive()
+                        },
+                        modifier = Modifier.testTag("overflow_item_save")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_EXPORT_ZIP, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onExportZip()
+                        },
+                        modifier = Modifier.testTag("overflow_item_export_zip")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_OPEN_RECENT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenCommandPalette(false)
+                        },
+                        modifier = Modifier.testTag("overflow_item_open_recent")
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // ── Group 4: Build, Debug & Release ──
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PRO_BUILD_DASHBOARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenProBuildDashboard()
+                        },
+                        modifier = Modifier.testTag("overflow_item_pro_build_dashboard")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_DIRECT_OFFLINE_BUILD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenDirectOfflineBuild()
+                        },
+                        modifier = Modifier.testTag("overflow_item_direct_offline_build")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_LIVE_LOGCAT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenLogcat()
+                        },
+                        modifier = Modifier.testTag("overflow_item_live_logcat")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RUNNING_PROCESSES, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenRunningProcesses()
+                        },
+                        modifier = Modifier.testTag("overflow_item_running_processes")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RELEASE_HELPER, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Publish, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenReleaseHelper()
+                        },
+                        modifier = Modifier.testTag("overflow_item_release_helper")
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // ── Group 5: Generators, Utilities & Import ──
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PROJECT_WIZARD, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenProjectWizard()
+                        },
+                        modifier = Modifier.testTag("overflow_item_project_wizard")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_APP_ICON_GEN, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenIconGenerator()
+                        },
+                        modifier = Modifier.testTag("overflow_item_icon_generator")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_FEATURE_STORE, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenFeatureStore()
+                        },
+                        modifier = Modifier.testTag("overflow_item_feature_store")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PLUGINS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenPlugins()
+                        },
+                        modifier = Modifier.testTag("overflow_item_build_plugins")
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = IdeUiStrings.text(
+                                    if (isBuildRunning) IdeStrKey.MENU_BUILD_CONSOLE_LIVE else IdeStrKey.MENU_BUILD_CONSOLE,
+                                    guideLanguage
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenBuildConsole()
+                        },
+                        modifier = Modifier.testTag("overflow_item_build_console")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_SELECTION_TOOLS, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenSelectionTools()
+                        },
+                        modifier = Modifier.testTag("overflow_item_selection_tools")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_IMPORT_PROJECT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            showImportPickerDialog = true
+                        },
+                        modifier = Modifier.testTag("overflow_item_import_project")
+                    )
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
