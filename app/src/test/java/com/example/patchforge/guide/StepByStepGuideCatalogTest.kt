@@ -14,7 +14,7 @@ class StepByStepGuideCatalogTest {
     @Test
     fun allGuideScreens_haveValidBilingualOdiaNfcAndEnglishSteps() {
         val guides = StepByStepGuideCatalog.allGuides()
-        assertEquals(40, GuideScreenId.entries.size)
+        assertEquals(41, GuideScreenId.entries.size)
         assertEquals(GuideScreenId.entries.size, guides.size)
 
         for (screenId in GuideScreenId.entries) {

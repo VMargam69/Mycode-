@@ -347,7 +347,31 @@ enum class IdeStrKey(
     AI_PATCHER_NEW_FILE_BADGE("New File", "ନୂଆ ଫାଇଲ୍"),
     AI_PATCHER_OVERWRITE_WARNING("Target file already exists — will overwrite", "ପୁରୁଣା ଫାଇଲ୍ ଆଗରୁ ଅଛି — ଓଭରରାଇଟ୍ ହେବ"),
     AI_PATCHER_DRIFT_MISSING("Missing in FIND", "FIND ରେ ନାହିଁ"),
-    AI_PATCHER_DRIFT_EXTRA("Extra in FIND", "FIND ରେ ଅଧିକ ଅଛି");
+    AI_PATCHER_DRIFT_EXTRA("Extra in FIND", "FIND ରେ ଅଧିକ ଅଛି"),
+
+    // ── Stage 21 Pro Auto-Save, Session Persistence & DocumentsProvider ──
+    AUTOSAVE_BADGE_SAVED("Saved", "ସେଭ୍ ହେଲା"),
+    SETTINGS_AUTOSAVE_DELAY_LABEL("Auto-Save Delay", "ଅଟୋସେଭ୍ ବିଳମ୍ବ ସମୟ"),
+    SETTINGS_AUTOSAVE_APP_SWITCH_SUB(
+        "Also auto-saves all open tabs on tab switch or app switch",
+        "ଟ୍ୟାବ୍ ବଦଳାଇଲେ ବା ଆପ୍ ମିନିମାଇଜ୍ କଲେ ବି ସବୁ ଟ୍ୟାବ୍ ଆପେ ସେଭ୍ ହେବ"
+    ),
+    SETTINGS_RESTORE_SESSION_TITLE(
+        "Restore Last Session on Startup",
+        "ଆପ୍ ଖୋଲିଲେ ଶେଷ ସେସନ୍ ଫେରାଇ ଆଣନ୍ତୁ"
+    ),
+    SETTINGS_RESTORE_SESSION_SUB(
+        "Reopen last project, open tabs, cursor, and unsaved drafts",
+        "ଶେଷ ପ୍ରୋଜେକ୍ଟ, ଖୋଲା ଟ୍ୟାବ୍, କର୍ସର୍ ଓ ଅସେଭ୍ ଡ୍ରାଫ୍ଟ ଆପେ ଖୋଲିବ"
+    ),
+    SETTINGS_SYSTEM_FILES_TITLE(
+        "Android System Files Integration",
+        "ଆଣ୍ଡ୍ରଏଡ୍ Files ଆପ୍ ସଂଯୋଗ"
+    ),
+    SETTINGS_SYSTEM_FILES_SUB(
+        "Edit CodeForge workspaces directly from Android Files ('Open from'), MT Manager, or ZArchiver",
+        "Android Files ('Open from'), MT Manager ବା ZArchiver ରୁ ସିଧା ପ୍ରୋଜେକ୍ଟ ଫାଇଲ୍ ଖୋଲନ୍ତୁ"
+    );
 
     fun resolve(language: GuideLanguage): String = when (language) {
         GuideLanguage.ODIA -> odia

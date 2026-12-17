@@ -52,7 +52,8 @@ object IdeSettingsBackupManager {
             append("  \"general\": {\n")
             append("    \"guideLanguage\": \"").append(escapeJson(safe.guideLanguage.id)).append("\",\n")
             append("    \"showStepByStepTips\": ").append(safe.showStepByStepTips).append(",\n")
-            append("    \"confirmBeforeExit\": ").append(safe.confirmBeforeExit).append("\n")
+            append("    \"confirmBeforeExit\": ").append(safe.confirmBeforeExit).append(",\n")
+            append("    \"restoreLastSessionOnStartup\": ").append(safe.restoreLastSessionOnStartup).append("\n")
             append("  },\n")
             append("  \"editor\": {\n")
             append("    \"autosaveEnabled\": ").append(safe.autosaveEnabled).append(",\n")
@@ -153,6 +154,7 @@ object IdeSettingsBackupManager {
             guideLanguage = guideLanguage,
             showStepByStepTips = generalObj.boolOrNull("showStepByStepTips") ?: defaults.showStepByStepTips,
             confirmBeforeExit = generalObj.boolOrNull("confirmBeforeExit") ?: defaults.confirmBeforeExit,
+            restoreLastSessionOnStartup = generalObj.boolOrNull("restoreLastSessionOnStartup") ?: defaults.restoreLastSessionOnStartup,
             autosaveEnabled = editorObj.boolOrNull("autosaveEnabled") ?: defaults.autosaveEnabled,
             autosaveDelayMs = editorObj.longOrNull("autosaveDelayMs") ?: defaults.autosaveDelayMs,
             formatOnSave = editorObj.boolOrNull("formatOnSave") ?: defaults.formatOnSave,

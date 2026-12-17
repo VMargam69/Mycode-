@@ -178,8 +178,9 @@ fun PatchForgeIdeScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> viewModel.onAppEnteredBackground()
-                Lifecycle.Event.ON_START -> viewModel.onAppResumedFromBackground()
+                Lifecycle.Event.ON_PAUSE -> viewModel.onAppBackgrounded(isStop = false)
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded(isStop = true)
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppResumed()
                 else -> Unit
             }
         }
@@ -580,6 +581,7 @@ fun PatchForgeIdeScreen(
                         viewModel.closeTab(tabPath)
                     }
                 },
+                lastAutoSavedLabel = state.lastAutoSavedLabel,
                 guideLanguage = state.guideLanguage
             )
 
@@ -659,7 +661,9 @@ fun PatchForgeIdeScreen(
                             editorFontSizeSp = state.ideSettings.fontSizeSp,
                             tabSize = state.ideSettings.tabSize,
                             showSpaces = state.ideSettings.showSpaces,
-                            showIndentGuides = state.ideSettings.showIndentGuides
+                            showIndentGuides = state.ideSettings.showIndentGuides,
+                            initialCursorLine = activeTab.cursorLine,
+                            initialCursorColumn = activeTab.cursorColumn
                         )
                     }
                     else -> {

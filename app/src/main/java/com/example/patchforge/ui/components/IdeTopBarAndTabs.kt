@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
@@ -159,6 +160,7 @@ fun IdeTopBarAndTabs(
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    lastAutoSavedLabel: String? = null,
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     modifier: Modifier = Modifier
 ) {
@@ -250,13 +252,39 @@ fun IdeTopBarAndTabs(
                     if (isOnline) IdeStrKey.ONLINE else IdeStrKey.OFFLINE,
                     guideLanguage
                 )
-                Text(
-                    text = "$breadcrumb • $netLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (remoteBadge != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "$breadcrumb • $netLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (remoteBadge != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!lastAutoSavedLabel.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.testTag("top_bar_autosaved_badge")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = lastAutoSavedLabel,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = lastAutoSavedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF10B981),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
 
             // Smart Contextual Preview shortcut (XML Layout / HTML / Markdown / @Composable Wireframe)

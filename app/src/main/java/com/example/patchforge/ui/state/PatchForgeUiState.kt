@@ -240,7 +240,10 @@ data class PatchForgeUiState(
     val githubSyncState: GitHubSyncUiState = GitHubSyncUiState(),
 
     // Stage 19: Automated Performance Diagnostic & Compose Stability Auditor
-    val performanceAuditState: PerformanceAuditUiState = PerformanceAuditUiState()
+    val performanceAuditState: PerformanceAuditUiState = PerformanceAuditUiState(),
+
+    // Stage 21: Pro Multi-Tab Auto-Save & Session Persistence
+    val lastAutoSavedLabel: String? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

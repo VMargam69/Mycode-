@@ -32,6 +32,7 @@ data class IdeSettingsSnapshot(
     val guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     val showStepByStepTips: Boolean = true,
     val confirmBeforeExit: Boolean = true,
+    val restoreLastSessionOnStartup: Boolean = true,
     // Editor
     val autosaveEnabled: Boolean = true,
     val autosaveDelayMs: Long = 1500L,

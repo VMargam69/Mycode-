@@ -76,7 +76,9 @@ data class OpenEditorTab(
     val tabKind: EditorTabKind = EditorTabKind.CODE,
     val terminalSessionId: String? = null,
     val manualGrammarModeId: String? = null,
-    val isLanguageOverridden: Boolean = false
+    val isLanguageOverridden: Boolean = false,
+    val cursorLine: Int = 1,
+    val cursorColumn: Int = 1
 ) {
     val isDirty: Boolean
         get() = tabKind == EditorTabKind.CODE && content != savedContent

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
@@ -203,6 +204,39 @@ fun SettingsHubSheet(
                     testTag = "settings_toggle_autosave",
                     onCheckedChange = { onUpdateSettings(settings.copy(autosaveEnabled = it)) }
                 )
+                Column(
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_AUTOSAVE_DELAY_LABEL, lang),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            500L to "0.5s",
+                            1500L to "1.5s",
+                            3000L to "3s",
+                            5000L to "5s"
+                        ).forEach { (delayMs, label) ->
+                            FilterChip(
+                                selected = settings.autosaveDelayMs == delayMs,
+                                enabled = settings.autosaveEnabled,
+                                onClick = { onUpdateSettings(settings.copy(autosaveDelayMs = delayMs)) },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_autosave_delay_$delayMs")
+                            )
+                        }
+                    }
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.SETTINGS_AUTOSAVE_APP_SWITCH_SUB, lang),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
                     title = IdeUiStrings.text(IdeStrKey.SETTINGS_FORMAT_ON_SAVE_TITLE, lang),
@@ -424,6 +458,14 @@ fun SettingsHubSheet(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
+                    title = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_SESSION_TITLE, lang),
+                    subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_RESTORE_SESSION_SUB, lang),
+                    checked = settings.restoreLastSessionOnStartup,
+                    testTag = "settings_toggle_restore_session",
+                    onCheckedChange = { onUpdateSettings(settings.copy(restoreLastSessionOnStartup = it)) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsToggleRow(
                     title = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_EXIT_TITLE, lang),
                     subtitle = IdeUiStrings.text(IdeStrKey.SETTINGS_CONFIRM_EXIT_SUB, lang),
                     checked = settings.confirmBeforeExit,
@@ -438,6 +480,33 @@ fun SettingsHubSheet(
                     testTag = "settings_toggle_tips",
                     onCheckedChange = { onUpdateSettings(settings.copy(showStepByStepTips = it)) }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_SYSTEM_FILES_TITLE, lang),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.SETTINGS_SYSTEM_FILES_SUB, lang),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier

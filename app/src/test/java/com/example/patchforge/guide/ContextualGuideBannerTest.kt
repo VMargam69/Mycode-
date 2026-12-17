@@ -63,7 +63,7 @@ class ContextualGuideBannerTest {
 
     @Test
     fun stage15GuidesAndCommandPaletteEntriesAreRegistered() {
-        assertEquals(40, StepByStepGuideCatalog.allGuides().size)
+        assertEquals(41, StepByStepGuideCatalog.allGuides().size)
         val guidedWizardGuide = StepByStepGuideCatalog.getGuide(GuideScreenId.GUIDED_TEST_APK_WIZARD)
         val composeGuide = StepByStepGuideCatalog.getGuide(GuideScreenId.COMPOSE_WIREFRAME_PREVIEW)
         assertEquals(4, guidedWizardGuide.steps.size)

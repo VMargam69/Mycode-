@@ -32,6 +32,7 @@ enum class CursorDirection {
 sealed interface EditorCommand {
     data class InsertSymbol(val text: String) : EditorCommand
     data class JumpToLine(val line1Based: Int) : EditorCommand
+    data class RestoreCursor(val line1Based: Int, val col1Based: Int) : EditorCommand
     data class MoveCursor(val direction: CursorDirection, val extendSelection: Boolean) : EditorCommand
     data object ClearSelection : EditorCommand
     data object HideKeyboard : EditorCommand
@@ -69,7 +70,9 @@ fun SoraEditorHost(
     editorFontSizeSp: Int = 14,
     tabSize: Int = 4,
     showSpaces: Boolean = false,
-    showIndentGuides: Boolean = true
+    showIndentGuides: Boolean = true,
+    initialCursorLine: Int = 1,
+    initialCursorColumn: Int = 1
 ) {
     val context = LocalContext.current
     val jetBrainsMono = remember(context) {
@@ -176,13 +179,21 @@ fun SoraEditorHost(
                 if (prevTextRef !== content && codeEditor.text.toString() != content) {
                     codeEditor.setText(content)
                 }
+                val total = max(1, codeEditor.lineCount)
+                val targetLine = (initialCursorLine - 1).coerceIn(0, total - 1)
+                val maxCol = max(0, codeEditor.text.getColumnCount(targetLine))
+                val targetCol = (initialCursorColumn - 1).coerceIn(0, maxCol)
+                if (targetLine > 0 || targetCol > 0) {
+                    codeEditor.setSelection(targetLine, targetCol)
+                    codeEditor.ensurePositionVisible(targetLine, targetCol)
+                }
                 lastSyncedState[0] = filePath
                 lastSyncedState[1] = contentVersionToken
                 lastSyncedState[2] = content
                 latestOnCursorChanged(
                     codeEditor.cursor.leftLine + 1,
                     codeEditor.cursor.leftColumn + 1,
-                    max(1, codeEditor.lineCount)
+                    total
                 )
             } finally {
                 isProgrammaticSync[0] = false
@@ -207,6 +218,15 @@ fun SoraEditorHost(
                     editor.setSelection(targetIdx, 0)
                     editor.ensurePositionVisible(targetIdx, 0)
                     latestOnCursorChanged(targetIdx + 1, 1, total)
+                }
+                is EditorCommand.RestoreCursor -> {
+                    val total = max(1, editor.lineCount)
+                    val targetLine = (cmd.line1Based - 1).coerceIn(0, total - 1)
+                    val maxCol = max(0, editor.text.getColumnCount(targetLine))
+                    val targetCol = (cmd.col1Based - 1).coerceIn(0, maxCol)
+                    editor.setSelection(targetLine, targetCol)
+                    editor.ensurePositionVisible(targetLine, targetCol)
+                    latestOnCursorChanged(targetLine + 1, targetCol + 1, total)
                 }
                 is EditorCommand.MoveCursor -> {
                     moveEditorCursor(editor, cmd.direction, cmd.extendSelection)

@@ -95,7 +95,12 @@ import com.example.patchforge.security.AppLockTimeout
 import com.example.patchforge.settings.IdeSettingsBackupManager
 import com.example.patchforge.settings.IdeSettingsImportResult
 import com.example.patchforge.settings.IdeSettingsSnapshot
+import com.example.patchforge.session.SessionTabSnapshot
+import com.example.patchforge.session.WorkspaceSessionSnapshot
+import com.example.patchforge.session.WorkspaceSessionStore
 import com.example.patchforge.theme.CodeForgeThemePresets
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.smarteditor.DetectedColorChip
 import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
 import com.example.patchforge.smarteditor.EmmetExpander
@@ -182,6 +187,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,6 +208,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     private val workspacesRoot: File = File(application.filesDir, "workspaces")
     private val undoCacheRoot: File = File(application.filesDir, "undo_cache")
+    private val sessionStore = WorkspaceSessionStore(File(application.filesDir, "session"))
     private val toolchainManager = ToolchainManager(File(application.filesDir, "toolchains"))
     private val workflowPackManager = WorkflowPackManager(File(application.filesDir, "workflow_packs"))
     private val externalPluginInstaller = ExternalPluginInstaller(File(application.filesDir, "plugins"))
@@ -258,6 +265,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val directBuildPipeline = DirectLightweightBuildPipeline()
     private var projectSearchJob: Job? = null
     private var autosaveJob: Job? = null
+    private var draftBufferJob: Job? = null
+    private var sessionPersistJob: Job? = null
+    private var autosaveLabelJob: Job? = null
+    @Volatile
+    private var isSessionRestoredOrInitialized: Boolean = false
     private var logcatJob: Job? = null
     @Volatile
     private var logcatProcess: java.lang.Process? = null
@@ -492,13 +504,39 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val starterDir = withContext(Dispatchers.IO) {
                 ZipWorkspaceManager.ensureStarterWorkspace(workspacesRoot)
             }
+            val savedSettingsJson = withContext(Dispatchers.IO) {
+                prefsStore.ideSettingsJsonFlow.firstOrNull()
+            }
+            val effectiveSettings = savedSettingsJson
+                ?.takeIf { it.isNotBlank() }
+                ?.let { IdeSettingsBackupManager.importFromJson(it) }
+                ?.let { (it as? IdeSettingsImportResult.Success)?.snapshot }
+                ?: IdeSettingsSnapshot.DEFAULT
+
             val allProjects = scanWorkspaces()
-            val target = allProjects.firstOrNull { it.rootPath == starterDir.absolutePath }
-                ?: allProjects.firstOrNull()
-            if (target != null) {
-                loadProject(target, openDefaultFile = true)
+            val snapshot = if (effectiveSettings.restoreLastSessionOnStartup) {
+                withContext(Dispatchers.IO) { sessionStore.loadSnapshot() }
             } else {
-                _uiState.update { it.copy(isLoading = false) }
+                null
+            }
+            val restoredProject = snapshot?.let { snap ->
+                allProjects.firstOrNull { it.rootPath == snap.activeProjectRootPath }
+            }
+            if (restoredProject != null) {
+                loadProjectInternal(restoredProject, openDefaultFile = false)
+                restoreSessionIntoCurrentProject(restoredProject, snapshot)
+                isSessionRestoredOrInitialized = true
+                scheduleSessionPersist(immediate = false)
+            } else {
+                val target = allProjects.firstOrNull { it.rootPath == starterDir.absolutePath }
+                    ?: allProjects.firstOrNull()
+                if (target != null) {
+                    loadProjectInternal(target, openDefaultFile = true)
+                } else {
+                    _uiState.update { it.copy(isLoading = false) }
+                }
+                isSessionRestoredOrInitialized = true
+                scheduleSessionPersist(immediate = false)
             }
         }
     }
@@ -534,73 +572,194 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun loadProject(project: WorkspaceProject, openDefaultFile: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val root = File(project.rootPath)
-            val (tree, allPaths, projects) = withContext(Dispatchers.IO) {
-                undoManager.bindWorkspaceCacheDir(File(undoCacheRoot, project.id))
-                val t = ZipWorkspaceManager.scanFileTree(root)
-                val p = ZipWorkspaceManager.listAllRelativeFilePaths(root)
-                val list = scanWorkspaces()
-                Triple(t, p, list)
-            }
+            flushDirtyTabsBeforeSwitchOrExit(saveIfAutosaveEnabled = _uiState.value.ideSettings.autosaveEnabled)
+            loadProjectInternal(project, openDefaultFile)
+            scheduleSessionPersist(immediate = true)
+        }
+    }
 
-            val defaultExpanded = LinkedHashSet<String>()
-            for (path in allPaths.take(40)) {
-                var slash = path.indexOf('/')
-                while (slash > 0) {
-                    defaultExpanded.add(path.substring(0, slash))
-                    slash = path.indexOf('/', slash + 1)
+    private suspend fun loadProjectInternal(project: WorkspaceProject, openDefaultFile: Boolean = false) {
+        _uiState.update { it.copy(isLoading = true) }
+        val root = File(project.rootPath)
+        val (tree, allPaths, projects) = withContext(Dispatchers.IO) {
+            undoManager.bindWorkspaceCacheDir(File(undoCacheRoot, project.id))
+            val t = ZipWorkspaceManager.scanFileTree(root)
+            val p = ZipWorkspaceManager.listAllRelativeFilePaths(root)
+            val list = scanWorkspaces()
+            Triple(t, p, list)
+        }
+
+        val defaultExpanded = LinkedHashSet<String>()
+        for (path in allPaths.take(40)) {
+            var slash = path.indexOf('/')
+            while (slash > 0) {
+                defaultExpanded.add(path.substring(0, slash))
+                slash = path.indexOf('/', slash + 1)
+            }
+        }
+        val flat = withContext(Dispatchers.Default) {
+            FileTreeFlattener.flatten(tree, defaultExpanded)
+        }
+
+        val (projGhCfg, history) = withContext(Dispatchers.IO) {
+            GitHubCiManager.loadProjectConfig(root) to buildHistoryStore.loadHistory(project.id)
+        }
+
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                activeProject = project.copy(fileCount = allPaths.size),
+                projects = projects,
+                fileTree = tree,
+                flatFileNodes = flat,
+                allRelativeFilePaths = allPaths,
+                expandedFolders = defaultExpanded,
+                openTabs = emptyList(),
+                activeTabPath = null,
+                chunks = emptyList(),
+                evaluations = emptyMap(),
+                overlapWarnings = emptyList(),
+                canUndo = false,
+                canRedo = false,
+                undoCount = 0,
+                redoCount = 0,
+                projectGitHubConfig = projGhCfg,
+                buildHistory = history,
+                recentFilePaths = emptyList(),
+                projectSearchQuery = "",
+                projectReplaceQuery = "",
+                projectSearchResult = ProjectSearchResult()
+            )
+        }
+        recordOpenedProjectInRecents(project.copy(fileCount = allPaths.size))
+
+        refreshReleaseInfo()
+        refreshDirectBuildEligibility()
+        loadGitHubSyncBindingForActiveProject()
+        _uiState.update { it.copy(performanceAuditState = PerformanceAuditUiState()) }
+
+        if (openDefaultFile) {
+            val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
+                ?: allPaths.firstOrNull { it.endsWith(".kt") || it.endsWith(".cpp") || it.endsWith(".java") }
+                ?: allPaths.firstOrNull()
+            if (preferred != null) {
+                openFile(preferred)
+            }
+        }
+    }
+
+    private suspend fun restoreSessionIntoCurrentProject(
+        project: WorkspaceProject,
+        snapshot: WorkspaceSessionSnapshot
+    ) {
+        val root = File(project.rootPath)
+        val restoredTabs = withContext(Dispatchers.IO) {
+            val list = mutableListOf<OpenEditorTab>()
+            val activeDraftKeys = HashSet<String>()
+            for (tabSnap in snapshot.openTabs) {
+                when {
+                    tabSnap.isWelcomeTab -> {
+                        list.add(
+                            OpenEditorTab(
+                                relativePath = tabSnap.relativePath,
+                                fileName = tabSnap.fileName.ifBlank { "Welcome" },
+                                language = CodeLanguage.PLAIN,
+                                content = "",
+                                savedContent = "",
+                                tabKind = EditorTabKind.WELCOME,
+                                isPinned = tabSnap.isPinned
+                            )
+                        )
+                    }
+                    tabSnap.isTerminalTab -> {
+                        // Terminal sessions cannot survive process death; skip stale process handles cleanly.
+                    }
+                    else -> {
+                        val targetFile = File(root, tabSnap.relativePath)
+                        if (!targetFile.exists() || !targetFile.isFile) continue
+                        val diskText = runCatching {
+                            ZipWorkspaceManager.readFileUtf8(root, tabSnap.relativePath)
+                        }.getOrNull() ?: continue
+                        val draftText = if (tabSnap.isDirty && tabSnap.draftKey != null) {
+                            sessionStore.readDraft(tabSnap.draftKey)?.also {
+                                activeDraftKeys.add(tabSnap.draftKey)
+                            }
+                        } else {
+                            null
+                        }
+                        val effectiveContent = draftText ?: diskText
+                        val fileName = tabSnap.fileName.ifBlank { tabSnap.relativePath.substringAfterLast('/') }
+                        val resolvedLanguage = if (tabSnap.isLanguageOverridden && tabSnap.manualGrammarModeId == null) {
+                            CodeLanguage.fromFileName(fileName)
+                        } else {
+                            CodeLanguageDetector.detect(code = effectiveContent, filePath = fileName)
+                        }
+                        list.add(
+                            OpenEditorTab(
+                                relativePath = tabSnap.relativePath,
+                                fileName = fileName,
+                                language = resolvedLanguage,
+                                content = effectiveContent,
+                                savedContent = diskText,
+                                versionToken = nextVersionToken(),
+                                isPinned = tabSnap.isPinned,
+                                isReadOnly = tabSnap.isReadOnly,
+                                tabKind = EditorTabKind.CODE,
+                                manualGrammarModeId = tabSnap.manualGrammarModeId,
+                                isLanguageOverridden = tabSnap.isLanguageOverridden,
+                                cursorLine = tabSnap.cursorLine.coerceAtLeast(1),
+                                cursorColumn = tabSnap.cursorColumn.coerceAtLeast(1)
+                            )
+                        )
+                    }
                 }
             }
-            val flat = withContext(Dispatchers.Default) {
-                FileTreeFlattener.flatten(tree, defaultExpanded)
-            }
+            sessionStore.pruneUnusedDrafts(activeDraftKeys)
+            list
+        }
 
-            val (projGhCfg, history) = withContext(Dispatchers.IO) {
-                GitHubCiManager.loadProjectConfig(root) to buildHistoryStore.loadHistory(project.id)
+        if (restoredTabs.isEmpty()) {
+            val allPaths = _uiState.value.allRelativeFilePaths
+            val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
+                ?: allPaths.firstOrNull { it.endsWith(".kt") || it.endsWith(".cpp") || it.endsWith(".java") }
+                ?: allPaths.firstOrNull()
+            if (preferred != null) {
+                openFile(preferred)
+            } else {
+                openWelcomeTab()
             }
+            return
+        }
 
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    activeProject = project.copy(fileCount = allPaths.size),
-                    projects = projects,
-                    fileTree = tree,
-                    flatFileNodes = flat,
-                    allRelativeFilePaths = allPaths,
-                    expandedFolders = defaultExpanded,
-                    openTabs = emptyList(),
-                    activeTabPath = null,
-                    chunks = emptyList(),
-                    evaluations = emptyMap(),
-                    overlapWarnings = emptyList(),
-                    canUndo = false,
-                    canRedo = false,
-                    undoCount = 0,
-                    redoCount = 0,
-                    projectGitHubConfig = projGhCfg,
-                    buildHistory = history,
-                    recentFilePaths = emptyList(),
-                    projectSearchQuery = "",
-                    projectReplaceQuery = "",
-                    projectSearchResult = ProjectSearchResult()
-                )
-            }
-            recordOpenedProjectInRecents(project.copy(fileCount = allPaths.size))
+        val currentExpanded = if (snapshot.expandedFolderPaths.isNotEmpty()) {
+            snapshot.expandedFolderPaths
+        } else {
+            _uiState.value.expandedFolders
+        }
+        val flat = withContext(Dispatchers.Default) {
+            FileTreeFlattener.flatten(_uiState.value.fileTree, currentExpanded)
+        }
+        val targetActivePath = snapshot.activeTabPath
+            ?.takeIf { candidate -> restoredTabs.any { it.relativePath == candidate } }
+            ?: restoredTabs.lastOrNull()?.relativePath
+        val activeTab = restoredTabs.firstOrNull { it.relativePath == targetActivePath }
+        val activeLineCount = activeTab?.let { max(1, it.content.count { ch -> ch == '\n' } + 1) } ?: 1
 
-            refreshReleaseInfo()
-            refreshDirectBuildEligibility()
-            loadGitHubSyncBindingForActiveProject()
-            _uiState.update { it.copy(performanceAuditState = PerformanceAuditUiState()) }
-
-            if (openDefaultFile) {
-                val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
-                    ?: allPaths.firstOrNull { it.endsWith(".kt") || it.endsWith(".cpp") || it.endsWith(".java") }
-                    ?: allPaths.firstOrNull()
-                if (preferred != null) {
-                    openFile(preferred)
-                }
-            }
+        _uiState.update { state ->
+            state.copy(
+                openTabs = restoredTabs,
+                activeTabPath = targetActivePath,
+                expandedFolders = currentExpanded,
+                flatFileNodes = flat,
+                cursorLine = activeTab?.cursorLine ?: 1,
+                cursorColumn = activeTab?.cursorColumn ?: 1,
+                totalLines = activeLineCount,
+                largeFileFastMode = activeLineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD
+            )
+        }
+        if (activeTab != null && activeTab.tabKind == EditorTabKind.CODE) {
+            delay(80L)
+            _editorCommands.tryEmit(EditorCommand.RestoreCursor(activeTab.cursorLine, activeTab.cursorColumn))
         }
     }
 
@@ -676,6 +835,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 FileTreeFlattener.flatten(current.fileTree, next)
             }
             _uiState.update { it.copy(expandedFolders = next, flatFileNodes = flat) }
+            scheduleSessionPersist(immediate = false)
         }
     }
 
@@ -687,21 +847,30 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 FileTreeFlattener.flatten(current.fileTree, emptySet)
             }
             _uiState.update { it.copy(expandedFolders = emptySet, flatFileNodes = flat) }
+            scheduleSessionPersist(immediate = false)
         }
     }
 
     fun openFile(relativePath: String, jumpToLineAfterOpen: Int? = null) {
-        val existing = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
+        val currentState = _uiState.value
+        val prevActivePath = currentState.activeTabPath
+        if (prevActivePath != null && prevActivePath != relativePath) {
+            flushOutgoingTabOnSwitch(prevActivePath)
+        }
+        val existing = currentState.openTabs.firstOrNull { it.relativePath == relativePath }
         if (existing != null) {
             val lineCount = max(1, existing.content.count { it == '\n' } + 1)
             _uiState.update {
                 it.copy(
                     activeTabPath = relativePath,
+                    cursorLine = existing.cursorLine,
+                    cursorColumn = existing.cursorColumn,
                     totalLines = lineCount,
                     largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
                     recentFilePaths = pushRecentFile(it.recentFilePaths, relativePath)
                 )
             }
+            scheduleSessionPersist(immediate = false)
             if (jumpToLineAfterOpen != null) {
                 viewModelScope.launch {
                     delay(60L)
@@ -710,7 +879,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
-        val project = _uiState.value.activeProject ?: return
+        val project = currentState.activeProject ?: return
         viewModelScope.launch {
             val content = withContext(Dispatchers.IO) {
                 runCatching { ZipWorkspaceManager.readFileUtf8(File(project.rootPath), relativePath) }
@@ -730,12 +899,15 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 state.copy(
                     openTabs = state.openTabs + tab,
                     activeTabPath = relativePath,
+                    cursorLine = 1,
+                    cursorColumn = 1,
                     totalLines = lineCount,
                     largeFileFastMode = lineCount > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
                     recentFilePaths = pushRecentFile(state.recentFilePaths, relativePath)
                 )
             }
             recordPersistedRecentFile(project, relativePath)
+            scheduleSessionPersist(immediate = false)
             if (jumpToLineAfterOpen != null) {
                 delay(120L)
                 jumpToLine(jumpToLineAfterOpen)
@@ -760,23 +932,38 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectTab(relativePath: String) {
-        val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath } ?: return
+        val currentState = _uiState.value
+        val prevActivePath = currentState.activeTabPath
+        if (prevActivePath != null && prevActivePath != relativePath) {
+            flushOutgoingTabOnSwitch(prevActivePath)
+        }
+        val tab = currentState.openTabs.firstOrNull { it.relativePath == relativePath } ?: return
         val lines = max(1, tab.content.count { ch -> ch == '\n' } + 1)
         _uiState.update {
             it.copy(
                 activeTabPath = relativePath,
+                cursorLine = tab.cursorLine,
+                cursorColumn = tab.cursorColumn,
                 totalLines = lines,
                 largeFileFastMode = lines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD,
                 recentFilePaths = pushRecentFile(it.recentFilePaths, relativePath)
             )
         }
+        scheduleSessionPersist(immediate = false)
     }
 
     fun closeTab(relativePath: String) {
-        val closingTab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
+        val currentState = _uiState.value
+        val closingTab = currentState.openTabs.firstOrNull { it.relativePath == relativePath }
         val termId = closingTab?.terminalSessionId
         if (termId != null) {
             terminalSessionManager.closeSession(termId)
+        }
+        val projectRoot = currentState.activeProject?.rootPath
+        if (projectRoot != null && closingTab?.tabKind == EditorTabKind.CODE) {
+            viewModelScope.launch(Dispatchers.IO) {
+                sessionStore.deleteDraftForTab(projectRoot, relativePath)
+            }
         }
         _uiState.update { state ->
             val remaining = state.openTabs.filterNot { it.relativePath == relativePath }
@@ -785,32 +972,57 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 state.activeTabPath
             }
+            val nextTab = remaining.firstOrNull { it.relativePath == nextActive }
             val updatedSessions = if (termId != null) state.terminalSessions - termId else state.terminalSessions
             state.copy(
                 openTabs = remaining,
                 activeTabPath = nextActive,
+                cursorLine = nextTab?.cursorLine ?: 1,
+                cursorColumn = nextTab?.cursorColumn ?: 1,
                 terminalSessions = updatedSessions
             )
         }
+        scheduleSessionPersist(immediate = true)
     }
 
     fun onEditorContentEdited(newContent: String) {
-        val activePath = _uiState.value.activeTabPath ?: return
+        val stateBefore = _uiState.value
+        val activePath = stateBefore.activeTabPath ?: return
         _uiState.update { state ->
             val updatedTabs = state.openTabs.map { tab ->
                 if (tab.relativePath == activePath) tab.copy(content = newContent) else tab
             }
-            state.copy(openTabs = updatedTabs)
+            state.copy(
+                openTabs = updatedTabs,
+                lastAutoSavedLabel = null
+            )
         }
-        if (_uiState.value.chunks.isNotEmpty()) {
+        if (stateBefore.chunks.isNotEmpty()) {
             scheduleDebouncedChunkEvaluation()
         }
         scheduleSmartExtrasRefresh()
-        val projectRoot = _uiState.value.activeProject?.rootPath?.let { File(it) }
+        val projectRoot = stateBefore.activeProject?.rootPath?.let { File(it) }
         if (projectRoot != null) {
             lspClientManager.notifyDocumentChanged(File(projectRoot, activePath), newContent)
+            scheduleDraftBufferWrite(projectRoot.absolutePath, activePath, newContent)
         }
         scheduleAutosaveIfEnabled(activePath)
+    }
+
+    private fun scheduleDraftBufferWrite(projectRootPath: String, relativePath: String, content: String) {
+        val tab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath } ?: return
+        if (tab.tabKind != EditorTabKind.CODE || tab.remoteOrigin != null || tab.remoteServerOrigin != null) return
+        draftBufferJob?.cancel()
+        draftBufferJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(350L)
+            val latestTab = _uiState.value.openTabs.firstOrNull { it.relativePath == relativePath }
+            if (latestTab != null && latestTab.isDirty) {
+                sessionStore.writeDraft(projectRootPath, relativePath, latestTab.content)
+            } else {
+                sessionStore.deleteDraftForTab(projectRootPath, relativePath)
+            }
+            persistSessionSnapshotNow()
+        }
     }
 
     private fun scheduleAutosaveIfEnabled(targetPath: String) {
@@ -823,27 +1035,63 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
         autosaveJob = viewModelScope.launch {
             delay(settings.autosaveDelayMs)
-            val currentTab = _uiState.value.openTabs.firstOrNull { it.relativePath == targetPath }
-            if (currentTab != null && currentTab.isDirty && !currentTab.isReadOnly &&
-                currentTab.remoteOrigin == null && currentTab.remoteServerOrigin == null &&
-                _uiState.value.activeTabPath == targetPath
-            ) {
-                saveActiveFile(silent = true)
+            saveTabByPathInternal(
+                relativePath = targetPath,
+                silent = true,
+                allowFormatOnSave = false
+            )
+        }
+    }
+
+    private fun flushOutgoingTabOnSwitch(outgoingPath: String) {
+        val state = _uiState.value
+        val tab = state.openTabs.firstOrNull { it.relativePath == outgoingPath } ?: return
+        if (!tab.isDirty || tab.tabKind != EditorTabKind.CODE || tab.isReadOnly ||
+            tab.remoteOrigin != null || tab.remoteServerOrigin != null
+        ) {
+            return
+        }
+        val projectRoot = state.activeProject?.rootPath ?: return
+        viewModelScope.launch {
+            if (_uiState.value.ideSettings.autosaveEnabled) {
+                saveTabByPathInternal(outgoingPath, silent = true, allowFormatOnSave = true)
+            } else {
+                withContext(Dispatchers.IO) {
+                    sessionStore.writeDraft(projectRoot, outgoingPath, tab.content)
+                }
+                persistSessionSnapshotNow()
             }
         }
     }
 
     fun onCursorChanged(line1Based: Int, col1Based: Int, totalLines: Int) {
+        val safeLine = line1Based.coerceAtLeast(1)
+        val safeCol = col1Based.coerceAtLeast(1)
         _uiState.update { state ->
             val autoFast = if (totalLines > LARGE_FILE_FAST_MODE_LINE_THRESHOLD) true else state.largeFileFastMode
+            val activePath = state.activeTabPath
+            val activeTab = state.openTabs.firstOrNull { it.relativePath == activePath }
+            val updatedTabs = if (activeTab != null &&
+                (activeTab.cursorLine != safeLine || activeTab.cursorColumn != safeCol)
+            ) {
+                state.openTabs.map { t ->
+                    if (t.relativePath == activePath) {
+                        t.copy(cursorLine = safeLine, cursorColumn = safeCol)
+                    } else t
+                }
+            } else {
+                state.openTabs
+            }
             state.copy(
-                cursorLine = line1Based,
-                cursorColumn = col1Based,
+                openTabs = updatedTabs,
+                cursorLine = safeLine,
+                cursorColumn = safeCol,
                 totalLines = totalLines,
                 largeFileFastMode = autoFast
             )
         }
         scheduleSmartExtrasRefresh()
+        scheduleSessionPersist(immediate = false)
     }
 
     fun toggleLargeFileFastMode() {
@@ -869,53 +1117,105 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             handleSaveRemoteServerTab(tab)
             return
         }
-        val project = _uiState.value.activeProject ?: return
-        val shouldFormat = _uiState.value.ideSettings.formatOnSave && !tab.isReadOnly && tab.tabKind == EditorTabKind.CODE
-        val contentToSave = if (shouldFormat) {
-            runCatching { SmartColorFormatter.formatCodeIndentation(tab.content, tab.language) }
-                .getOrDefault(tab.content)
-        } else {
-            tab.content
-        }
-        val didFormat = contentToSave != tab.content
         viewModelScope.launch {
-            val root = File(project.rootPath)
-            withContext(Dispatchers.IO) {
-                undoManager.applyBatch(
-                    label = if (didFormat) "Format & Save ${tab.fileName}" else "Edit ${tab.fileName}",
-                    mutations = mapOf(tab.relativePath to contentToSave),
-                    readFileOrNull = { p ->
-                        runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
-                    },
-                    writeFileAtomic = { p, c ->
-                        ZipWorkspaceManager.writeFileAtomic(root, p, c)
-                    }
-                )
+            saveTabByPathInternal(
+                relativePath = tab.relativePath,
+                silent = silent,
+                allowFormatOnSave = true
+            )
+        }
+    }
+
+    fun saveTabByPath(relativePath: String, silent: Boolean = true) {
+        viewModelScope.launch {
+            saveTabByPathInternal(
+                relativePath = relativePath,
+                silent = silent,
+                allowFormatOnSave = !silent
+            )
+        }
+    }
+
+    private suspend fun saveTabByPathInternal(
+        relativePath: String,
+        silent: Boolean,
+        allowFormatOnSave: Boolean
+    ): Boolean {
+        val stateBefore = _uiState.value
+        val tab = stateBefore.openTabs.firstOrNull { it.relativePath == relativePath } ?: return false
+        if (!tab.isDirty || tab.tabKind != EditorTabKind.CODE) return false
+        if (tab.remoteOrigin != null || tab.remoteServerOrigin != null) return false
+        if (tab.isReadOnly) {
+            if (!silent) {
+                showMessage("File is Read-Only — disable Read-Only in File Actions to save.")
             }
-            _uiState.update { state ->
-                state.copy(
-                    openTabs = state.openTabs.map { t ->
-                        if (t.relativePath == tab.relativePath) {
+            return false
+        }
+        val project = stateBefore.activeProject ?: return false
+        val snapshotContent = tab.content
+        val shouldFormat = allowFormatOnSave && stateBefore.ideSettings.formatOnSave
+        val contentToSave = if (shouldFormat) {
+            runCatching { SmartColorFormatter.formatCodeIndentation(snapshotContent, tab.language) }
+                .getOrDefault(snapshotContent)
+        } else {
+            snapshotContent
+        }
+        val didFormat = contentToSave != snapshotContent
+        val root = File(project.rootPath)
+        withContext(Dispatchers.IO) {
+            undoManager.applyBatch(
+                label = if (didFormat) "Format & Save ${tab.fileName}" else "Edit ${tab.fileName}",
+                mutations = mapOf(tab.relativePath to contentToSave),
+                readFileOrNull = { p ->
+                    runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
+                },
+                writeFileAtomic = { p, c ->
+                    ZipWorkspaceManager.writeFileAtomic(root, p, c)
+                }
+            )
+            sessionStore.deleteDraftForTab(project.rootPath, tab.relativePath)
+        }
+        val savedBadge = IdeUiStrings.text(IdeStrKey.AUTOSAVE_BADGE_SAVED, _uiState.value.guideLanguage)
+        _uiState.update { state ->
+            state.copy(
+                openTabs = state.openTabs.map { t ->
+                    if (t.relativePath == tab.relativePath) {
+                        if (t.content == snapshotContent) {
                             t.copy(
                                 content = contentToSave,
                                 savedContent = contentToSave,
                                 versionToken = if (didFormat) nextVersionToken() else t.versionToken
                             )
-                        } else t
-                    },
-                    canUndo = undoManager.canUndo,
-                    canRedo = undoManager.canRedo,
-                    undoCount = undoManager.undoCount,
-                    redoCount = undoManager.redoCount
-                )
-            }
-            refreshReleaseInfo()
-            if (_uiState.value.chunks.isNotEmpty()) {
-                evaluateAllChunks()
-            }
-            if (!silent) {
-                showMessage(if (didFormat) "Formatted & saved ${tab.fileName}" else "Saved ${tab.fileName}")
-            }
+                        } else {
+                            // User typed new edits while IO save was running: preserve new edits & keep dirty
+                            t.copy(savedContent = contentToSave)
+                        }
+                    } else t
+                },
+                canUndo = undoManager.canUndo,
+                canRedo = undoManager.canRedo,
+                undoCount = undoManager.undoCount,
+                redoCount = undoManager.redoCount,
+                lastAutoSavedLabel = savedBadge
+            )
+        }
+        showAutoSaveBadgeBriefly()
+        refreshReleaseInfo()
+        if (_uiState.value.chunks.isNotEmpty()) {
+            evaluateAllChunks()
+        }
+        scheduleSessionPersist(immediate = false)
+        if (!silent) {
+            showMessage(if (didFormat) "Formatted & saved ${tab.fileName}" else "Saved ${tab.fileName}")
+        }
+        return true
+    }
+
+    private fun showAutoSaveBadgeBriefly() {
+        autosaveLabelJob?.cancel()
+        autosaveLabelJob = viewModelScope.launch {
+            delay(4500L)
+            _uiState.update { it.copy(lastAutoSavedLabel = null) }
         }
     }
 
@@ -923,21 +1223,31 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val project = state.activeProject ?: return
         // Strictly isolate remote GitHub virtual tabs from local workspace disk files
-        val dirty = state.openTabs.filter { it.isDirty && !it.isRemoteGitHubTab }
+        val dirty = state.openTabs.filter {
+            it.isDirty && it.tabKind == EditorTabKind.CODE && !it.isReadOnly &&
+                !it.isRemoteGitHubTab && !it.isRemoteServerTab
+        }
         if (dirty.isEmpty()) return
         val root = File(project.rootPath)
+        val snapshotMap = dirty.associate { it.relativePath to it.content }
         withContext(Dispatchers.IO) {
             for (tab in dirty) {
                 ZipWorkspaceManager.writeFileAtomic(root, tab.relativePath, tab.content)
+                sessionStore.deleteDraftForTab(project.rootPath, tab.relativePath)
             }
         }
         _uiState.update { s ->
             s.copy(
                 openTabs = s.openTabs.map { tab ->
-                    if (!tab.isRemoteGitHubTab) tab.copy(savedContent = tab.content) else tab
-                }
+                    val written = snapshotMap[tab.relativePath]
+                    if (written != null) {
+                        tab.copy(savedContent = written)
+                    } else tab
+                },
+                lastAutoSavedLabel = IdeUiStrings.text(IdeStrKey.AUTOSAVE_BADGE_SAVED, s.guideLanguage)
             )
         }
+        showAutoSaveBadgeBriefly()
     }
 
     fun createNewFile(relativePath: String) {
@@ -1005,6 +1315,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 refreshFileTree()
+                scheduleSessionPersist(immediate = false)
                 showMessage("Renamed to $cleanNewName")
             } else {
                 showMessage("Rename failed")
@@ -1017,6 +1328,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val root = File(project.rootPath)
             val ok = withContext(Dispatchers.IO) {
+                sessionStore.deleteDraftForTab(root.absolutePath, relativePath)
                 runCatching { ZipWorkspaceManager.deletePath(root, relativePath) }.getOrDefault(false)
             }
             if (ok) {
@@ -1034,6 +1346,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     state.copy(openTabs = remaining, activeTabPath = nextActive)
                 }
                 refreshFileTree()
+                scheduleSessionPersist(immediate = true)
                 showMessage("Deleted $relativePath")
             }
         }
@@ -2849,6 +3162,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             state.copy(openTabs = TabManagerLogic.toggleReadOnly(state.openTabs, activePath))
         }
+        scheduleSessionPersist(immediate = false)
         val nowReadOnly = _uiState.value.activeTab?.isReadOnly == true
         showMessage(if (nowReadOnly) "Read-Only mode enabled" else "Editing unlocked")
     }
@@ -2858,6 +3172,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             state.copy(openTabs = TabManagerLogic.togglePin(state.openTabs, activePath))
         }
+        scheduleSessionPersist(immediate = false)
         val nowPinned = _uiState.value.activeTab?.isPinned == true
         showMessage(if (nowPinned) "Tab pinned (protected from bulk close)" else "Tab unpinned")
     }
@@ -2868,6 +3183,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val remaining = TabManagerLogic.closeOthers(state.openTabs, activePath)
             state.copy(openTabs = remaining)
         }
+        scheduleSessionPersist(immediate = true)
         showMessage("Closed other unpinned tabs")
     }
 
@@ -2877,6 +3193,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val remaining = TabManagerLogic.closeLeft(state.openTabs, activePath)
             state.copy(openTabs = remaining)
         }
+        scheduleSessionPersist(immediate = true)
         showMessage("Closed unpinned tabs to the left")
     }
 
@@ -2886,6 +3203,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             val remaining = TabManagerLogic.closeRight(state.openTabs, activePath)
             state.copy(openTabs = remaining)
         }
+        scheduleSessionPersist(immediate = true)
         showMessage("Closed unpinned tabs to the right")
     }
 
@@ -2904,6 +3222,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
             )
         }
+        scheduleSessionPersist(immediate = false)
         showMessage("Language mode switched to ${language.displayName}")
     }
 
@@ -2921,6 +3240,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
             )
         }
+        scheduleSessionPersist(immediate = false)
         showMessage("Language mode switched to ${spec.displayName} (Plugin)")
     }
 
@@ -2939,6 +3259,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
             )
         }
+        scheduleSessionPersist(immediate = false)
         showMessage("Language mode reset to Auto-Detect")
     }
 
@@ -5889,6 +6210,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 activeTabPath = welcomeKey
             )
         }
+        scheduleSessionPersist(immediate = false)
     }
 
     fun openRecentFileEntry(entry: RecentFileEntry) {
@@ -5903,9 +6225,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         viewModelScope.launch {
-            loadProject(targetProject, openDefaultFile = false)
-            delay(180L)
+            flushDirtyTabsBeforeSwitchOrExit(saveIfAutosaveEnabled = _uiState.value.ideSettings.autosaveEnabled)
+            loadProjectInternal(targetProject, openDefaultFile = false)
             openFile(entry.relativePath)
+            scheduleSessionPersist(immediate = true)
         }
     }
 
@@ -6167,6 +6490,28 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun onAppBackgrounded(isStop: Boolean) {
+        if (isStop) {
+            onAppEnteredBackground()
+        }
+        autosaveJob?.cancel()
+        draftBufferJob?.cancel()
+        sessionPersistJob?.cancel()
+        viewModelScope.launch {
+            flushDirtyTabsBeforeSwitchOrExit(saveIfAutosaveEnabled = _uiState.value.ideSettings.autosaveEnabled)
+            withContext(Dispatchers.IO) {
+                persistSessionSnapshotNow()
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        onAppResumedFromBackground()
+        viewModelScope.launch {
+            refreshCleanOpenTabsFromDisk()
+        }
+    }
+
     fun onAppEnteredBackground() {
         if (_uiState.value.appLockConfig.isEnabled && !_uiState.value.isAppLocked) {
             backgroundedAtEpochMs = System.currentTimeMillis()
@@ -6188,6 +6533,129 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
             }
         }
+    }
+
+    private suspend fun flushDirtyTabsBeforeSwitchOrExit(saveIfAutosaveEnabled: Boolean) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val localDirtyTabs = state.openTabs.filter {
+            it.isDirty && it.tabKind == EditorTabKind.CODE && !it.isReadOnly &&
+                it.remoteOrigin == null && it.remoteServerOrigin == null
+        }
+        if (localDirtyTabs.isEmpty()) return
+        if (saveIfAutosaveEnabled) {
+            saveAllDirtyTabsInternal()
+        } else {
+            withContext(Dispatchers.IO) {
+                for (tab in localDirtyTabs) {
+                    sessionStore.writeDraft(project.rootPath, tab.relativePath, tab.content)
+                }
+            }
+        }
+    }
+
+    private fun scheduleSessionPersist(immediate: Boolean) {
+        if (!isSessionRestoredOrInitialized) return
+        sessionPersistJob?.cancel()
+        sessionPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!immediate) {
+                delay(400L)
+            }
+            persistSessionSnapshotNow()
+        }
+    }
+
+    private fun persistSessionSnapshotNow() {
+        if (!isSessionRestoredOrInitialized) return
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val activeDraftKeys = HashSet<String>()
+        val tabSnapshots = state.openTabs.mapNotNull { tab ->
+            if (tab.remoteOrigin != null || tab.remoteServerOrigin != null) {
+                return@mapNotNull null
+            }
+            val draftKey = if (tab.isDirty && tab.tabKind == EditorTabKind.CODE) {
+                sessionStore.computeDraftKey(project.rootPath, tab.relativePath).also {
+                    activeDraftKeys.add(it)
+                }
+            } else {
+                null
+            }
+            SessionTabSnapshot(
+                relativePath = tab.relativePath,
+                fileName = tab.fileName,
+                cursorLine = tab.cursorLine.coerceAtLeast(1),
+                cursorColumn = tab.cursorColumn.coerceAtLeast(1),
+                isDirty = tab.isDirty,
+                isPinned = tab.isPinned,
+                isReadOnly = tab.isReadOnly,
+                isWelcomeTab = tab.isWelcomeTab,
+                isTerminalTab = tab.isTerminalTab,
+                manualGrammarModeId = tab.manualGrammarModeId,
+                isLanguageOverridden = tab.isLanguageOverridden,
+                draftKey = draftKey
+            )
+        }
+        val activePath = state.activeTabPath?.takeIf { ap ->
+            tabSnapshots.any { it.relativePath == ap }
+        } ?: tabSnapshots.lastOrNull()?.relativePath
+
+        val snapshot = WorkspaceSessionSnapshot(
+            schemaVersion = WorkspaceSessionSnapshot.CURRENT_SCHEMA_VERSION,
+            activeProjectRootPath = project.rootPath,
+            activeTabPath = activePath,
+            openTabs = tabSnapshots,
+            expandedFolderPaths = state.expandedFolders,
+            savedAtMs = System.currentTimeMillis()
+        )
+        runCatching {
+            sessionStore.saveSnapshot(snapshot)
+            sessionStore.pruneUnusedDrafts(activeDraftKeys)
+        }
+    }
+
+    private suspend fun refreshCleanOpenTabsFromDisk() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val root = File(project.rootPath)
+        val cleanLocalCodeTabs = state.openTabs.filter {
+            !it.isDirty && it.tabKind == EditorTabKind.CODE &&
+                it.remoteOrigin == null && it.remoteServerOrigin == null
+        }
+        if (cleanLocalCodeTabs.isEmpty()) {
+            refreshFileTree()
+            return
+        }
+        val diskUpdates = withContext(Dispatchers.IO) {
+            val map = HashMap<String, String>()
+            for (tab in cleanLocalCodeTabs) {
+                val file = File(root, tab.relativePath)
+                if (file.exists() && file.isFile) {
+                    val fresh = runCatching { ZipWorkspaceManager.readFileUtf8(root, tab.relativePath) }.getOrNull()
+                    if (fresh != null && fresh != tab.savedContent) {
+                        map[tab.relativePath] = fresh
+                    }
+                }
+            }
+            map
+        }
+        if (diskUpdates.isNotEmpty()) {
+            _uiState.update { s ->
+                s.copy(
+                    openTabs = s.openTabs.map { tab ->
+                        val updated = diskUpdates[tab.relativePath]
+                        if (updated != null && !tab.isDirty) {
+                            tab.copy(
+                                content = updated,
+                                savedContent = updated,
+                                versionToken = nextVersionToken()
+                            )
+                        } else tab
+                    }
+                )
+            }
+        }
+        refreshFileTree()
     }
 
     // ============================================================================================

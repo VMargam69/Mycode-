@@ -53,7 +53,8 @@ enum class GuideScreenId {
     THEME_STUDIO_AND_SETTINGS,
     DIRECT_OFFLINE_BUILD,
     GITHUB_SYNC_AND_PUSH,
-    PERFORMANCE_AUDIT
+    PERFORMANCE_AUDIT,
+    SESSION_AND_FILES_ACCESS
 }
 
 enum class BeginnerMilestone(
@@ -1372,6 +1373,36 @@ object StepByStepGuideCatalog {
                     "1-Tap Copy Audit Report for Gemini",
                     "ତଳ ବାର୍‌ରେ ଥିବା 'Copy for Gemini' ଦବାଇଲେ ସବୁ P0/P1/P2 ତ୍ରୁଟି File:Line ସହ ସଫା Markdown ରେ କପି ହୁଏ — କୌଣସି ପାସୱାର୍ଡ ବା ଟୋକେନ୍ କେବେ କପି ହୁଏ ନାହିଁ।",
                     "Tap 'Copy for Gemini' in the sticky bottom bar to copy a structured Markdown report with exact File:Line citations (always secret-scrubbed and non-destructive)."
+                )
+            )
+        ),
+        GuideScreenId.SESSION_AND_FILES_ACCESS to ScreenGuide(
+            screenId = GuideScreenId.SESSION_AND_FILES_ACCESS,
+            titleOdia = "ଅଟୋସେଭ୍, ସେସନ୍ ରିଷ୍ଟୋର୍ ଓ ଆଣ୍ଡ୍ରଏଡ୍ Files ସଂଯୋଗ",
+            titleEn = "Auto-Save, Session Restore & System Files Access (Open from)",
+            summaryOdia = "ଅଟୋସେଭ୍ ସମୟ (0.5s–5s) ସେଟ୍ କରନ୍ତୁ, କ୍ରାଶ୍-ସୁରକ୍ଷିତ ଟ୍ୟାବ୍ ଓ କର୍ସର୍ ଫେରାଇ ଆଣନ୍ତୁ, ଏବଂ Android Files ରୁ ସିଧା ୱାର୍କସ୍ପେସ୍ ଖୋଲନ୍ତୁ।",
+            summaryEn = "Configure idle/tab/app-switch Auto-Save, recover exact open tabs & cursor on restart, and browse CodeForge workspaces directly from Android System Files.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ମଲ୍ଟି-ଟ୍ୟାବ୍ ଓ ଆପ୍-ସ୍ୱିଚ୍ ଅଟୋସେଭ୍ (0.5s–5s)",
+                    "Multi-Tab & App-Switch Auto-Save (0.5s–5s)",
+                    "Settings Hub ରେ Auto-Save ଅନ ରଖି 0.5s, 1.5s, 3s ବା 5s ବାଛନ୍ତୁ। ଟାଇପ୍ ବନ୍ଦ କଲେ, ଟ୍ୟାବ୍ ବଦଳାଇଲେ କିମ୍ବା ଆପ୍ ମିନିମାଇଜ୍ କଲେ ବି ସବୁ ଖୋଲା ଟ୍ୟାବ୍ ଆପେ ସେଭ୍ ହୁଏ।",
+                    "Keep Auto-Save enabled in Settings Hub and pick 0.5s, 1.5s, 3s, or 5s delay. Dirty local tabs save automatically after idle, on tab/project switch, and whenever the app is paused or minimized."
+                ),
+                GuideStep(
+                    2,
+                    "କ୍ରାଶ୍-ସୁରକ୍ଷିତ ସେସନ୍ ଓ ଡ୍ରାଫ୍ଟ ରିକଭରି",
+                    "Crash-Safe Session Restore & Draft Recovery",
+                    "ଆପ୍ ବନ୍ଦ ହେଲେ ବା Android ମେମୋରି କ୍ଲିୟର୍ କଲେ ବି ପୁଣି ଖୋଲିଲେ ଶେଷ ପ୍ରୋଜେକ୍ଟ, ସବୁ ଟ୍ୟାବ୍, କର୍ସର୍ ସ୍ଥାନ ଓ ଅସେଭ୍ ଡ୍ରାଫ୍ଟ ଠିକ୍ ସେମିତି ଖୋଲିଯାଏ।",
+                    "With Restore Last Session enabled, reopening CodeForge IDE restores your last project, ordered tabs, expanded folders, exact cursor line/column, and any unsaved crash-recovery drafts."
+                ),
+                GuideStep(
+                    3,
+                    "Android Files ('Open from'), MT Manager ଓ ZArchiver",
+                    "Access Workspaces in Android System Files ('Open from')",
+                    "Android Files, MT Manager ବା ZArchiver ରେ ବାମ ସାଇଡ୍‌ବାର୍ ('Open from') ଖୋଲି 'CodeForge IDE' ବାଛନ୍ତୁ। ଆପଣଙ୍କ GitHub ଟୋକେନ୍, PIN ଓ Keystore ସମ୍ପୂର୍ଣ୍ଣ ସୁରକ୍ଷିତ ଓ ଲୁଚା ରହିଥାଏ।",
+                    "Open Android's system Files app, MT Manager, or ZArchiver and select 'CodeForge IDE' in the 'Open from' sidebar to read, edit, rename, or delete workspace files while private tokens and keystores stay strictly isolated."
                 )
             )
         )
