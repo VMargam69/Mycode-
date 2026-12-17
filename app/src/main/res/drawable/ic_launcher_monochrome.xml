@@ -4,14 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Bold transparent-background geometric <> + forged spark silhouette for Android 13+ Material You Themed Icons -->
+    <!-- Bold transparent-background geometric <> + 4-point forged spark matching the new CodeForge emblem -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M48,28 L24,52 L24,56 L48,80 L53,75 L32,54 L53,33 Z" />
+        android:pathData="M45,29 L24,54 L45,79 L50,74 L33,54 L50,34 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M60,28 L84,52 L84,56 L60,80 L55,75 L76,54 L55,33 Z" />
+        android:pathData="M63,29 L84,54 L63,79 L58,74 L75,54 L58,34 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,40 L59,49 L68,54 L59,59 L54,68 L49,59 L40,54 L49,49 Z" />
+        android:pathData="M54,39 L58.5,49.5 L69,54 L58.5,58.5 L54,69 L49.5,58.5 L39,54 L49.5,49.5 Z" />
 </vector>
