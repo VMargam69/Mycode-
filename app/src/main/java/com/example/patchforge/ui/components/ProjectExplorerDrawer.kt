@@ -5,12 +5,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,12 +81,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +103,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -108,6 +117,8 @@ import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.WorkspaceProject
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 enum class DrawerRailTab(val label: String, val icon: ImageVector) {
     FILES("Files", Icons.Default.Folder),
@@ -183,6 +194,7 @@ fun ProjectExplorerDrawer(
     onCloseDrawer: () -> Unit = {},
     onOpenFolderInTerminal: (folderRelativePath: String) -> Unit = {},
     onInsertExternalFileIntoFolder: (folderRelativePath: String) -> Unit = {},
+    onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
@@ -422,6 +434,7 @@ fun ProjectExplorerDrawer(
                         onRequestDelete = { node -> deleteTarget = node },
                         onOpenFolderInTerminal = onOpenFolderInTerminal,
                         onInsertExternalFileIntoFolder = onInsertExternalFileIntoFolder,
+                        onTreeHorizontalScrolledChanged = onTreeHorizontalScrolledChanged,
                         guideLanguage = guideLanguage
                     )
 
@@ -658,10 +671,38 @@ private fun CompactFilesExplorerPanel(
     onRequestDelete: (FlatFileNode) -> Unit,
     onOpenFolderInTerminal: (folderPrefix: String) -> Unit,
     onInsertExternalFileIntoFolder: (folderPrefix: String) -> Unit,
+    onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var projectDropdownOpen by remember { mutableStateOf(false) }
     var actionsMenuOpen by remember { mutableStateOf(false) }
+    val treeHorizontalScrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(treeHorizontalScrollState) {
+        snapshotFlow { treeHorizontalScrollState.value > 0 }
+            .distinctUntilChanged()
+            .collect { scrolled ->
+                onTreeHorizontalScrolledChanged(scrolled)
+            }
+    }
+    LaunchedEffect(activeProject?.id) {
+        if (treeHorizontalScrollState.value > 0) {
+            treeHorizontalScrollState.scrollTo(0)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onTreeHorizontalScrolledChanged(false)
+        }
+    }
+
+    val handleCollapseAllFolders: () -> Unit = {
+        onCollapseAllFolders()
+        if (treeHorizontalScrollState.value > 0) {
+            coroutineScope.launch { treeHorizontalScrollState.animateScrollTo(0) }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxHeight()) {
         // Ultra-Compact Single-Row Project Header: [📁 PROJECT-NAME ▾]  [⋮]
@@ -831,7 +872,7 @@ private fun CompactFilesExplorerPanel(
                         modifier = Modifier.testTag("drawer_collapse_all_button"),
                         onClick = {
                             actionsMenuOpen = false
-                            onCollapseAllFolders()
+                            handleCollapseAllFolders()
                         }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -886,35 +927,55 @@ private fun CompactFilesExplorerPanel(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // Full-Height Compact File Tree
-        LazyColumn(
+        // Full-Height 2D Scrollable Compact File Tree (Vertical LazyColumn + Horizontal Scroll)
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 2.dp)
         ) {
-            items(
-                items = flatFileNodes,
-                key = { it.relativePath },
-                contentType = { if (it.isDirectory) "dir" else "file" }
-            ) { node ->
-                CompactFileTreeRow(
-                    node = node,
-                    isSelected = node.relativePath == activeTabPath,
-                    isDirty = node.relativePath in dirtyPaths,
-                    onClick = {
-                        if (node.isDirectory) onToggleFolder(node.relativePath)
-                        else onOpenFile(node.relativePath)
-                    },
-                    onRequestNewFileInFolder = { onRequestNewFile(node.relativePath) },
-                    onRequestNewFolderInFolder = { onRequestNewFolder(node.relativePath) },
-                    onOpenFolderInTerminal = { onOpenFolderInTerminal(node.relativePath) },
-                    onInsertExternalFileInFolder = { onInsertExternalFileIntoFolder(node.relativePath) },
-                    onCollapseAllFolders = onCollapseAllFolders,
-                    onRequestRename = { onRequestRename(node) },
-                    onRequestDelete = { onRequestDelete(node) },
-                    guideLanguage = guideLanguage
+            val contentWidthDp = remember(flatFileNodes, maxWidth) {
+                computeFileTreeContentWidthDp(
+                    nodes = flatFileNodes,
+                    viewportWidthDp = maxWidth
                 )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(treeHorizontalScrollState)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .width(contentWidthDp)
+                        .fillMaxHeight()
+                        .padding(vertical = 2.dp)
+                        .testTag("file_tree_lazy_column")
+                ) {
+                    items(
+                        items = flatFileNodes,
+                        key = { it.relativePath },
+                        contentType = { if (it.isDirectory) "dir" else "file" }
+                    ) { node ->
+                        CompactFileTreeRow(
+                            node = node,
+                            rowWidthDp = contentWidthDp,
+                            isSelected = node.relativePath == activeTabPath,
+                            isDirty = node.relativePath in dirtyPaths,
+                            onClick = {
+                                if (node.isDirectory) onToggleFolder(node.relativePath)
+                                else onOpenFile(node.relativePath)
+                            },
+                            onRequestNewFileInFolder = { onRequestNewFile(node.relativePath) },
+                            onRequestNewFolderInFolder = { onRequestNewFolder(node.relativePath) },
+                            onOpenFolderInTerminal = { onOpenFolderInTerminal(node.relativePath) },
+                            onInsertExternalFileInFolder = { onInsertExternalFileIntoFolder(node.relativePath) },
+                            onCollapseAllFolders = handleCollapseAllFolders,
+                            onRequestRename = { onRequestRename(node) },
+                            onRequestDelete = { onRequestDelete(node) },
+                            guideLanguage = guideLanguage
+                        )
+                    }
+                }
             }
         }
 
@@ -934,10 +995,36 @@ private fun CompactFilesExplorerPanel(
     }
 }
 
+internal fun computeFileTreeContentWidthDp(
+    nodes: List<FlatFileNode>,
+    viewportWidthDp: Dp,
+    leftPaddingDp: Dp = 12.dp,
+    indentStepDp: Dp = 16.dp,
+    iconAndSpacingDp: Dp = 56.dp,
+    approxCharWidthDp: Float = 8.5f,
+    rightBreathingPaddingDp: Dp = 28.dp,
+    maxContentWidthDp: Dp = 1400.dp
+): Dp {
+    if (nodes.isEmpty()) return viewportWidthDp
+    var maxRowWidthDp = viewportWidthDp
+    for (node in nodes) {
+        val rowWidthDp = leftPaddingDp +
+            (indentStepDp * node.depth) +
+            iconAndSpacingDp +
+            (node.name.length * approxCharWidthDp).dp +
+            rightBreathingPaddingDp
+        if (rowWidthDp > maxRowWidthDp) {
+            maxRowWidthDp = rowWidthDp
+        }
+    }
+    return maxOf(viewportWidthDp, maxRowWidthDp.coerceAtMost(maxContentWidthDp))
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactFileTreeRow(
     node: FlatFileNode,
+    rowWidthDp: Dp,
     isSelected: Boolean,
     isDirty: Boolean,
     onClick: () -> Unit,
@@ -960,7 +1047,7 @@ private fun CompactFileTreeRow(
     Box {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(rowWidthDp)
                 .height(36.dp)
                 .background(
                     if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -1019,8 +1106,9 @@ private fun CompactFileTreeRow(
                 color = if (isSelected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                modifier = Modifier.weight(1f, fill = false)
             )
 
             if (isDirty) {

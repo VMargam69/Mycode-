@@ -414,10 +414,18 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    var isFileTreeHorizontallyScrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(drawerState.isOpen, state.selectedDrawerRailTab) {
+        if (!drawerState.isOpen || state.selectedDrawerRailTab != DrawerRailTab.FILES) {
+            isFileTreeHorizontallyScrolled = false
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen && !state.isAppLocked,
+        gesturesEnabled = drawerState.isOpen && !state.isAppLocked &&
+            !(isFileTreeHorizontallyScrolled && state.selectedDrawerRailTab == DrawerRailTab.FILES),
         drawerContent = {
             ProjectExplorerDrawer(
                 selectedRailTab = state.selectedDrawerRailTab,
@@ -507,6 +515,9 @@ fun PatchForgeIdeScreen(
                     scope.launch { drawerState.close() }
                     pendingInsertFolderRelPath = folderRel
                     insertIntoFolderLauncher.launch(arrayOf("*/*"))
+                },
+                onTreeHorizontalScrolledChanged = { scrolled ->
+                    isFileTreeHorizontallyScrolled = scrolled
                 },
                 guideLanguage = state.guideLanguage
             )
