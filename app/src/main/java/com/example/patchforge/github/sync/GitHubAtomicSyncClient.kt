@@ -147,7 +147,8 @@ object GitHubAtomicSyncClient {
         token: String,
         binding: GitHubSyncBinding,
         workspaceDir: File,
-        apiExecutor: ApiExecutor = ::defaultApiExecutor
+        apiExecutor: ApiExecutor = ::defaultApiExecutor,
+        onProgress: (label: String, fraction: Float) -> Unit = { _, _ -> }
     ): GitHubSyncCheckResult {
         val validationErr = validateRepoIdentifiers(binding.owner, binding.repo, binding.branch)
         if (validationErr != null) {
@@ -162,6 +163,7 @@ object GitHubAtomicSyncClient {
             )
         }
 
+        onProgress("Fetching remote branch state (${binding.branch})...", 0.15f)
         val headRes = fetchBranchHeadAndTree(binding.owner, binding.repo, binding.branch, token, apiExecutor)
         if (headRes.isFailure) {
             return GitHubSyncCheckResult(
@@ -176,6 +178,7 @@ object GitHubAtomicSyncClient {
         }
         val (remoteHeadSha, remoteTreeSha) = headRes.getOrThrow()
 
+        onProgress("Loading remote file tree...", 0.50f)
         val remoteTreeRes = fetchRecursiveBlobTree(binding.owner, binding.repo, remoteTreeSha, token, apiExecutor)
         if (remoteTreeRes.isFailure) {
             return GitHubSyncCheckResult(
@@ -192,6 +195,7 @@ object GitHubAtomicSyncClient {
         val remoteFileShas = remoteTreeRes.getOrThrow()
             .filterKeys { !ignoreFilter.isIgnored(it, isDirectory = false) }
 
+        onProgress("Comparing local & remote file differences...", 0.80f)
         val localScan = LocalWorkspaceScanner.scan(workspaceDir)
         val localFiles = localScan.filesByPath
         val remoteMovedAhead = binding.lastSyncedCommitSha.isNotBlank() &&
@@ -297,6 +301,7 @@ object GitHubAtomicSyncClient {
             else -> GitHubSyncStatus.IN_SYNC
         }
 
+        onProgress("Comparison complete", 1.00f)
         return GitHubSyncCheckResult(
             status = status,
             remoteHeadCommitSha = remoteHeadSha,
@@ -318,7 +323,8 @@ object GitHubAtomicSyncClient {
         selectedChanges: List<GitHubSyncFileChange>,
         commitMessage: String,
         onProgress: (label: String, fraction: Float) -> Unit = { _, _ -> },
-        apiExecutor: ApiExecutor = ::defaultApiExecutor
+        apiExecutor: ApiExecutor = ::defaultApiExecutor,
+        onStageChanged: (phase: GitHubPushPhase, detail: String, fraction: Float) -> Unit = { _, _, _ -> }
     ): GitHubAtomicPushResult {
         val validationErr = validateRepoIdentifiers(binding.owner, binding.repo, binding.branch)
         if (validationErr != null) {
@@ -338,7 +344,8 @@ object GitHubAtomicSyncClient {
         }
 
         // Step 1 & 2: Re-verify remote HEAD & base tree
-        onProgress("Verifying remote branch HEAD...", 0.08f)
+        onProgress("Verifying remote branch HEAD...", 0.12f)
+        onStageChanged(GitHubPushPhase.FETCHING_REMOTE_FILES, "${binding.fullName}@${binding.branch}", 0.12f)
         val headRes = fetchBranchHeadAndTree(binding.owner, binding.repo, binding.branch, token, apiExecutor)
         if (headRes.isFailure) {
             return GitHubAtomicPushResult.Error(0, headRes.exceptionOrNull()?.message ?: "Failed to read remote branch HEAD.")
@@ -355,6 +362,11 @@ object GitHubAtomicSyncClient {
         val toDelete = activeChanges.filter { it.changeType == GitHubSyncChangeType.DELETED }.map { it.relativePath }
         val uploadedBlobs = LinkedHashMap<String, String>()
 
+        if (toUpload.isEmpty()) {
+            onProgress("Preparing ${toDelete.size} deleted file(s)...", 0.65f)
+            onStageChanged(GitHubPushPhase.PREPARING_FILES_FOR_COMMIT, "${toDelete.size} deleted", 0.65f)
+        }
+
         toUpload.forEachIndexed { idx, change ->
             val targetFile = validateConfinedRelativePath(workspaceDir, change.relativePath)
                 ?: return GitHubAtomicPushResult.Error(400, "Invalid local path: ${change.relativePath}")
@@ -365,8 +377,18 @@ object GitHubAtomicSyncClient {
             if (bytes.size.toLong() > GitBlobShaCalculator.MAX_SYNC_FILE_BYTES) {
                 return GitHubAtomicPushResult.Error(413, "File exceeds 10 MB REST upload limit: ${change.relativePath}")
             }
-            val pct = 0.12f + (0.58f * ((idx + 1).toFloat() / maxOf(1, toUpload.size).toFloat()))
+            val pct = if (toUpload.size <= 1) {
+                0.55f
+            } else {
+                0.25f + (0.47f * (idx.toFloat() / (toUpload.size - 1).toFloat()))
+            }
+            val shortName = change.relativePath.substringAfterLast('/')
             onProgress("Uploading (${idx + 1}/${toUpload.size}): ${change.relativePath}", pct)
+            onStageChanged(
+                GitHubPushPhase.PREPARING_FILES_FOR_COMMIT,
+                "${idx + 1}/${toUpload.size} • $shortName",
+                pct
+            )
 
             val b64 = Base64.getEncoder().encodeToString(bytes)
             val blobPayload = """{"content":"$b64","encoding":"base64"}"""
@@ -387,6 +409,7 @@ object GitHubAtomicSyncClient {
 
         // Step 4: Create atomic Git tree
         onProgress("Creating atomic Git tree...", 0.78f)
+        onStageChanged(GitHubPushPhase.UPLOADING_CHANGES, "Git tree", 0.78f)
         val treePayload = buildAtomicTreePayload(baseTreeSha, uploadedBlobs, toDelete)
         val treeUrl = "https://api.github.com/repos/${binding.owner}/${binding.repo}/git/trees"
         val (treeStatus, treeBody) = apiExecutor("POST", treeUrl, token, treePayload)
@@ -403,6 +426,7 @@ object GitHubAtomicSyncClient {
 
         // Step 5: Create single commit
         onProgress("Creating commit...", 0.88f)
+        onStageChanged(GitHubPushPhase.UPLOADING_CHANGES, "Commit", 0.88f)
         val commitPayload = """{"message":"${escape(cleanMessage)}","tree":"${escape(newTreeSha)}","parents":["${escape(remoteHeadSha)}"]}"""
         val commitUrl = "https://api.github.com/repos/${binding.owner}/${binding.repo}/git/commits"
         val (commitStatus, commitBody) = apiExecutor("POST", commitUrl, token, commitPayload)
@@ -419,6 +443,7 @@ object GitHubAtomicSyncClient {
 
         // Step 6: Update branch ref with force = false (NEVER force-push)
         onProgress("Updating branch '${binding.branch}'...", 0.95f)
+        onStageChanged(GitHubPushPhase.UPLOADING_CHANGES, binding.branch, 0.95f)
         val encodedBranch = encodeRepoPathSegments(binding.branch)
         val refUrl = "https://api.github.com/repos/${binding.owner}/${binding.repo}/git/refs/heads/$encodedBranch"
         val (refStatus, refBody) = apiExecutor("PATCH", refUrl, token, buildUpdateRefPayload(newCommitSha))
@@ -461,6 +486,7 @@ object GitHubAtomicSyncClient {
         )
         val htmlCommitUrl = "https://github.com/${binding.owner}/${binding.repo}/commit/$newCommitSha"
         onProgress("Synced", 1f)
+        onStageChanged(GitHubPushPhase.SUCCESSFULLY_PUSHED, newCommitSha.take(7), 1.0f)
         return GitHubAtomicPushResult.Success(
             updatedBinding = updatedBinding,
             newCommitSha = newCommitSha,

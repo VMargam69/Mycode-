@@ -1,6 +1,12 @@
 package com.example.patchforge.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +49,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
@@ -53,6 +60,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +74,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,10 +86,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.live.GitHubAccountProfile
 import com.example.patchforge.github.live.GitHubRepoItem
+import com.example.patchforge.github.sync.GitHubPushPhase
 import com.example.patchforge.github.sync.GitHubSyncFileChange
 import com.example.patchforge.github.sync.GitHubSyncStatus
 import com.example.patchforge.github.sync.GitHubSyncUiState
@@ -125,13 +137,21 @@ fun GitHubSyncSheet(
     onOpenFileDiff: (GitHubSyncFileChange) -> Unit,
     onDismissFileDiff: () -> Unit,
     onPushChanges: () -> Unit,
-    onPullLatest: () -> Unit
+    onPullLatest: () -> Unit,
+    onDismissPushSuccess: () -> Unit = {}
 ) {
+    val handleDismissSheet: () -> Unit = {
+        if (syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED) {
+            onDismissPushSuccess()
+        }
+        onDismiss()
+    }
+
     BackHandler(onBack = {
         if (syncState.activeDiffPreview != null) {
             onDismissFileDiff()
         } else {
-            onDismiss()
+            handleDismissSheet()
         }
     })
 
@@ -215,7 +235,7 @@ fun GitHubSyncSheet(
                                     testTag = "github_sync_guide_button"
                                 )
                                 IconButton(
-                                    onClick = onDismiss,
+                                    onClick = handleDismissSheet,
                                     modifier = Modifier.testTag("github_sync_close_button")
                                 ) {
                                     Icon(
@@ -227,10 +247,13 @@ fun GitHubSyncSheet(
                             }
                         }
                         if (isBusy) {
+                            val topProgress by animateFloatAsState(
+                                targetValue = syncState.progressFraction.coerceIn(0.08f, 1f),
+                                animationSpec = spring(),
+                                label = "github_sync_top_progress"
+                            )
                             LinearProgressIndicator(
-                                progress = {
-                                    if (syncState.progressFraction > 0f) syncState.progressFraction else 0.35f
-                                },
+                                progress = { topProgress },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -273,8 +296,29 @@ fun GitHubSyncSheet(
                                 }
                             }
 
-                            when (syncState.status) {
-                                GitHubSyncStatus.AHEAD_READY_TO_PUSH -> {
+                            when {
+                                syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED -> {
+                                    FilledTonalButton(
+                                        onClick = onDismissPushSuccess,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("github_sync_done_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = EmeraldSyncAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = IdeUiStrings.text(IdeStrKey.CLOSE, guideLanguage),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                                syncState.status == GitHubSyncStatus.AHEAD_READY_TO_PUSH -> {
                                     Button(
                                         onClick = onPushChanges,
                                         enabled = isOnline && !isBusy && syncState.selectedChangeCount > 0,
@@ -291,8 +335,8 @@ fun GitHubSyncSheet(
                                         )
                                     }
                                 }
-                                GitHubSyncStatus.BEHIND_REMOTE_NEWER,
-                                GitHubSyncStatus.DIVERGED_CONFLICT -> {
+                                syncState.status == GitHubSyncStatus.BEHIND_REMOTE_NEWER ||
+                                    syncState.status == GitHubSyncStatus.DIVERGED_CONFLICT -> {
                                     Button(
                                         onClick = onPullLatest,
                                         enabled = isOnline && !isBusy,
@@ -549,172 +593,190 @@ fun GitHubSyncSheet(
                     }
                 }
 
-                // ── Section 3: Sync Status Card + Last Synced ──
+                // ── Section 3: Live Loading / Animated Push Stages / Sync Status Card ──
                 if (account.isAuthenticated && binding != null && binding.isConnected) {
-                    val lastSyncedLabel = remember(binding.lastSyncedTimestampMs, guideLanguage) {
-                        if (binding.lastSyncedTimestampMs > 0L) {
-                            val fmt = SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.US)
-                                .format(Date(binding.lastSyncedTimestampMs))
-                            "Last synced $fmt"
-                        } else {
-                            IdeUiStrings.text(IdeStrKey.GH_SYNC_LAST_SYNCED_NEVER, guideLanguage)
-                        }
-                    }
+                    val isChecking = syncState.status == GitHubSyncStatus.CHECKING
+                    val isPushingOrComplete = syncState.status == GitHubSyncStatus.PUSHING ||
+                        syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED
 
-                    SyncStatusBannerCard(
-                        status = syncState.status,
-                        guideLanguage = guideLanguage,
-                        showInSyncTooltip = showInSyncInfoTooltip,
-                        onToggleInSyncTooltip = { showInSyncInfoTooltip = !showInSyncInfoTooltip }
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = lastSyncedLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (isChecking) {
+                        LoadingFileDifferencesCard(
+                            progressLabel = syncState.progressLabel,
+                            progressFraction = syncState.progressFraction,
+                            guideLanguage = guideLanguage
                         )
-                        if (syncState.lastPushCommitSha.isNotBlank() && syncState.lastPushCommitUrl.isNotBlank()) {
-                            TextButton(
-                                onClick = { onOpenUrl(syncState.lastPushCommitUrl) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    } else if (isPushingOrComplete) {
+                        PushStagesProgressCard(
+                            syncState = syncState,
+                            guideLanguage = guideLanguage,
+                            onOpenCommitUrl = onOpenUrl
+                        )
+                    } else {
+                        val lastSyncedLabel = remember(binding.lastSyncedTimestampMs, guideLanguage) {
+                            if (binding.lastSyncedTimestampMs > 0L) {
+                                val fmt = SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.US)
+                                    .format(Date(binding.lastSyncedTimestampMs))
+                                "Last synced $fmt"
+                            } else {
+                                IdeUiStrings.text(IdeStrKey.GH_SYNC_LAST_SYNCED_NEVER, guideLanguage)
+                            }
+                        }
+
+                        SyncStatusBannerCard(
+                            status = syncState.status,
+                            guideLanguage = guideLanguage,
+                            showInSyncTooltip = showInSyncInfoTooltip,
+                            onToggleInSyncTooltip = { showInSyncInfoTooltip = !showInSyncInfoTooltip }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = lastSyncedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (syncState.lastPushCommitSha.isNotBlank() && syncState.lastPushCommitUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = { onOpenUrl(syncState.lastPushCommitUrl) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Commit ${syncState.lastPushCommitSha.take(7)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFamily
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!syncState.errorMessage.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Commit ${syncState.lastPushCommitSha.take(7)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = JetBrainsMonoFamily
+                                    text = syncState.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(12.dp)
                                 )
                             }
                         }
-                    }
 
-                    if (!syncState.errorMessage.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = syncState.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    if (syncState.skippedOversizedFiles.isNotEmpty()) {
-                        Surface(
-                            color = AmberSyncAccent.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, AmberSyncAccent.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Skipped ${syncState.skippedOversizedFiles.size} file(s) larger than 10 MB: ${syncState.skippedOversizedFiles.take(3).joinToString(", ")}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    // ── Section 4: Collapsible Commit Message & Expandable Changed Files ──
-                    if (syncState.hasLocalChanges) {
-                        // Collapsible Commit Message
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { commitSectionExpanded = !commitSectionExpanded }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_MESSAGE, guideLanguage),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (commitSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (commitSectionExpanded) {
-                                    OutlinedTextField(
-                                        value = syncState.commitMessage,
-                                        onValueChange = onCommitMessageChanged,
-                                        placeholder = {
-                                            Text(
-                                                text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_PLACEHOLDER, guideLanguage),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        },
-                                        minLines = 2,
-                                        maxLines = 4,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                                            .testTag("github_sync_commit_message_input")
-                                    )
-                                }
+                        if (syncState.skippedOversizedFiles.isNotEmpty()) {
+                            Surface(
+                                color = AmberSyncAccent.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AmberSyncAccent.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Skipped ${syncState.skippedOversizedFiles.size} file(s) larger than 10 MB: ${syncState.skippedOversizedFiles.take(3).joinToString(", ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
                         }
 
-                        // Expandable N changed files
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { filesSectionExpanded = !filesSectionExpanded }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${syncState.changes.size} ${IdeUiStrings.text(IdeStrKey.GH_SYNC_CHANGED_FILES, guideLanguage)}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (filesSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (filesSectionExpanded) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    syncState.changes.forEachIndexed { idx, change ->
-                                        ChangedFileSyncRow(
-                                            change = change,
-                                            guideLanguage = guideLanguage,
-                                            onToggleSelected = { onToggleFileSelected(change.relativePath) },
-                                            onInspectDiff = { onOpenFileDiff(change) }
+                        // ── Section 4: Collapsible Commit Message & Expandable Changed Files ──
+                        if (syncState.hasLocalChanges) {
+                            // Collapsible Commit Message
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { commitSectionExpanded = !commitSectionExpanded }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_MESSAGE, guideLanguage),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (idx < syncState.changes.lastIndex) {
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Icon(
+                                            imageVector = if (commitSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (commitSectionExpanded) {
+                                        OutlinedTextField(
+                                            value = syncState.commitMessage,
+                                            onValueChange = onCommitMessageChanged,
+                                            placeholder = {
+                                                Text(
+                                                    text = IdeUiStrings.text(IdeStrKey.GH_SYNC_COMMIT_PLACEHOLDER, guideLanguage),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            },
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                                                .testTag("github_sync_commit_message_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Expandable N changed files
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { filesSectionExpanded = !filesSectionExpanded }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${syncState.changes.size} ${IdeUiStrings.text(IdeStrKey.GH_SYNC_CHANGED_FILES, guideLanguage)}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Icon(
+                                            imageVector = if (filesSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (filesSectionExpanded) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        syncState.changes.forEachIndexed { idx, change ->
+                                            ChangedFileSyncRow(
+                                                change = change,
+                                                guideLanguage = guideLanguage,
+                                                onToggleSelected = { onToggleFileSelected(change.relativePath) },
+                                                onInspectDiff = { onOpenFileDiff(change) }
+                                            )
+                                            if (idx < syncState.changes.lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                            }
                                         }
                                     }
                                 }
@@ -979,6 +1041,261 @@ private fun SyncStatusBannerCard(
             }
         }
         else -> Unit
+    }
+}
+
+@Composable
+private fun LoadingFileDifferencesCard(
+    progressLabel: String,
+    progressFraction: Float,
+    guideLanguage: GuideLanguage
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction.coerceIn(0.08f, 1f),
+        animationSpec = spring(),
+        label = "loading_differences_progress"
+    )
+    ElevatedCard(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_sync_loading_differences_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CircularProgressIndicator(
+                strokeWidth = 3.dp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(34.dp)
+            )
+            Text(
+                text = IdeUiStrings.text(IdeStrKey.GH_SYNC_LOADING_DIFFERENCES, guideLanguage),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = progressLabel.ifBlank {
+                    IdeUiStrings.subtitle(IdeStrKey.GH_SYNC_LOADING_DIFFERENCES, guideLanguage)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun PushStagesProgressCard(
+    syncState: GitHubSyncUiState,
+    guideLanguage: GuideLanguage,
+    onOpenCommitUrl: (String) -> Unit
+) {
+    val isSuccess = syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (isSuccess) 1f else syncState.progressFraction.coerceIn(0.08f, 1f),
+        animationSpec = spring(),
+        label = "push_stages_progress"
+    )
+    val stages = remember(guideLanguage) {
+        listOf(
+            GitHubPushPhase.FETCHING_REMOTE_FILES to IdeUiStrings.text(IdeStrKey.GH_SYNC_STAGE_FETCHING_REMOTE, guideLanguage),
+            GitHubPushPhase.PREPARING_FILES_FOR_COMMIT to IdeUiStrings.text(IdeStrKey.GH_SYNC_STAGE_PREPARING_COMMIT, guideLanguage),
+            GitHubPushPhase.UPLOADING_CHANGES to IdeUiStrings.text(IdeStrKey.GH_SYNC_STAGE_UPLOADING, guideLanguage),
+            GitHubPushPhase.SUCCESSFULLY_PUSHED to IdeUiStrings.text(IdeStrKey.GH_SYNC_STAGE_PUSHED_MERGED, guideLanguage)
+        )
+    }
+    val currentOrder = when (syncState.pushPhase) {
+        GitHubPushPhase.IDLE -> 0
+        GitHubPushPhase.FETCHING_REMOTE_FILES -> 1
+        GitHubPushPhase.PREPARING_FILES_FOR_COMMIT -> 2
+        GitHubPushPhase.UPLOADING_CHANGES -> 3
+        GitHubPushPhase.SUCCESSFULLY_PUSHED -> 4
+    }
+
+    Surface(
+        color = if (isSuccess) {
+            EmeraldSyncAccent.copy(alpha = 0.08f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSuccess) {
+                EmeraldSyncAccent.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_sync_push_stages_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            AnimatedContent(
+                targetState = isSuccess,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "push_stage_header_transition"
+            ) { completed ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = if (completed) {
+                            EmeraldSyncAccent.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (completed) Icons.Rounded.CheckCircle else Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                tint = if (completed) EmeraldSyncAccent else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (completed) {
+                                IdeUiStrings.text(IdeStrKey.GH_SYNC_STAGE_PUSHED_MERGED, guideLanguage)
+                            } else {
+                                IdeUiStrings.text(IdeStrKey.GH_SYNC_PUSHING_HEADER, guideLanguage)
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (completed && syncState.lastPushCommitSha.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, EmeraldSyncAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(enabled = syncState.lastPushCommitUrl.isNotBlank()) {
+                                    if (syncState.lastPushCommitUrl.isNotBlank()) {
+                                        onOpenCommitUrl(syncState.lastPushCommitUrl)
+                                    }
+                                }
+                                .testTag("github_sync_commit_sha_chip")
+                        ) {
+                            Text(
+                                text = syncState.lastPushCommitSha.take(7),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldSyncAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                stages.forEachIndexed { idx, (phase, label) ->
+                    val stepOrder = idx + 1
+                    val isCompleted = isSuccess || stepOrder < currentOrder
+                    val isActive = !isSuccess && stepOrder == currentOrder
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when {
+                            isCompleted -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldSyncAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            isActive -> {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                            color = when {
+                                isActive -> MaterialTheme.colorScheme.primary
+                                isCompleted -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isActive && syncState.pushStepDetail.isNotBlank() && phase != GitHubPushPhase.SUCCESSFULLY_PUSHED) {
+                            Text(
+                                text = syncState.pushStepDetail,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = if (isSuccess) EmeraldSyncAccent else MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

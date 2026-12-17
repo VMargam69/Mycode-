@@ -68,6 +68,14 @@ enum class GitHubSyncStatus {
     ERROR
 }
 
+enum class GitHubPushPhase {
+    IDLE,
+    FETCHING_REMOTE_FILES,
+    PREPARING_FILES_FOR_COMMIT,
+    UPLOADING_CHANGES,
+    SUCCESSFULLY_PUSHED
+}
+
 @Immutable
 data class GitHubSyncDiffPreviewState(
     val fileChange: GitHubSyncFileChange,
@@ -88,6 +96,8 @@ data class GitHubSyncUiState(
     val commitMessage: String = "",
     val progressLabel: String = "",
     val progressFraction: Float = 0f,
+    val pushPhase: GitHubPushPhase = GitHubPushPhase.IDLE,
+    val pushStepDetail: String = "",
     val errorMessage: String? = null,
     val lastPushCommitSha: String = "",
     val lastPushCommitUrl: String = "",

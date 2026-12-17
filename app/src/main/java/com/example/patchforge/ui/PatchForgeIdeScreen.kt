@@ -1803,7 +1803,8 @@ private fun Stage16ModalSheetsHost(
                 onOpenFileDiff = viewModel::openGitHubSyncFileDiff,
                 onDismissFileDiff = viewModel::dismissGitHubSyncFileDiff,
                 onPushChanges = viewModel::pushGitHubSyncChangesAtomically,
-                onPullLatest = viewModel::pullGitHubSyncLatestChanges
+                onPullLatest = viewModel::pullGitHubSyncLatestChanges,
+                onDismissPushSuccess = viewModel::dismissGitHubPushSuccess
             )
         }
         ActiveModalSheet.PERFORMANCE_AUDIT -> {

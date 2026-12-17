@@ -61,6 +61,7 @@ import com.example.patchforge.github.live.RemoteTabOrigin
 import com.example.patchforge.github.sync.GitHubAtomicPushResult
 import com.example.patchforge.github.sync.GitHubAtomicSyncClient
 import com.example.patchforge.github.sync.GitHubPullResult
+import com.example.patchforge.github.sync.GitHubPushPhase
 import com.example.patchforge.github.sync.GitHubSyncBinding
 import com.example.patchforge.github.sync.GitHubSyncBindingStore
 import com.example.patchforge.github.sync.GitHubSyncChangeType
@@ -262,6 +263,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private var deviceFlowJob: Job? = null
     private var cloudBuildJob: Job? = null
     private var directBuildJob: Job? = null
+    private var githubPushSuccessHoldJob: Job? = null
     private val directBuildPipeline = DirectLightweightBuildPipeline()
     private var projectSearchJob: Job? = null
     private var autosaveJob: Job? = null
@@ -8084,6 +8086,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun disconnectGitHubSyncRepo() {
         val project = _uiState.value.activeProject ?: return
+        githubPushSuccessHoldJob?.cancel()
+        githubPushSuccessHoldJob = null
         viewModelScope.launch {
             withContext(Dispatchers.IO) { syncBindingStore.delete(project.id) }
             _uiState.update { it.copy(githubSyncState = GitHubSyncUiState(status = GitHubSyncStatus.DISCONNECTED)) }
@@ -8105,6 +8109,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
+        githubPushSuccessHoldJob?.cancel()
+        githubPushSuccessHoldJob = null
         viewModelScope.launch {
             saveAllDirtyTabsInternal()
             val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
@@ -8113,6 +8119,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(
                         githubSyncState = it.githubSyncState.copy(
                             status = GitHubSyncStatus.ERROR,
+                            pushPhase = GitHubPushPhase.IDLE,
+                            pushStepDetail = "",
                             errorMessage = "GitHub token missing — sign in to your GitHub account."
                         )
                     )
@@ -8123,8 +8131,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(
                     githubSyncState = it.githubSyncState.copy(
                         status = GitHubSyncStatus.CHECKING,
-                        progressLabel = "Comparing local files with ${binding.fullName}@${binding.branch}...",
-                        progressFraction = 0.4f,
+                        pushPhase = GitHubPushPhase.IDLE,
+                        pushStepDetail = "",
+                        progressLabel = "Fetching remote branch state (${binding.branch})...",
+                        progressFraction = 0.15f,
                         errorMessage = null
                     )
                 )
@@ -8133,7 +8143,17 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 GitHubAtomicSyncClient.checkSyncStatus(
                     token = token,
                     binding = binding,
-                    workspaceDir = File(project.rootPath)
+                    workspaceDir = File(project.rootPath),
+                    onProgress = { label, fraction ->
+                        _uiState.update { s ->
+                            s.copy(
+                                githubSyncState = s.githubSyncState.copy(
+                                    progressLabel = label,
+                                    progressFraction = fraction
+                                )
+                            )
+                        }
+                    }
                 )
             }
             val refreshedBinding = if (result.status == GitHubSyncStatus.IN_SYNC && result.remoteHeadCommitSha.isNotBlank()) {
@@ -8157,6 +8177,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         remoteBaseTreeSha = result.remoteBaseTreeSha,
                         progressLabel = "",
                         progressFraction = 0f,
+                        pushPhase = GitHubPushPhase.IDLE,
+                        pushStepDetail = "",
                         errorMessage = result.errorMessage
                     )
                 )
@@ -8256,6 +8278,32 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun dismissGitHubPushSuccess() {
+        githubPushSuccessHoldJob?.cancel()
+        githubPushSuccessHoldJob = null
+        _uiState.update { s ->
+            val current = s.githubSyncState
+            if (current.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED) {
+                val targetStatus = if (current.changes.isEmpty()) {
+                    GitHubSyncStatus.IN_SYNC
+                } else {
+                    GitHubSyncStatus.AHEAD_READY_TO_PUSH
+                }
+                s.copy(
+                    githubSyncState = current.copy(
+                        status = targetStatus,
+                        pushPhase = GitHubPushPhase.IDLE,
+                        pushStepDetail = "",
+                        progressLabel = "",
+                        progressFraction = 0f
+                    )
+                )
+            } else {
+                s
+            }
+        }
+    }
+
     fun pushGitHubSyncChangesAtomically() {
         val state = _uiState.value
         val project = state.activeProject ?: return
@@ -8265,6 +8313,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("Select at least one changed file to push.")
             return
         }
+        githubPushSuccessHoldJob?.cancel()
+        githubPushSuccessHoldJob = null
         viewModelScope.launch {
             saveAllDirtyTabsInternal()
             val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
@@ -8276,8 +8326,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 s.copy(
                     githubSyncState = s.githubSyncState.copy(
                         status = GitHubSyncStatus.PUSHING,
-                        progressLabel = "Starting atomic push...",
-                        progressFraction = 0.05f,
+                        pushPhase = GitHubPushPhase.FETCHING_REMOTE_FILES,
+                        pushStepDetail = "${binding.fullName}@${binding.branch}",
+                        progressLabel = "Fetching remote files...",
+                        progressFraction = 0.12f,
                         errorMessage = null
                     )
                 )
@@ -8298,6 +8350,17 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                                 )
                             )
                         }
+                    },
+                    onStageChanged = { phase, detail, fraction ->
+                        _uiState.update { s ->
+                            s.copy(
+                                githubSyncState = s.githubSyncState.copy(
+                                    pushPhase = phase,
+                                    pushStepDetail = detail,
+                                    progressFraction = fraction
+                                )
+                            )
+                        }
                     }
                 )
             }
@@ -8305,15 +8368,22 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 is GitHubAtomicPushResult.Success -> {
                     withContext(Dispatchers.IO) { syncBindingStore.save(result.updatedBinding) }
                     val remainingUnselected = _uiState.value.githubSyncState.changes.filterNot { it.selected }
+                    val settledStatus = if (remainingUnselected.isEmpty()) {
+                        GitHubSyncStatus.IN_SYNC
+                    } else {
+                        GitHubSyncStatus.AHEAD_READY_TO_PUSH
+                    }
                     _uiState.update { s ->
                         s.copy(
                             githubSyncState = s.githubSyncState.copy(
                                 binding = result.updatedBinding,
-                                status = if (remainingUnselected.isEmpty()) GitHubSyncStatus.IN_SYNC else GitHubSyncStatus.AHEAD_READY_TO_PUSH,
+                                status = settledStatus,
+                                pushPhase = GitHubPushPhase.SUCCESSFULLY_PUSHED,
+                                pushStepDetail = result.newCommitSha.take(7),
                                 changes = remainingUnselected,
                                 commitMessage = "",
                                 progressLabel = "",
-                                progressFraction = 0f,
+                                progressFraction = 1f,
                                 errorMessage = null,
                                 lastPushCommitSha = result.newCommitSha,
                                 lastPushCommitUrl = result.commitUrl
@@ -8321,12 +8391,18 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         )
                     }
                     showMessage("Pushed ${result.pushedCount} file(s) in 1 atomic commit (${result.newCommitSha.take(7)})")
+                    githubPushSuccessHoldJob = viewModelScope.launch {
+                        delay(1500L)
+                        dismissGitHubPushSuccess()
+                    }
                 }
                 is GitHubAtomicPushResult.Conflict -> {
                     _uiState.update { s ->
                         s.copy(
                             githubSyncState = s.githubSyncState.copy(
                                 status = GitHubSyncStatus.DIVERGED_CONFLICT,
+                                pushPhase = GitHubPushPhase.IDLE,
+                                pushStepDetail = "",
                                 progressLabel = "",
                                 progressFraction = 0f,
                                 errorMessage = result.message
@@ -8339,6 +8415,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         s.copy(
                             githubSyncState = s.githubSyncState.copy(
                                 status = GitHubSyncStatus.AHEAD_READY_TO_PUSH,
+                                pushPhase = GitHubPushPhase.IDLE,
+                                pushStepDetail = "",
                                 progressLabel = "",
                                 progressFraction = 0f,
                                 errorMessage = result.message

@@ -306,6 +306,12 @@ enum class IdeStrKey(
     ),
     GH_SYNC_LAST_SYNCED_NEVER("Not synced yet", "ଏପର୍ଯ୍ୟନ୍ତ ସିଙ୍କ୍ ହୋଇନାହିଁ"),
     GH_SYNC_CREATE_CONFIRM("Create & Connect", "ତିଆରି ଓ ଯୋଡ଼ନ୍ତୁ"),
+    GH_SYNC_LOADING_DIFFERENCES("Loading file differences", "ଫାଇଲ୍ ପାର୍ଥକ୍ୟ ଲୋଡ୍ ହେଉଛି..."),
+    GH_SYNC_PUSHING_HEADER("Pushing changes to GitHub", "GitHub କୁ ପରିବର୍ତ୍ତନ ପୁଶ୍ ହେଉଛି..."),
+    GH_SYNC_STAGE_FETCHING_REMOTE("Fetching remote files", "ରିମୋଟ୍ ଫାଇଲ୍ ଅଣାଯାଉଛି"),
+    GH_SYNC_STAGE_PREPARING_COMMIT("Preparing files for commit", "କମିଟ୍ ପାଇଁ ଫାଇଲ୍ ପ୍ରସ୍ତୁତ ହେଉଛି"),
+    GH_SYNC_STAGE_UPLOADING("Uploading changes", "ପରିବର୍ତ୍ତନ ଅପଲୋଡ୍ ହେଉଛି"),
+    GH_SYNC_STAGE_PUSHED_MERGED("Successfully pushed & merged", "ସଫଳତାର ସହ ପୁଶ୍ ଓ ମର୍ଜ ହେଲା"),
 
     // ── Stage 19 Performance Diagnostic & Compose Stability Auditor ──
     PERF_AUDIT_TITLE("Performance Audit", "ପର୍ଫରମାନ୍ସ ଅଡିଟ୍"),
