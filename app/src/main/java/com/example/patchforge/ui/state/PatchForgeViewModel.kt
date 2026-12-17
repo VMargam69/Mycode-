@@ -109,6 +109,11 @@ import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.ChunkMatchStatus
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
+import com.example.patchforge.perfaudit.ComposeMetricsAndBenchmarkParser
+import com.example.patchforge.perfaudit.OfflinePerformanceAuditEngine
+import com.example.patchforge.perfaudit.PerfAuditMarkdownFormatter
+import com.example.patchforge.perfaudit.PerfSeverity
+import com.example.patchforge.perfaudit.PerformanceAuditUiState
 import com.example.patchforge.plugin.directbuild.DirectBuildEligibilityAnalyzer
 import com.example.patchforge.plugin.directbuild.DirectBuildRequest
 import com.example.patchforge.plugin.directbuild.DirectBuildTarget
@@ -583,6 +588,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             refreshReleaseInfo()
             refreshDirectBuildEligibility()
             loadGitHubSyncBindingForActiveProject()
+            _uiState.update { it.copy(performanceAuditState = PerformanceAuditUiState()) }
 
             if (openDefaultFile) {
                 val preferred = allPaths.firstOrNull { it.endsWith("MainActivity.kt") }
@@ -2960,6 +2966,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             IdeCommandId.GITHUB_SYNC_PANEL -> openGitHubSyncPanel()
             IdeCommandId.GITHUB_PUSH_CHANGES -> openGitHubSyncPanel()
             IdeCommandId.GITHUB_CHECK_SYNC_STATUS -> openGitHubSyncPanel(autoCheck = true)
+            IdeCommandId.PERFORMANCE_AUDIT -> openPerformanceAudit(initialTab = 0)
+            IdeCommandId.RUN_OFFLINE_PERF_SCAN -> openPerformanceAudit(initialTab = 0, forceRescan = true)
+            IdeCommandId.COMPOSE_STABILITY_AUDIT -> openPerformanceAudit(initialTab = 1)
             IdeCommandId.OPEN_PROJECT_SEARCH,
             IdeCommandId.EXPORT_PROJECT_ZIP,
             IdeCommandId.IMPORT_PLUGIN_ZIP,
@@ -7817,6 +7826,197 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                             )
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────────────────────────
+    // Stage 19: Automated Performance Diagnostic & Compose Stability Auditor
+    // ────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun openPerformanceAudit(initialTab: Int = 0, forceRescan: Boolean = false) {
+        _uiState.update { s ->
+            s.copy(
+                activeSheet = ActiveModalSheet.PERFORMANCE_AUDIT,
+                performanceAuditState = s.performanceAuditState.copy(
+                    activeTabIndex = initialTab,
+                    errorMessage = null
+                )
+            )
+        }
+        if (forceRescan || _uiState.value.performanceAuditState.report == null) {
+            runOfflinePerformanceAudit()
+        }
+    }
+
+    fun selectPerformanceAuditTab(tabIndex: Int) {
+        _uiState.update { s ->
+            s.copy(performanceAuditState = s.performanceAuditState.copy(activeTabIndex = tabIndex.coerceIn(0, 1)))
+        }
+    }
+
+    fun selectPerformanceSeverityFilter(severity: PerfSeverity?) {
+        _uiState.update { s ->
+            s.copy(performanceAuditState = s.performanceAuditState.copy(selectedSeverityFilter = severity))
+        }
+    }
+
+    fun runOfflinePerformanceAudit() {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    performanceAuditState = s.performanceAuditState.copy(
+                        isScanning = true,
+                        errorMessage = null
+                    )
+                )
+            }
+            val prevReport = _uiState.value.performanceAuditState.report
+            val rootDir = File(project.rootPath)
+            val result = withContext(Dispatchers.Default) {
+                val existingMetrics = prevReport?.compilerMetrics
+                    ?: ComposeMetricsAndBenchmarkParser.scanWorkspaceMetrics(rootDir).compilerMetrics
+                val prevBenchmarks = prevReport?.benchmarks.orEmpty()
+                val existingBench = prevBenchmarks.ifEmpty {
+                    ComposeMetricsAndBenchmarkParser.scanWorkspaceMetrics(rootDir).benchmarks
+                }
+                OfflinePerformanceAuditEngine.scanWorkspace(
+                    workspaceDir = rootDir,
+                    existingCompilerMetrics = existingMetrics,
+                    existingBenchmarks = existingBench
+                )
+            }
+            _uiState.update { s ->
+                s.copy(
+                    performanceAuditState = s.performanceAuditState.copy(
+                        isScanning = false,
+                        report = result,
+                        errorMessage = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun jumpToPerformanceFinding(relativePath: String, lineNumber: Int) {
+        dismissSheet()
+        openFile(relativePath, jumpToLineAfterOpen = lineNumber.coerceAtLeast(1))
+    }
+
+    fun buildPerformanceAuditMarkdownForGemini(): String {
+        val state = _uiState.value
+        val projectName = state.activeProject?.name ?: "CodeForge Project"
+        val report = state.performanceAuditState.report ?: return "No performance audit report generated yet."
+        return PerfAuditMarkdownFormatter.formatMarkdown(
+            projectName = projectName,
+            report = report,
+            extraSecretsToScrub = emptyList()
+        )
+    }
+
+    fun scanWorkspacePerformanceMetrics() {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val scanRes = withContext(Dispatchers.IO) {
+                ComposeMetricsAndBenchmarkParser.scanWorkspaceMetrics(File(project.rootPath))
+            }
+            _uiState.update { s ->
+                val curReport = s.performanceAuditState.report
+                val updatedReport = curReport?.copy(
+                    compilerMetrics = scanRes.compilerMetrics ?: curReport.compilerMetrics,
+                    benchmarks = scanRes.benchmarks.ifEmpty { curReport.benchmarks }
+                )
+                s.copy(
+                    performanceAuditState = s.performanceAuditState.copy(
+                        report = updatedReport,
+                        metricsSourceInfo = scanRes.sourceInfo,
+                        errorMessage = null
+                    )
+                )
+            }
+            showMessage(scanRes.sourceInfo)
+        }
+    }
+
+    fun importPerformanceMetricsFromUri(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader(StandardCharsets.UTF_8).readText()
+                    }
+                }.getOrNull()
+            }
+            if (text.isNullOrBlank()) {
+                _uiState.update { s ->
+                    s.copy(
+                        performanceAuditState = s.performanceAuditState.copy(
+                            errorMessage = "Could not read '$displayName' or file was empty."
+                        )
+                    )
+                }
+                return@launch
+            }
+            val curReport = _uiState.value.performanceAuditState.report
+            val parsed = withContext(Dispatchers.Default) {
+                ComposeMetricsAndBenchmarkParser.parseImportedText(
+                    fileName = displayName,
+                    content = text,
+                    existingCompilerMetrics = curReport?.compilerMetrics,
+                    existingBenchmarks = curReport?.benchmarks.orEmpty()
+                )
+            }
+            _uiState.update { s ->
+                val baseReport = s.performanceAuditState.report ?: OfflinePerformanceAuditEngine.scanWorkspace(
+                    File(s.activeProject?.rootPath ?: "")
+                )
+                s.copy(
+                    performanceAuditState = s.performanceAuditState.copy(
+                        report = baseReport.copy(
+                            compilerMetrics = parsed.compilerMetrics ?: baseReport.compilerMetrics,
+                            benchmarks = parsed.benchmarks.ifEmpty { baseReport.benchmarks }
+                        ),
+                        metricsSourceInfo = parsed.sourceInfo,
+                        errorMessage = null
+                    )
+                )
+            }
+            showMessage("Imported metrics from $displayName")
+        }
+    }
+
+    fun generateCloudPerformanceWorkflow() {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val relWorkflowPath = ".github/workflows/perf-audit.yml"
+            val javaVer = _uiState.value.projectGitHubConfig.javaVersion
+            val yaml = ComposeMetricsAndBenchmarkParser.generateCloudPerfWorkflowYaml(javaVer)
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    ZipWorkspaceManager.writeFileAtomic(File(project.rootPath), relWorkflowPath, yaml)
+                    true
+                }.getOrDefault(false)
+            }
+            if (saved) {
+                refreshFileTree()
+                _uiState.update { s ->
+                    s.copy(
+                        performanceAuditState = s.performanceAuditState.copy(
+                            generatedWorkflowPath = relWorkflowPath,
+                            errorMessage = null
+                        )
+                    )
+                }
+                showMessage("Generated $relWorkflowPath (push via GitHub Sync to run in Actions)")
+            } else {
+                _uiState.update { s ->
+                    s.copy(
+                        performanceAuditState = s.performanceAuditState.copy(
+                            errorMessage = "Failed to write $relWorkflowPath"
+                        )
+                    )
                 }
             }
         }

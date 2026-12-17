@@ -58,7 +58,10 @@ enum class IdeCommandId {
     RESTORE_SETTINGS_JSON,
     GITHUB_SYNC_PANEL,
     GITHUB_PUSH_CHANGES,
-    GITHUB_CHECK_SYNC_STATUS
+    GITHUB_CHECK_SYNC_STATUS,
+    PERFORMANCE_AUDIT,
+    RUN_OFFLINE_PERF_SCAN,
+    COMPOSE_STABILITY_AUDIT
 }
 
 @Immutable
@@ -427,6 +430,24 @@ object CommandPaletteMatcher {
             title = "Check GitHub Sync Status",
             subtitle = "Compare local workspace Git Blob SHA-1 hashes against remote GitHub branch",
             keywords = "check github sync status pull diff sha compare"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.PERFORMANCE_AUDIT,
+            title = "Performance Audit",
+            subtitle = "Inspect offline P0/P1/P2 bottlenecks, Compose stability & real benchmark metrics",
+            keywords = "performance audit diagnostic p0 p1 p2 compose stability benchmark metrics"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.RUN_OFFLINE_PERF_SCAN,
+            title = "Run Offline Performance Scan",
+            subtitle = "Scan src/main Kotlin sources for scroll hitches, Canvas GC & @Immutable gaps",
+            keywords = "run offline performance scan audit inspector kotlin"
+        ),
+        IdePaletteCommand(
+            id = IdeCommandId.COMPOSE_STABILITY_AUDIT,
+            title = "Compose Stability Audit",
+            subtitle = "Check @Immutable coverage, unstable collection params & compiler stability metrics",
+            keywords = "compose stability audit immutable classes composables skippable"
         )
     )
 

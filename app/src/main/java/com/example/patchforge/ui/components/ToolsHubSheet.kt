@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
@@ -84,6 +85,7 @@ enum class ToolsHubActionId {
     BUILD_PLUGINS,
     NEW_PROJECT_WIZARD,
     LIVE_LOGCAT,
+    PERFORMANCE_AUDIT,
     RELEASE_HELPER,
     BUILD_FEATURES,
     // 3. Live Preview & Design
@@ -244,6 +246,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Watch real-time app logs and tap stacktraces to jump to code",
                         subtitleOdia = "ଆପ୍ କ୍ରାସ୍ ଓ ଲାଇଭ୍ ଲଗ୍ ଦେଖି ସିଧା କୋଡ୍ ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ",
                         keywords = "logcat crash logs debug stacktrace"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.PERFORMANCE_AUDIT,
+                        icon = Icons.Default.Speed,
+                        titleEn = IdeStrKey.MENU_PERFORMANCE_AUDIT.en,
+                        titleOdia = IdeStrKey.MENU_PERFORMANCE_AUDIT.odia,
+                        subtitleEn = "Offline P0/P1/P2 bottleneck audit, Compose stability & benchmark metrics",
+                        subtitleOdia = "ସ୍କ୍ରୋଲ୍ ଜାମ୍, Canvas GC, Compose ସ୍ଥିରତା ଓ ବେଞ୍ଚମାର୍କ ଅଡିଟ୍",
+                        keywords = "performance audit compose stability p0 p1 p2 benchmark metrics gc scroll"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.RELEASE_HELPER,
@@ -460,7 +471,7 @@ fun ToolsHubSheet(
                         icon = Icons.AutoMirrored.Filled.HelpOutline,
                         titleEn = "Step-by-Step Guides (ଓଡ଼ିଆ / EN)",
                         titleOdia = "ଷ୍ଟେପ୍-ବାଇ-ଷ୍ଟେପ୍ ଗାଇଡ୍ (ଓଡ଼ିଆ / EN)",
-                        subtitleEn = "39 interactive beginner tutorials covering every IDE screen",
+                        subtitleEn = "40 interactive beginner tutorials covering every IDE screen",
                         subtitleOdia = "ସବୁ ସ୍କ୍ରିନ୍ ପାଇଁ ସହଜ ଓଡ଼ିଆ ଓ ଇଂରାଜୀ ଗାଇଡ୍ ପଢ଼ନ୍ତୁ",
                         keywords = "help guide odia english tutorial beginner"
                     )

@@ -21,6 +21,7 @@ import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.OverlapWarning
 import com.example.patchforge.parser.PatchChunk
+import com.example.patchforge.perfaudit.PerformanceAuditUiState
 import com.example.patchforge.plugin.BuildPlugin
 import com.example.patchforge.plugin.BuildPluginRegistry
 import com.example.patchforge.plugin.BuildType
@@ -93,7 +94,8 @@ enum class ActiveModalSheet {
     TOOLS_HUB,
     THEME_STUDIO,
     SETTINGS_HUB,
-    GITHUB_SYNC
+    GITHUB_SYNC,
+    PERFORMANCE_AUDIT
 }
 
 data class PatchForgeUiState(
@@ -234,7 +236,10 @@ data class PatchForgeUiState(
     val directBuildEligibility: DirectBuildEligibilityResult? = null,
 
     // Stage 18: AI Studio-Style GitHub Sync Panel, Visual Diff & 1-Click Atomic Push
-    val githubSyncState: GitHubSyncUiState = GitHubSyncUiState()
+    val githubSyncState: GitHubSyncUiState = GitHubSyncUiState(),
+
+    // Stage 19: Automated Performance Diagnostic & Compose Stability Auditor
+    val performanceAuditState: PerformanceAuditUiState = PerformanceAuditUiState()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

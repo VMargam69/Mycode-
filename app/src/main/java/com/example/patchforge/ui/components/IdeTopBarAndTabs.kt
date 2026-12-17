@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
@@ -153,6 +154,7 @@ fun IdeTopBarAndTabs(
     githubSyncPendingCount: Int = 0,
     onOpenGitHubSync: () -> Unit = {},
     onOpenDirectOfflineBuild: () -> Unit = onOpenProBuildDashboard,
+    onOpenPerformanceAudit: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onCreateNewFilePrompt: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -674,6 +676,15 @@ fun IdeTopBarAndTabs(
                             onOpenLogcat()
                         },
                         modifier = Modifier.testTag("overflow_item_live_logcat")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_PERFORMANCE_AUDIT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenPerformanceAudit()
+                        },
+                        modifier = Modifier.testTag("overflow_item_performance_audit")
                     )
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_RUNNING_PROCESSES, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },

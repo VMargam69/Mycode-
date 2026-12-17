@@ -50,6 +50,7 @@ enum class IdeStrKey(
     MENU_PRO_BUILD_DASHBOARD("Pro Build Dashboard", "ପ୍ରୋ ବିଲ୍ଡ୍ ଡ୍ୟାସବୋର୍ଡ"),
     MENU_DIRECT_OFFLINE_BUILD("Direct Offline Build", "ସିଧା ଅଫଲାଇନ୍ ବିଲ୍ଡ"),
     MENU_LIVE_LOGCAT("Live Logcat", "ଲାଇଭ୍ Logcat"),
+    MENU_PERFORMANCE_AUDIT("Performance Audit", "ପର୍ଫରମାନ୍ସ ଅଡିଟ୍"),
     MENU_RUNNING_PROCESSES("Running Processes", "ଚାଲୁଥିବା ପ୍ରୋସେସ୍"),
     MENU_RELEASE_HELPER("Release Helper", "ରିଲିଜ୍ ହେଲ୍ପର୍"),
     MENU_PROJECT_WIZARD("New Project Wizard", "ନୂଆ ପ୍ରୋଜେକ୍ଟ ୱିଜାର୍ଡ"),
@@ -304,7 +305,39 @@ enum class IdeStrKey(
         "ଏହା ଏକ ବାଇନାରୀ ଫାଇଲ୍ — ଟେକ୍ସଟ୍ ଡିଫ୍ ଦେଖାଇହେବ ନାହିଁ।"
     ),
     GH_SYNC_LAST_SYNCED_NEVER("Not synced yet", "ଏପର୍ଯ୍ୟନ୍ତ ସିଙ୍କ୍ ହୋଇନାହିଁ"),
-    GH_SYNC_CREATE_CONFIRM("Create & Connect", "ତିଆରି ଓ ଯୋଡ଼ନ୍ତୁ");
+    GH_SYNC_CREATE_CONFIRM("Create & Connect", "ତିଆରି ଓ ଯୋଡ଼ନ୍ତୁ"),
+
+    // ── Stage 19 Performance Diagnostic & Compose Stability Auditor ──
+    PERF_AUDIT_TITLE("Performance Audit", "ପର୍ଫରମାନ୍ସ ଅଡିଟ୍"),
+    PERF_TAB_OFFLINE("Offline Inspector", "ଅଫଲାଇନ୍ ଇନସ୍ପେକ୍ଟର୍"),
+    PERF_TAB_METRICS("Real Metrics & Benchmarks", "ରିଅଲ୍ ମେଟ୍ରିକ୍ସ ଓ ବେଞ୍ଚମାର୍କ"),
+    PERF_KPI_P0("P0 Critical", "P0 ଗୁରୁତର"),
+    PERF_KPI_P1("P1 High", "P1 ଉଚ୍ଚ"),
+    PERF_KPI_P2("P2 Medium", "P2 ମଧ୍ୟମ"),
+    PERF_KPI_STABILITY("Stability", "ସ୍ଥିରତା"),
+    PERF_FILTER_ALL("All", "ସବୁ"),
+    PERF_JUMP_TO_LINE("Jump to Line", "ଲାଇନ୍‌କୁ ଯାଆନ୍ତୁ"),
+    PERF_RESCAN_OFFLINE("Re-Scan Offline", "ପୁଣି ସ୍କାନ୍ କରନ୍ତୁ"),
+    PERF_COPY_FOR_GEMINI("Copy for Gemini", "Gemini ପାଇଁ କପି"),
+    PERF_SCANNING("Scanning Kotlin sources...", "Kotlin ଫାଇଲ୍ ସ୍କାନ୍ ହେଉଛି..."),
+    PERF_EMPTY_CLEAN(
+        "No P0/P1/P2 bottlenecks detected for this filter.",
+        "ଏହି ଫିଲ୍ଟର୍‌ରେ କୌଣସି P0/P1/P2 ସମସ୍ୟା ମିଳିଲା ନାହିଁ।"
+    ),
+    PERF_SCAN_WORKSPACE_METRICS("Scan Workspace Metrics", "ୱାର୍କସ୍ପେସ୍ ମେଟ୍ରିକ୍ସ ଖୋଜନ୍ତୁ"),
+    PERF_IMPORT_METRICS_LOG("Import Metrics / Log", "ମେଟ୍ରିକ୍ସ / ଲଗ୍ ଇମ୍ପୋର୍ଟ"),
+    PERF_GEN_CLOUD_WORKFLOW("Generate Cloud Perf Workflow", "କ୍ଲାଉଡ୍ Perf ୱାର୍କଫ୍ଲୋ ତିଆରି"),
+    PERF_HONEST_TIMING_TITLE("Why Real Timings Need Compilation", "ଅସଲି ମିଲିସେକେଣ୍ଡ ସମୟ ପାଇଁ କମ୍ପାଇଲ୍ ଦରକାର"),
+    PERF_HONEST_TIMING_BODY(
+        "True Compose compiler stability reports and millisecond benchmarks require Kotlin/Gradle compilation. Generate the non-destructive Cloud Perf Workflow, run on-device Gradle with -PcomposeCompilerReports=true, or import existing *-classes.txt / *-composables.txt / PERF_BENCH logs below.",
+        "ଅସଲି Compose କମ୍ପାଇଲର୍ ରିପୋର୍ଟ ଓ ମିଲିସେକେଣ୍ଡ ବେଞ୍ଚମାର୍କ ପାଇଁ Kotlin/Gradle କମ୍ପାଇଲ୍ ଆବଶ୍ୟକ। ଆପଣ କ୍ଲାଉଡ୍ Perf ୱାର୍କଫ୍ଲୋ ତିଆରି କରିପାରିବେ କିମ୍ବା *-classes.txt / *-composables.txt / PERF_BENCH ଲଗ୍ ଇମ୍ପୋର୍ଟ କରିପାରିବେ।"
+    ),
+    PERF_COMPILER_METRICS_TITLE("Compose Compiler Stability Metrics", "Compose କମ୍ପାଇଲର୍ ସ୍ଥିରତା ମେଟ୍ରିକ୍ସ"),
+    PERF_BENCHMARK_TABLE_TITLE("Measured Benchmark Table", "ମାପାଯାଇଥିବା ବେଞ୍ଚମାର୍କ ତାଲିକା"),
+    PERF_NON_DESTRUCTIVE_NOTE(
+        "Non-destructive: Auditing never modifies or leaves temp files in src/main/.",
+        "ସୁରକ୍ଷିତ: ଅଡିଟ୍ କେବେ ବି src/main/ ର ମୂଳ କୋଡ୍ ବଦଳାଏ ନାହିଁ।"
+    );
 
     fun resolve(language: GuideLanguage): String = when (language) {
         GuideLanguage.ODIA -> odia

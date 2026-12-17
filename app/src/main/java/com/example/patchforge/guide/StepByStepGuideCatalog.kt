@@ -52,7 +52,8 @@ enum class GuideScreenId {
     TOOLS_HUB_AND_SEARCH,
     THEME_STUDIO_AND_SETTINGS,
     DIRECT_OFFLINE_BUILD,
-    GITHUB_SYNC_AND_PUSH
+    GITHUB_SYNC_AND_PUSH,
+    PERFORMANCE_AUDIT
 }
 
 enum class BeginnerMilestone(
@@ -1341,6 +1342,36 @@ object StepByStepGuideCatalog {
                     "1-Click Atomic Push or Safe Pull (No Force-Push)",
                     "କମିଟ୍ ମେସେଜ୍ ଲେଖି 'Push changes to GitHub' ଦବାଇଲେ ସବୁ ବାଛିଥିବା ଫାଇଲ୍ ଗୋଟିଏ ସଫା କମିଟ୍‌ରେ ଅପଲୋଡ୍ ହୁଏ। ଯଦି GitHub ରେ ନୂଆ କମିଟ୍ ଥାଏ ତେବେ Force-Push ହୁଏ ନାହିଁ — ପ୍ରଥମେ 'Pull latest' କରି ସୁରକ୍ଷିତ ଭାବେ ଅପଡେଟ୍ କରନ୍ତୁ।",
                     "Enter an optional commit message and tap 'Push changes to GitHub' to upload all selected files in one atomic commit. Force-push is always disabled — if GitHub is newer, tap 'Pull latest' safely."
+                )
+            )
+        ),
+        GuideScreenId.PERFORMANCE_AUDIT to ScreenGuide(
+            screenId = GuideScreenId.PERFORMANCE_AUDIT,
+            titleOdia = "ପର୍ଫରମାନ୍ସ ଅଡିଟ୍ ଓ Compose ସ୍ଥିରତା",
+            titleEn = "Performance Audit & Compose Stability Inspector",
+            summaryOdia = "କୋଡ୍ ନ ବଦଳାଇ ସ୍କ୍ରୋଲ୍ ଜାମ୍, ଅନାବଶ୍ୟକ ରିକମ୍ପୋଜିସନ୍ ଓ Canvas GC ସମସ୍ୟାକୁ P0/P1/P2 ଭାବରେ ଚିହ୍ନଟ କରନ୍ତୁ ଏବଂ ୧-ଟ୍ୟାପ୍‌ରେ ଏଡିଟର୍‌କୁ ଯାଆନ୍ତୁ।",
+            summaryEn = "Detect scroll hitches, recomposition storms, Canvas GC allocations, and Compose stability gaps as ranked P0/P1/P2 findings with 1-tap Jump to Line.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "ଅଫଲାଇନ୍ P0/P1/P2 ସ୍କାନ୍ ଓ Jump to Line",
+                    "Instant Offline P0/P1/P2 Scan & 1-Tap Jump to Line",
+                    "Tools Hub କିମ୍ବା ⋮ ମେନୁରୁ Performance Audit ଖୋଲିଲେ src/main/ ର ସବୁ Kotlin ଫାଇଲ୍ ଅଫଲାଇନ୍‌ରେ ସ୍କାନ୍ ହୁଏ। ଯେକୌଣସି କାର୍ଡରେ 'Jump to Line' ଦବାଇ ସିଧା ସେହି ଲାଇନ୍‌କୁ ଏଡିଟର୍‌ରେ ଖୋଲନ୍ତୁ।",
+                    "Open Performance Audit from Tools Hub or the overflow menu to scan all Kotlin files under src/main/. Tap 'Jump to Line' on any P0/P1/P2 card to jump directly to that line in Sora Editor."
+                ),
+                GuideStep(
+                    2,
+                    "ଅସଲି Compose Compiler ମେଟ୍ରିକ୍ସ ଓ ବେଞ୍ଚମାର୍କ",
+                    "Real Compose Compiler Metrics & Benchmarks",
+                    "'Real Metrics & Benchmarks' ଟ୍ୟାବ୍‌ରେ *-classes.txt, *-composables.txt କିମ୍ବା PERF_BENCH ଲଗ୍ ସ୍କାନ୍ ଓ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ, କିମ୍ବା 1-ଟ୍ୟାପ୍ Cloud Perf Workflow ତିଆରି କରନ୍ତୁ।",
+                    "Switch to 'Real Metrics & Benchmarks' to load workspace or imported *-classes.txt, *-composables.txt, and PERF_BENCH logs, or generate a read-only GitHub Actions perf-audit workflow."
+                ),
+                GuideStep(
+                    3,
+                    "Gemini ପାଇଁ ୧-ଟ୍ୟାପ୍ ରିପୋର୍ଟ କପି",
+                    "1-Tap Copy Audit Report for Gemini",
+                    "ତଳ ବାର୍‌ରେ ଥିବା 'Copy for Gemini' ଦବାଇଲେ ସବୁ P0/P1/P2 ତ୍ରୁଟି File:Line ସହ ସଫା Markdown ରେ କପି ହୁଏ — କୌଣସି ପାସୱାର୍ଡ ବା ଟୋକେନ୍ କେବେ କପି ହୁଏ ନାହିଁ।",
+                    "Tap 'Copy for Gemini' in the sticky bottom bar to copy a structured Markdown report with exact File:Line citations (always secret-scrubbed and non-destructive)."
                 )
             )
         )

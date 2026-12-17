@@ -85,6 +85,7 @@ import com.example.patchforge.ui.components.LanguageModePickerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.LspSettingsSheet
 import com.example.patchforge.ui.components.MarkdownPreviewSheet
+import com.example.patchforge.ui.components.PerformanceAuditSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.PluginStoreSheet
 import com.example.patchforge.ui.components.PluginWebToolSheet
@@ -401,6 +402,16 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    // Stage 19: Import Compose Compiler metrics or benchmark log via zero-permission SAF
+    val importPerfMetricsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri: Uri? ->
+        if (sourceUri != null) {
+            val name = queryDisplayName(context, sourceUri) ?: "metrics.txt"
+            viewModel.importPerformanceMetricsFromUri(sourceUri, name)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -553,6 +564,7 @@ fun PatchForgeIdeScreen(
                 githubSyncPendingCount = state.githubSyncState.changes.size,
                 onOpenGitHubSync = { viewModel.openGitHubSyncPanel() },
                 onOpenDirectOfflineBuild = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
+                onOpenPerformanceAudit = { viewModel.openPerformanceAudit() },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
                     quickCreateFilePath = ""
@@ -1603,12 +1615,15 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.TOOLS_HUB,
         ActiveModalSheet.THEME_STUDIO,
         ActiveModalSheet.SETTINGS_HUB,
-        ActiveModalSheet.GITHUB_SYNC -> {
+        ActiveModalSheet.GITHUB_SYNC,
+        ActiveModalSheet.PERFORMANCE_AUDIT -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
                 onLaunchBackupSettings = { backupSettingsLauncher.launch("codeforge_settings.json") },
-                onLaunchRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                onLaunchRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onLaunchImportPerfMetrics = { importPerfMetricsLauncher.launch(arrayOf("text/plain", "text/xml", "application/xml", "*/*")) },
+                onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) }
             )
         }
         ActiveModalSheet.NONE -> Unit
@@ -1639,7 +1654,9 @@ private fun Stage16ModalSheetsHost(
     state: com.example.patchforge.ui.state.PatchForgeUiState,
     viewModel: PatchForgeViewModel,
     onLaunchBackupSettings: () -> Unit,
-    onLaunchRestoreSettings: () -> Unit
+    onLaunchRestoreSettings: () -> Unit,
+    onLaunchImportPerfMetrics: () -> Unit,
+    onCopyToClipboard: (String) -> Unit
 ) {
     when (state.activeSheet) {
         ActiveModalSheet.TOOLS_HUB -> {
@@ -1661,6 +1678,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.BUILD_PLUGINS -> viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER)
                         ToolsHubActionId.NEW_PROJECT_WIZARD -> viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD)
                         ToolsHubActionId.LIVE_LOGCAT -> viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER)
+                        ToolsHubActionId.PERFORMANCE_AUDIT -> viewModel.openPerformanceAudit()
                         ToolsHubActionId.RELEASE_HELPER -> viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER)
                         ToolsHubActionId.BUILD_FEATURES -> viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES)
                         ToolsHubActionId.SMART_PREVIEW -> {
@@ -1755,6 +1773,26 @@ private fun Stage16ModalSheetsHost(
                 onDismissFileDiff = viewModel::dismissGitHubSyncFileDiff,
                 onPushChanges = viewModel::pushGitHubSyncChangesAtomically,
                 onPullLatest = viewModel::pullGitHubSyncLatestChanges
+            )
+        }
+        ActiveModalSheet.PERFORMANCE_AUDIT -> {
+            PerformanceAuditSheet(
+                uiState = state.performanceAuditState,
+                guideLanguage = state.guideLanguage,
+                onSelectTab = viewModel::selectPerformanceAuditTab,
+                onSelectSeverityFilter = viewModel::selectPerformanceSeverityFilter,
+                onRescanOffline = viewModel::runOfflinePerformanceAudit,
+                onJumpToLine = viewModel::jumpToPerformanceFinding,
+                onCopyAuditForGemini = {
+                    val md = viewModel.buildPerformanceAuditMarkdownForGemini()
+                    onCopyToClipboard(md)
+                    viewModel.showMessage("Copied Performance Audit Report for Gemini")
+                },
+                onScanWorkspaceMetrics = viewModel::scanWorkspacePerformanceMetrics,
+                onImportMetricsFile = onLaunchImportPerfMetrics,
+                onGenerateCloudPerfWorkflow = viewModel::generateCloudPerformanceWorkflow,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.PERFORMANCE_AUDIT) },
+                onDismiss = viewModel::dismissSheet
             )
         }
         else -> Unit
