@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,9 +21,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +65,7 @@ fun SelectionUtilitySheet(
     onDismiss: () -> Unit,
     onJumpToLine: (Int) -> Unit,
     onSelectLineRange: (Int, Int) -> Unit,
-    onCopyLineRange: (fromLine: Int, toLine: Int, label: String) -> Unit,
+    onCopyLineRange: (fromLine: Int, toLine: Int, label: String, useHashline: Boolean) -> Unit,
     onOpenGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -69,6 +73,7 @@ fun SelectionUtilitySheet(
     var fromLineText by remember { mutableStateOf("1") }
     var toLineText by remember { mutableStateOf(min(totalLines, 100).toString()) }
     var splitPartsFloat by remember { mutableFloatStateOf(4f) }
+    var useHashlineFormat by remember { mutableStateOf(false) }
     val splitParts = splitPartsFloat.roundToInt().coerceIn(2, 20)
 
     ModalBottomSheet(
@@ -185,7 +190,7 @@ fun SelectionUtilitySheet(
                     onClick = {
                         val f = fromLineText.toIntOrNull() ?: 1
                         val t = toLineText.toIntOrNull() ?: totalLines
-                        onCopyLineRange(f, t, "Lines $f-$t")
+                        onCopyLineRange(f, t, "Lines $f-$t", useHashlineFormat)
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -195,6 +200,28 @@ fun SelectionUtilitySheet(
                     Spacer(Modifier.width(6.dp))
                     Text("Copy Selected")
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = useHashlineFormat,
+                    onClick = { useHashlineFormat = !useHashlineFormat },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Tag,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Hashline (line:hash|)") },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("hashline_toggle_chip")
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -245,7 +272,12 @@ fun SelectionUtilitySheet(
                     val endLine = min(safeTotal, part * chunkSize)
                     Surface(
                         onClick = {
-                            onCopyLineRange(startLine, endLine, "Part $part/$splitParts (L$startLine–L$endLine)")
+                            onCopyLineRange(
+                                startLine,
+                                endLine,
+                                "Part $part/$splitParts (L$startLine–L$endLine)",
+                                useHashlineFormat
+                            )
                         },
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(10.dp),

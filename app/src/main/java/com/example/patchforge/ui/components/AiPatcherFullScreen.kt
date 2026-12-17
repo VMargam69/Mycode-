@@ -30,10 +30,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -47,6 +49,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -147,6 +151,10 @@ fun AiPatcherFullScreen(
     onDiagnosticDeleteLine: (String, Int) -> Unit,
     onDiagnosticExpandContext: (String) -> Unit,
     onAutoFixChunk: (String) -> Unit,
+    strictAllOrNothingEnabled: Boolean = true,
+    onToggleStrictAllOrNothing: (Boolean) -> Unit = {},
+    onConfirmOccurrence: (String) -> Unit = {},
+    onCopyAiFixPrompt: (String) -> Unit = {},
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
     onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
@@ -725,9 +733,13 @@ fun AiPatcherFullScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
+                                        val canApplySingle = (
+                                            activeEval?.occurrences?.isNotEmpty() == true &&
+                                                activeEval.status != ChunkMatchStatus.AMBIGUOUS_MATCH
+                                            ) || activeEval?.status == ChunkMatchStatus.NEW_FILE
                                         Button(
                                             onClick = { onApplySingleChunk(activeChunk.id) },
-                                            enabled = activeEval?.occurrences?.isNotEmpty() == true,
+                                            enabled = canApplySingle,
                                             shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier
@@ -771,11 +783,13 @@ fun AiPatcherFullScreen(
                                         }
                                         val readyCount = chunks.count { c ->
                                             val st = evaluations[c.id]?.status
-                                            st == ChunkMatchStatus.EXACT || st == ChunkMatchStatus.FLEXIBLE
+                                            st == ChunkMatchStatus.EXACT ||
+                                                st == ChunkMatchStatus.FLEXIBLE ||
+                                                st == ChunkMatchStatus.NEW_FILE
                                         }
                                         Button(
                                             onClick = onApplyAllChunks,
-                                            enabled = readyCount > 0 && overlapWarnings.isEmpty(),
+                                            enabled = chunks.isNotEmpty() && overlapWarnings.isEmpty(),
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = EmeraldAccent,
@@ -836,9 +850,11 @@ fun AiPatcherFullScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         FilterChip(
                                             selected = flexibleIndentEnabled,
@@ -857,19 +873,45 @@ fun AiPatcherFullScreen(
                                                     maxLines = 1
                                                 )
                                             },
-                                            modifier = Modifier.testTag("ai_patcher_flexible_toggle")
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("ai_patcher_flexible_toggle")
+                                        )
+                                        FilterChip(
+                                            selected = strictAllOrNothingEnabled,
+                                            onClick = { onToggleStrictAllOrNothing(!strictAllOrNothingEnabled) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.VerifiedUser,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_STRICT_DRY_RUN, effectiveLang),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("ai_patcher_strict_dry_run_toggle")
                                         )
                                         val occCount = activeEval?.occurrences?.size ?: 0
                                         FilledTonalButton(
                                             onClick = { onApplyReplaceAllForChunk(activeChunk.id) },
-                                            enabled = occCount > 0,
+                                            enabled = occCount > 0 && !activeChunk.isNewFile && activeChunk.hashlineOps.isEmpty(),
                                             shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.testTag("ai_patcher_replace_all_occurrences")
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("ai_patcher_replace_all_occurrences")
                                         ) {
                                             Text(
-                                                text = if (occCount > 1) "Apply Replace All ($occCount)" else "Apply Replace All",
-                                                style = MaterialTheme.typography.labelSmall
+                                                text = if (occCount > 1) "Replace All ($occCount)" else "Replace All",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -912,8 +954,217 @@ fun AiPatcherFullScreen(
                                 }
                             }
 
-                            // 4. Live Contextual Match Preview & Stepper OR Mismatch Diagnostic Card
-                            if (activeEval != null) {
+                            // 4. Live Contextual Match Preview & Stepper OR Malformed / New File / Ambiguous / Mismatch Card
+                            if (activeChunk.malformedWarning != null) {
+                                Surface(
+                                    color = CrimsonError.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ai_patcher_malformed_banner")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Warning, contentDescription = null, tint = CrimsonError)
+                                            Text(
+                                                text = activeChunk.malformedWarning,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onCopyAiFixPrompt(activeChunk.id) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("ai_patcher_copy_fix_prompt_malformed")
+                                        ) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_COPY_FIX_PROMPT, effectiveLang),
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (activeChunk.isNewFile) {
+                                Surface(
+                                    color = Color(0xFF38BDF8).copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ai_patcher_new_file_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = Color(0xFF38BDF8))
+                                            Text(
+                                                text = "${IdeUiStrings.text(IdeStrKey.AI_PATCHER_NEW_FILE_BADGE, effectiveLang)}: ${activeChunk.targetFilePath ?: activeChunk.rawMentionedPath ?: ""}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        if (activeChunk.newFileOverwriteWarning != null) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(Icons.Default.Warning, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(16.dp))
+                                                Text(
+                                                    text = activeChunk.newFileOverwriteWarning,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AmberAccent
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (activeEval != null) {
+                                if (activeEval.errorNote != null && activeEval.diagnostic == null) {
+                                    Surface(
+                                        color = CrimsonError.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.5f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ai_patcher_error_note_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Warning, contentDescription = null, tint = CrimsonError)
+                                                Text(
+                                                    text = activeEval.errorNote,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onCopyAiFixPrompt(activeChunk.id) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("ai_patcher_copy_fix_prompt_error")
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_COPY_FIX_PROMPT, effectiveLang),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (activeEval.status == ChunkMatchStatus.AMBIGUOUS_MATCH) {
+                                    Surface(
+                                        color = AmberAccent.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ai_patcher_ambiguous_match_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Warning, contentDescription = null, tint = AmberAccent)
+                                                Text(
+                                                    text = "Matched ${activeEval.occurrences.size}x (${activeEval.occurrences.take(4).joinToString(", ") { "L${it.startLine}" }}) — Confirm match below or expand context",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Button(
+                                                    onClick = { onConfirmOccurrence(activeChunk.id) },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = AmberAccent,
+                                                        contentColor = Color(0xFF1F1600)
+                                                    ),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("ai_patcher_confirm_occurrence_button")
+                                                ) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_CONFIRM_MATCH, effectiveLang),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                FilledTonalButton(
+                                                    onClick = { onDiagnosticExpandContext(activeChunk.id) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("ai_patcher_ambiguous_expand_button")
+                                                ) {
+                                                    Icon(Icons.Default.UnfoldMore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_EXPAND_CONTEXT, effectiveLang),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onCopyAiFixPrompt(activeChunk.id) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("ai_patcher_copy_fix_prompt_ambiguous")
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = IdeUiStrings.text(IdeStrKey.AI_PATCHER_COPY_FIX_PROMPT, effectiveLang),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 when {
                                     activeEval.occurrences.isNotEmpty() -> {
                                         val safeIdx = activeChunk.activeOccurrenceIndex.coerceIn(0, activeEval.occurrences.lastIndex)
@@ -970,7 +1221,8 @@ fun AiPatcherFullScreen(
                                                 onInsertLine = { lineIdx, fileLine -> onDiagnosticInsertLine(activeChunk.id, lineIdx, fileLine) },
                                                 onDeleteLine = { lineIdx -> onDiagnosticDeleteLine(activeChunk.id, lineIdx) },
                                                 onExpandContext = { onDiagnosticExpandContext(activeChunk.id) },
-                                                onAutoFixEntireBlock = { onAutoFixChunk(activeChunk.id) }
+                                                onAutoFixEntireBlock = { onAutoFixChunk(activeChunk.id) },
+                                                onCopyAiFixPrompt = { onCopyAiFixPrompt(activeChunk.id) }
                                             )
                                             OutlinedButton(
                                                 onClick = {
@@ -991,6 +1243,7 @@ fun AiPatcherFullScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("ai_patcher_copy_error_gemini")
                                             ) {
                                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1258,13 +1511,21 @@ private fun ContextualMatchPreviewCard(
 }
 
 private fun chunkStatusPill(chunk: PatchChunk, eval: ChunkEvaluation?): Pair<String, Color> {
+    val hintSuffix = if (eval?.hintDistanceLines != null && chunk.startLineHint != null) {
+        " Δ${eval.hintDistanceLines}L"
+    } else {
+        ""
+    }
     return when (eval?.status) {
-        ChunkMatchStatus.EXACT -> "OK L:${eval.primaryLine ?: "?"}" to EmeraldAccent
-        ChunkMatchStatus.FLEXIBLE -> "FLEX L:${eval.primaryLine ?: "?"}" to EmeraldAccent
+        ChunkMatchStatus.EXACT -> "OK L:${eval.primaryLine ?: "?"}$hintSuffix" to EmeraldAccent
+        ChunkMatchStatus.FLEXIBLE -> "FLEX L:${eval.primaryLine ?: "?"}$hintSuffix" to EmeraldAccent
         ChunkMatchStatus.DONE -> "Done" to Color(0xFF38BDF8)
+        ChunkMatchStatus.NEW_FILE -> "NEW" to Color(0xFF38BDF8)
+        ChunkMatchStatus.AMBIGUOUS_MATCH -> "${eval.occurrences.size}x Match$hintSuffix" to AmberAccent
+        ChunkMatchStatus.MALFORMED -> "Malformed" to CrimsonError
         ChunkMatchStatus.FUZZY -> {
             val pct = eval.bestFuzzy?.similarityPercent ?: 0
-            "L:${eval.primaryLine ?: "?"} ($pct%)" to AmberAccent
+            "L:${eval.primaryLine ?: "?"} ($pct%)$hintSuffix" to AmberAccent
         }
         ChunkMatchStatus.AMBIGUOUS_FILE -> "Pick File" to AmberAccent
         else -> "0%" to CrimsonError

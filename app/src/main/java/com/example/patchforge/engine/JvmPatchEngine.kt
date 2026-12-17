@@ -333,11 +333,18 @@ object JvmPatchEngine {
         val fCount = fileLines.size
         val nCount = needleLines.size
 
-        val anchorIndices = needleLines.indices
-            .filter { needleLines[it].trimmed.isNotEmpty() }
+        val nonEmptyIndices = needleLines.indices.filter { needleLines[it].trimmed.isNotEmpty() }
+        if (nonEmptyIndices.isEmpty()) return candidates
+
+        val anchorSet = LinkedHashSet<Int>(8)
+        anchorSet.add(nonEmptyIndices.first())
+        anchorSet.add(nonEmptyIndices[nonEmptyIndices.size / 2])
+        anchorSet.add(nonEmptyIndices.last())
+        nonEmptyIndices
             .sortedByDescending { needleLines[it].trimmed.length }
-            .take(4)
-        if (anchorIndices.isEmpty()) return candidates
+            .take(5)
+            .forEach { anchorSet.add(it) }
+        val anchorIndices = anchorSet.take(8)
 
         val proposedStarts = HashSet<Int>()
         for (anchorIdx in anchorIndices) {
@@ -358,12 +365,15 @@ object JvmPatchEngine {
             for (fi in 0 until fCount) proposedStarts.add(fi)
         }
 
+        val maxSpanDelta = max(3, (nCount * 0.25).roundToInt())
         data class ScoredWindow(val startIdx: Int, val endIdx: Int, val score: Double)
         val scored = ArrayList<ScoredWindow>(proposedStarts.size)
 
         for (startIdx in proposedStarts) {
             val endIdx = min(fCount - 1, startIdx + nCount - 1)
             val windowLen = endIdx - startIdx + 1
+            // Proportionality Guard (±25% or minimum ±3 lines for short blocks)
+            if (abs(windowLen - nCount) > maxSpanDelta) continue
 
             var weightedSum = 0.0
             var totalWeight = 0.0
@@ -639,6 +649,8 @@ object JvmPatchEngine {
             }
         }
 
+        val origSpan = eIdx - sIdx + 1
+        val maxAdditionalLines = max(4, (origSpan * 0.25).roundToInt())
         var expanded = 0
         var exactOccs = findOccurrences(content, candidate, flexibleIndent = false)
         var flexOccs = findOccurrences(content, candidate, flexibleIndent = true)
@@ -646,6 +658,8 @@ object JvmPatchEngine {
             val ns = max(0, sIdx - 1)
             val ne = min(total - 1, eIdx + 1)
             if (ns == sIdx && ne == eIdx) break
+            val nextSpan = ne - ns + 1
+            if (nextSpan - origSpan > maxAdditionalLines) break
             sIdx = ns
             eIdx = ne
             expanded++

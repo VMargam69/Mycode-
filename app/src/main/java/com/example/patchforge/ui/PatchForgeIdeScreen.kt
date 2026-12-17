@@ -54,6 +54,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.patchforge.editor.SoraEditorHost
+import com.example.patchforge.engine.HashlineEngine
 import com.example.patchforge.extplugins.ExternalGrammarLoader
 import com.example.patchforge.extplugins.ExternalPluginType
 import com.example.patchforge.guide.BeginnerMilestone
@@ -904,8 +905,17 @@ fun PatchForgeIdeScreen(
                 onDiagnosticFixLine = viewModel::diagnosticFixLine,
                 onDiagnosticInsertLine = viewModel::diagnosticInsertLine,
                 onDiagnosticDeleteLine = viewModel::diagnosticDeleteLine,
-                onDiagnosticExpandContext = { chunkId -> viewModel.diagnosticExpandContext(chunkId, 2) },
+                onDiagnosticExpandContext = { chunkId -> viewModel.diagnosticExpandContext(chunkId, 3) },
                 onAutoFixChunk = viewModel::autoFixChunk,
+                strictAllOrNothingEnabled = state.strictAllOrNothingEnabled,
+                onToggleStrictAllOrNothing = viewModel::setStrictAllOrNothingEnabled,
+                onConfirmOccurrence = viewModel::confirmChunkOccurrence,
+                onCopyAiFixPrompt = { chunkId ->
+                    viewModel.buildCorrectiveFixPrompt(chunkId) { prompt ->
+                        clipboardManager.setText(AnnotatedString(prompt))
+                        viewModel.showMessage("Copied AI Fix Prompt (${prompt.length} chars)")
+                    }
+                },
                 showStepByStepTips = state.showStepByStepTips,
                 dismissedGuideBanners = state.dismissedGuideBanners,
                 onDismissGuideBanner = viewModel::dismissContextualGuideBanner
@@ -919,10 +929,16 @@ fun PatchForgeIdeScreen(
                 onDismiss = viewModel::dismissSheet,
                 onJumpToLine = viewModel::jumpToLine,
                 onSelectLineRange = viewModel::selectLineRange,
-                onCopyLineRange = { from, to, label ->
+                onCopyLineRange = { from, to, label, useHashline ->
                     viewModel.selectAndCopyRange(from, to) { slice ->
-                        clipboardManager.setText(AnnotatedString(slice))
-                        viewModel.showMessage("Copied $label (${slice.length} chars)")
+                        val formatted = if (useHashline) {
+                            HashlineEngine.formatWithHashlines(slice, startLine1Based = from)
+                        } else {
+                            slice
+                        }
+                        clipboardManager.setText(AnnotatedString(formatted))
+                        val suffix = if (useHashline) " (Hashline)" else ""
+                        viewModel.showMessage("Copied $label$suffix (${formatted.length} chars)")
                     }
                 },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.SELECTION_TOOLS) }

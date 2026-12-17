@@ -1,5 +1,7 @@
 package com.example.patchforge.parser
 
+import com.example.patchforge.engine.HashlineEngine
+import com.example.patchforge.engine.HashlineOp
 import com.example.patchforge.engine.PatchEngine
 import com.example.patchforge.workspace.CodeLanguage
 
@@ -50,6 +52,20 @@ object AiResponseParser {
         """(?i)^\s*(?://|#|--|/\*)\s*(?:---\s*)?(?:replace(?:\s+with)?|updated(?:\s+code)?|after)\s*(?:---\s*)?(?:\*/)?\s*$"""
     )
     private val UNIFIED_HUNK_REGEX = Regex("""^@@\s*-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s*@@.*$""")
+
+    // Stage 20A: Multi-hunk conflict markers (5-9 markers), Roo Code metadata, and Create New File headers
+    private val SEARCH_MARKER_REGEX = Regex("""^\s*<{5,9}(?:\s+.*)?$""")
+    private val DIVIDER_MARKER_REGEX = Regex("""^\s*={5,9}\s*$""")
+    private val REPLACE_MARKER_REGEX = Regex("""^\s*>{5,9}(?:\s+.*)?$""")
+    private val ROO_START_LINE_REGEX = Regex("""(?i):start_line:\s*(\d+)""")
+    private val ROO_END_LINE_REGEX = Regex("""(?i)^\s*:end_line:\s*\d+\s*$""")
+    private val ROO_META_DIVIDER_REGEX = Regex("""^\s*-{3,}\s*$""")
+    private val NEW_FILE_HEADING_REGEX = Regex(
+        """(?i)(?:create\s+new\s+file|new\s+file|ନୂଆ\s+ଫାଇଲ୍)"""
+    )
+    private val RAW_NEW_FILE_PATH_REGEX = Regex(
+        """(?i)(?:^|\s)(?:#{1,6}\s*)?(?:file|path|target|create\s+new\s+file|new\s+file|ନୂଆ\s+ଫାଇଲ୍)\s*[:\-]\s*[`*"']?([^\s`*"'\n]+)[`*"']?"""
+    )
 
     private val STRAY_LANG_TAG_SET = setOf(
         "kotlin", "kt", "java", "cpp", "c++", "c", "h", "hpp",
@@ -133,9 +149,64 @@ object AiResponseParser {
             fi++
         }
 
-        // Layer 4: Single fenced block with internal divider (// Replace or <<<<<<< SEARCH / ======= / >>>>>>> REPLACE)
+        // Layer 4: Multi-hunk <<<<<<< SEARCH / ======= / >>>>>>> REPLACE (with Roo :start_line: & Malformed guard)
+        //          OR single fenced block with // Replace internal divider
         for ((idx, fence) in fences.withIndex()) {
             if (idx in consumedFenceIndices) continue
+            val hunks = extractSearchReplaceHunks(fence.content)
+            if (hunks.isNotEmpty()) {
+                val baseTitle = extractChunkTitle(fence.headerContext)
+                hunks.forEachIndexed { hIdx, hunk ->
+                    val combinedCtx = if (hunk.localContext.isNotBlank()) {
+                        "${fence.headerContext}\n${hunk.localContext}"
+                    } else {
+                        fence.headerContext
+                    }
+                    val hunkTitle = when {
+                        baseTitle != null && hunks.size > 1 -> "$baseTitle (Hunk ${hIdx + 1})"
+                        baseTitle != null -> baseTitle
+                        else -> "Chunk ${chunks.size + 1}"
+                    }
+                    val emptySearchNewFile = hunk.malformedWarning == null &&
+                        hunk.findCode.isBlank() &&
+                        hunk.replaceCode.isNotBlank() &&
+                        extractRawNewFilePath(combinedCtx) != null
+                    if (emptySearchNewFile) {
+                        chunks.add(
+                            buildNewFileChunk(
+                                index = chunks.size + 1,
+                                title = hunkTitle,
+                                rawPath = extractRawNewFilePath(combinedCtx)!!,
+                                langHint = fence.langHint,
+                                content = hunk.replaceCode,
+                                workspaceFilePaths = workspaceFilePaths
+                            )
+                        )
+                    } else {
+                        val resolution = resolveTargetPath(
+                            contextText = combinedCtx,
+                            fallbackCode = hunk.findCode,
+                            workspaceFilePaths = workspaceFilePaths,
+                            activeFilePath = globalDefaultPath
+                        )
+                        chunks.add(
+                            buildChunk(
+                                index = chunks.size + 1,
+                                title = hunkTitle,
+                                resolution = resolution,
+                                langHint = fence.langHint,
+                                findCode = hunk.findCode,
+                                replaceCode = hunk.replaceCode,
+                                startLineHint = hunk.startLineHint,
+                                malformedWarning = hunk.malformedWarning
+                            )
+                        )
+                    }
+                }
+                consumedFenceIndices.add(idx)
+                continue
+            }
+
             val split = splitSingleBlockWithDivider(fence.content)
             if (split != null) {
                 val resolution = resolveTargetPath(
@@ -153,6 +224,56 @@ object AiResponseParser {
                         langHint = fence.langHint,
                         findCode = split.first,
                         replaceCode = split.second
+                    )
+                )
+                consumedFenceIndices.add(idx)
+            }
+        }
+
+        // Layer 4b (Stage 20A): First-class Create New File single fenced block detection
+        for ((idx, fence) in fences.withIndex()) {
+            if (idx in consumedFenceIndices) continue
+            if (NEW_FILE_HEADING_REGEX.containsMatchIn(fence.headerContext)) {
+                val rawNewPath = extractRawNewFilePath(fence.headerContext)
+                    ?: extractMentionedFilePath(fence.headerContext)
+                if (!rawNewPath.isNullOrBlank()) {
+                    val title = extractChunkTitle(fence.headerContext)
+                        ?: "Create New File: ${rawNewPath.substringAfterLast('/')}"
+                    chunks.add(
+                        buildNewFileChunk(
+                            index = chunks.size + 1,
+                            title = title,
+                            rawPath = rawNewPath,
+                            langHint = fence.langHint,
+                            content = fence.content,
+                            workspaceFilePaths = workspaceFilePaths
+                        )
+                    )
+                    consumedFenceIndices.add(idx)
+                }
+            }
+        }
+
+        // Layer 4c (Stage 20C): Fenced Hashline edit blocks (`@@ L:H..L:H`, `SWAP`, `DEL`, `INS_AFTER`)
+        for ((idx, fence) in fences.withIndex()) {
+            if (idx in consumedFenceIndices) continue
+            val ops = HashlineEngine.parseHashlineOps(fence.content)
+            if (!ops.isNullOrEmpty()) {
+                val resolution = resolveTargetPath(
+                    contextText = fence.headerContext,
+                    fallbackCode = "",
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = globalDefaultPath
+                )
+                val title = extractChunkTitle(fence.headerContext)
+                    ?: "Hashline Patch ${chunks.size + 1}"
+                chunks.add(
+                    buildHashlineChunk(
+                        index = chunks.size + 1,
+                        title = title,
+                        resolution = resolution,
+                        langHint = fence.langHint,
+                        ops = ops
                     )
                 )
                 consumedFenceIndices.add(idx)
@@ -200,6 +321,61 @@ object AiResponseParser {
             )
         }
 
+        // Layer 6b (Stage 20A): Unfenced multi-hunk <<<<<<< SEARCH / ======= / >>>>>>> REPLACE fallback
+        if (chunks.isEmpty() && lines.any { SEARCH_MARKER_REGEX.matches(it) }) {
+            val unfencedHunks = extractSearchReplaceHunks(normalized)
+            unfencedHunks.forEachIndexed { idx, hunk ->
+                val ctx = if (hunk.localContext.isNotBlank()) hunk.localContext else normalized.lines().take(8).joinToString("\n")
+                val emptySearchNewFile = hunk.malformedWarning == null &&
+                    hunk.findCode.isBlank() &&
+                    hunk.replaceCode.isNotBlank() &&
+                    extractRawNewFilePath(ctx) != null
+                if (emptySearchNewFile) {
+                    chunks.add(
+                        buildNewFileChunk(
+                            index = idx + 1,
+                            title = "Chunk ${idx + 1}",
+                            rawPath = extractRawNewFilePath(ctx)!!,
+                            langHint = "",
+                            content = hunk.replaceCode,
+                            workspaceFilePaths = workspaceFilePaths
+                        )
+                    )
+                } else {
+                    val resolution = resolveTargetPath(
+                        contextText = ctx,
+                        fallbackCode = hunk.findCode,
+                        workspaceFilePaths = workspaceFilePaths,
+                        activeFilePath = globalDefaultPath
+                    )
+                    chunks.add(
+                        buildChunk(
+                            index = idx + 1,
+                            title = "Chunk ${idx + 1}",
+                            resolution = resolution,
+                            langHint = "",
+                            findCode = hunk.findCode,
+                            replaceCode = hunk.replaceCode,
+                            startLineHint = hunk.startLineHint,
+                            malformedWarning = hunk.malformedWarning
+                        )
+                    )
+                }
+            }
+        }
+
+        // Layer 6c (Stage 20C): Raw unfenced Hashline edit blocks fallback
+        if (chunks.isEmpty() && lines.any { HashlineEngine.isDirectiveHeader(it) }) {
+            chunks.addAll(
+                parseUnfencedHashlineSections(
+                    lines = lines,
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = globalDefaultPath,
+                    startIndex = 1
+                )
+            )
+        }
+
         // Layer 7 (Stage 13): Fence-less plain-text header-delimited parser
         // Rescues Android copy-paste outputs where Markdown ``` backticks and ### markers were stripped.
         if (chunks.isEmpty()) {
@@ -212,7 +388,10 @@ object AiResponseParser {
             )
         }
 
-        return chunks.mapIndexed { idx, c -> c.copy(index = idx + 1, id = "chunk_${idx + 1}_${c.findCode.hashCode()}") }
+        return chunks.mapIndexed { idx, c ->
+            val idSeed = c.findCode.ifEmpty { c.replaceCode }
+            c.copy(index = idx + 1, id = "chunk_${idx + 1}_${idSeed.hashCode()}")
+        }
     }
 
     /**
@@ -375,19 +554,246 @@ object AiResponseParser {
         return out
     }
 
-    private fun splitSingleBlockWithDivider(content: String): Pair<String, String>? {
+    private data class ParsedSearchReplaceHunk(
+        val findCode: String,
+        val replaceCode: String,
+        val startLineHint: Int?,
+        val malformedWarning: String?,
+        val localContext: String = ""
+    )
+
+    private enum class HunkParseState {
+        IDLE,
+        IN_SEARCH,
+        IN_REPLACE,
+        SKIP_BROKEN_HUNK
+    }
+
+    /**
+     * Stage 20A: Extracts EVERY `<<<<<<< SEARCH` ... `=======` ... `>>>>>>> REPLACE` hunk inside
+     * a block (5-9 markers), supporting Roo Code `:start_line:N` / `:end_line:M` / `-------`
+     * metadata and failing closed with `malformedWarning` on unclosed or duplicate `=======` diffs
+     * (Cline #2197 bug prevention).
+     */
+    private fun extractSearchReplaceHunks(content: String): List<ParsedSearchReplaceHunk> {
         val lines = content.split('\n')
-        // 1. Check conflict-marker style: <<<<<<< SEARCH / ======= / >>>>>>> REPLACE
-        val startIdx = lines.indexOfFirst { it.trim().startsWith("<<<<<<<") }
-        val midIdx = lines.indexOfFirst { it.trim().startsWith("=======") }
-        val endIdx = lines.indexOfFirst { it.trim().startsWith(">>>>>>>") }
-        if (startIdx >= 0 && midIdx > startIdx && endIdx > midIdx) {
-            val findPart = lines.subList(startIdx + 1, midIdx).joinToString("\n")
-            val replPart = lines.subList(midIdx + 1, endIdx).joinToString("\n")
-            return findPart to replPart
+        val out = ArrayList<ParsedSearchReplaceHunk>()
+        var state = HunkParseState.IDLE
+        val searchLines = ArrayList<String>()
+        val replaceLines = ArrayList<String>()
+        val contextBeforeHunk = ArrayList<String>()
+        var startLineHint: Int? = null
+        var sawRooMeta = false
+        var inSearchHeaderMeta = false
+
+        fun resetHunkBuffers() {
+            searchLines.clear()
+            replaceLines.clear()
+            startLineHint = null
+            sawRooMeta = false
+            inSearchHeaderMeta = false
         }
 
-        // 2. Check internal // Replace divider
+        fun consumeHeaderHint(line: String): Boolean {
+            val startMatch = ROO_START_LINE_REGEX.find(line)
+            if (startMatch != null && searchLines.isEmpty() && line.trim().startsWith(":start_line:", ignoreCase = true)) {
+                startLineHint = startMatch.groupValues[1].toIntOrNull()
+                sawRooMeta = true
+                return true
+            }
+            if (ROO_END_LINE_REGEX.matches(line) && searchLines.isEmpty()) {
+                sawRooMeta = true
+                return true
+            }
+            if (sawRooMeta && searchLines.isEmpty() && ROO_META_DIVIDER_REGEX.matches(line)) {
+                sawRooMeta = false
+                inSearchHeaderMeta = false
+                return true
+            }
+            return false
+        }
+
+        for (line in lines) {
+            val isSearchOpen = SEARCH_MARKER_REGEX.matches(line)
+            val isDivider = DIVIDER_MARKER_REGEX.matches(line)
+            val isReplaceClose = REPLACE_MARKER_REGEX.matches(line)
+
+            when (state) {
+                HunkParseState.IDLE -> {
+                    when {
+                        isSearchOpen -> {
+                            resetHunkBuffers()
+                            ROO_START_LINE_REGEX.find(line)?.let { m ->
+                                startLineHint = m.groupValues[1].toIntOrNull()
+                            }
+                            inSearchHeaderMeta = true
+                            state = HunkParseState.IN_SEARCH
+                        }
+                        isDivider || isReplaceClose -> {
+                            // Standalone stray diff marker without opening <<<<<<< SEARCH
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = "",
+                                    replaceCode = "",
+                                    startLineHint = null,
+                                    malformedWarning = "Malformed SEARCH/REPLACE block: unexpected '${line.trim()}' without opening <<<<<<< SEARCH.",
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                        }
+                        else -> {
+                            if (contextBeforeHunk.size >= 6) contextBeforeHunk.removeAt(0)
+                            contextBeforeHunk.add(line)
+                        }
+                    }
+                }
+                HunkParseState.IN_SEARCH -> {
+                    when {
+                        isDivider -> {
+                            inSearchHeaderMeta = false
+                            state = HunkParseState.IN_REPLACE
+                        }
+                        isSearchOpen -> {
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = searchLines.joinToString("\n"),
+                                    replaceCode = "",
+                                    startLineHint = startLineHint,
+                                    malformedWarning = "Malformed SEARCH/REPLACE block: unclosed <<<<<<< SEARCH (missing ======= and >>>>>>> REPLACE).",
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                            resetHunkBuffers()
+                            ROO_START_LINE_REGEX.find(line)?.let { m ->
+                                startLineHint = m.groupValues[1].toIntOrNull()
+                            }
+                            inSearchHeaderMeta = true
+                            state = HunkParseState.IN_SEARCH
+                        }
+                        isReplaceClose -> {
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = searchLines.joinToString("\n"),
+                                    replaceCode = "",
+                                    startLineHint = startLineHint,
+                                    malformedWarning = "Malformed SEARCH/REPLACE block: encountered >>>>>>> REPLACE without ======= divider.",
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                            resetHunkBuffers()
+                            state = HunkParseState.IDLE
+                        }
+                        else -> {
+                            if (inSearchHeaderMeta && consumeHeaderHint(line)) {
+                                // stripped Roo metadata line
+                            } else {
+                                inSearchHeaderMeta = false
+                                searchLines.add(line)
+                            }
+                        }
+                    }
+                }
+                HunkParseState.IN_REPLACE -> {
+                    when {
+                        isReplaceClose -> {
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = searchLines.joinToString("\n"),
+                                    replaceCode = replaceLines.joinToString("\n"),
+                                    startLineHint = startLineHint,
+                                    malformedWarning = null,
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                            resetHunkBuffers()
+                            state = HunkParseState.IDLE
+                        }
+                        isDivider -> {
+                            // Cline #2197 guard: second ======= before >>>>>>> REPLACE
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = searchLines.joinToString("\n"),
+                                    replaceCode = replaceLines.joinToString("\n"),
+                                    startLineHint = startLineHint,
+                                    malformedWarning = "Malformed SEARCH/REPLACE block: unexpected second ======= divider before closing >>>>>>> REPLACE.",
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                            resetHunkBuffers()
+                            state = HunkParseState.SKIP_BROKEN_HUNK
+                        }
+                        isSearchOpen -> {
+                            out.add(
+                                ParsedSearchReplaceHunk(
+                                    findCode = searchLines.joinToString("\n"),
+                                    replaceCode = replaceLines.joinToString("\n"),
+                                    startLineHint = startLineHint,
+                                    malformedWarning = "Malformed SEARCH/REPLACE block: missing closing >>>>>>> REPLACE marker before next <<<<<<< SEARCH.",
+                                    localContext = contextBeforeHunk.joinToString("\n")
+                                )
+                            )
+                            contextBeforeHunk.clear()
+                            resetHunkBuffers()
+                            ROO_START_LINE_REGEX.find(line)?.let { m ->
+                                startLineHint = m.groupValues[1].toIntOrNull()
+                            }
+                            inSearchHeaderMeta = true
+                            state = HunkParseState.IN_SEARCH
+                        }
+                        else -> replaceLines.add(line)
+                    }
+                }
+                HunkParseState.SKIP_BROKEN_HUNK -> {
+                    if (isReplaceClose) {
+                        state = HunkParseState.IDLE
+                    } else if (isSearchOpen) {
+                        resetHunkBuffers()
+                        ROO_START_LINE_REGEX.find(line)?.let { m ->
+                            startLineHint = m.groupValues[1].toIntOrNull()
+                        }
+                        inSearchHeaderMeta = true
+                        state = HunkParseState.IN_SEARCH
+                    }
+                }
+            }
+        }
+
+        when (state) {
+            HunkParseState.IN_SEARCH -> {
+                out.add(
+                    ParsedSearchReplaceHunk(
+                        findCode = searchLines.joinToString("\n"),
+                        replaceCode = "",
+                        startLineHint = startLineHint,
+                        malformedWarning = "Malformed SEARCH/REPLACE block: unclosed <<<<<<< SEARCH at end of block (missing ======= and >>>>>>> REPLACE).",
+                        localContext = contextBeforeHunk.joinToString("\n")
+                    )
+                )
+            }
+            HunkParseState.IN_REPLACE -> {
+                out.add(
+                    ParsedSearchReplaceHunk(
+                        findCode = searchLines.joinToString("\n"),
+                        replaceCode = replaceLines.joinToString("\n"),
+                        startLineHint = startLineHint,
+                        malformedWarning = "Malformed SEARCH/REPLACE block: unclosed ======= section at end of block (missing >>>>>>> REPLACE).",
+                        localContext = contextBeforeHunk.joinToString("\n")
+                    )
+                )
+            }
+            HunkParseState.IDLE, HunkParseState.SKIP_BROKEN_HUNK -> Unit
+        }
+        return out
+    }
+
+    private fun splitSingleBlockWithDivider(content: String): Pair<String, String>? {
+        val lines = content.split('\n')
+        // Internal // Replace divider
         val divIdx = lines.indexOfFirst { INTERNAL_DIVIDER_REGEX.matches(it) }
         if (divIdx in 1 until lines.lastIndex) {
             val findLines = lines.subList(0, divIdx).dropWhile {
@@ -398,6 +804,29 @@ object AiResponseParser {
             return findLines.joinToString("\n") to replLines.joinToString("\n")
         }
         return null
+    }
+
+    private fun extractRawNewFilePath(contextText: String): String? {
+        for (line in contextText.split('\n').asReversed()) {
+            val m = RAW_NEW_FILE_PATH_REGEX.find(line)
+            if (m != null) {
+                val candidate = m.groupValues[1].trim()
+                if (candidate.isNotBlank() && candidate != "/dev/null") {
+                    return candidate
+                }
+            }
+        }
+        return extractMentionedFilePath(contextText)
+    }
+
+    internal fun validateAndNormalizeNewFilePath(rawPath: String): String? {
+        val normalized = rawPath.trim().replace('\\', '/')
+        if (normalized.isEmpty()) return null
+        if (normalized.startsWith("/")) return null
+        if (normalized.contains("..")) return null
+        val segments = normalized.split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." }) return null
+        return normalized
     }
 
     private data class PathResolution(
@@ -709,13 +1138,61 @@ object AiResponseParser {
         return false
     }
 
+    private fun buildNewFileChunk(
+        index: Int,
+        title: String,
+        rawPath: String,
+        langHint: String,
+        content: String,
+        workspaceFilePaths: List<String>
+    ): PatchChunk {
+        val cleanPath = validateAndNormalizeNewFilePath(rawPath)
+        if (cleanPath == null) {
+            val lang = CodeLanguageDetector.detect(code = content, hintLang = langHint, filePath = rawPath)
+            return PatchChunk(
+                id = "chunk_${index}_${content.hashCode()}",
+                index = index,
+                title = title,
+                targetFilePath = null,
+                rawMentionedPath = rawPath,
+                language = lang,
+                findCode = "",
+                replaceCode = content,
+                isNewFile = true,
+                malformedWarning = "Unsafe or invalid new file path rejected: '$rawPath'"
+            )
+        }
+        val existingExact = workspaceFilePaths.firstOrNull { it.equals(cleanPath, ignoreCase = true) }
+        val resolved = existingExact ?: cleanPath
+        val overwriteWarning = if (existingExact != null) {
+            "Target file '$existingExact' already exists — will overwrite"
+        } else {
+            null
+        }
+        val lang = CodeLanguageDetector.detect(code = content, hintLang = langHint, filePath = resolved)
+        return PatchChunk(
+            id = "chunk_${index}_${content.hashCode()}",
+            index = index,
+            title = title,
+            targetFilePath = resolved,
+            rawMentionedPath = cleanPath,
+            language = lang,
+            findCode = "",
+            replaceCode = content,
+            isNewFile = true,
+            newFileOverwriteWarning = overwriteWarning
+        )
+    }
+
     private fun buildChunk(
         index: Int,
         title: String,
         resolution: PathResolution,
         langHint: String,
         findCode: String,
-        replaceCode: String
+        replaceCode: String,
+        startLineHint: Int? = null,
+        malformedWarning: String? = null
     ): PatchChunk {
         val lang = CodeLanguageDetector.detect(
             code = findCode.ifBlank { replaceCode },
@@ -731,7 +1208,108 @@ object AiResponseParser {
             ambiguousCandidates = resolution.ambiguousCandidates,
             language = lang,
             findCode = findCode,
-            replaceCode = replaceCode
+            replaceCode = replaceCode,
+            startLineHint = startLineHint,
+            malformedWarning = malformedWarning
         )
+    }
+
+    private fun buildHashlineChunk(
+        index: Int,
+        title: String,
+        resolution: PathResolution,
+        langHint: String,
+        ops: List<HashlineOp>
+    ): PatchChunk {
+        val findSummary = ops.joinToString("\n") { op ->
+            val range = if (op.endLine != op.startLine) {
+                "${op.startLine}:${op.startHash}..${op.endLine}:${op.endHash}"
+            } else {
+                "${op.startLine}:${op.startHash}"
+            }
+            "${op.kind.name} $range"
+        }
+        val replaceSummary = ops.joinToString("\n") { op ->
+            if (op.replacementLines.isEmpty()) "(delete)" else op.replacementLines.joinToString("\n")
+        }
+        val lang = CodeLanguageDetector.detect(
+            code = replaceSummary,
+            hintLang = langHint,
+            filePath = resolution.resolvedPath ?: resolution.rawMentioned
+        )
+        return PatchChunk(
+            id = "chunk_${index}_${findSummary.hashCode()}",
+            index = index,
+            title = title,
+            targetFilePath = resolution.resolvedPath,
+            rawMentionedPath = resolution.rawMentioned,
+            ambiguousCandidates = resolution.ambiguousCandidates,
+            language = lang,
+            findCode = findSummary,
+            replaceCode = replaceSummary,
+            startLineHint = ops.minOfOrNull { it.startLine },
+            hashlineOps = ops
+        )
+    }
+
+    private fun parseUnfencedHashlineSections(
+        lines: List<String>,
+        workspaceFilePaths: List<String>,
+        activeFilePath: String?,
+        startIndex: Int
+    ): List<PatchChunk> {
+        val result = ArrayList<PatchChunk>()
+        val headerLines = ArrayList<String>()
+        val bodyLines = ArrayList<String>()
+        var sawDirective = false
+
+        fun flushSection() {
+            if (!sawDirective || bodyLines.isEmpty()) return
+            val ops = HashlineEngine.parseHashlineOps(bodyLines.joinToString("\n"))
+            if (!ops.isNullOrEmpty()) {
+                val headerCtx = headerLines.joinToString("\n")
+                val resolution = resolveTargetPath(
+                    contextText = headerCtx,
+                    fallbackCode = "",
+                    workspaceFilePaths = workspaceFilePaths,
+                    activeFilePath = activeFilePath
+                )
+                val nextIndex = startIndex + result.size
+                val title = extractChunkTitle(headerCtx) ?: "Hashline Patch $nextIndex"
+                result.add(
+                    buildHashlineChunk(
+                        index = nextIndex,
+                        title = title,
+                        resolution = resolution,
+                        langHint = "",
+                        ops = ops
+                    )
+                )
+            }
+            headerLines.clear()
+            bodyLines.clear()
+            sawDirective = false
+        }
+
+        for (line in lines) {
+            val isDirective = HashlineEngine.isDirectiveHeader(line)
+            val isBoundaryHeader = !isDirective && (
+                FILE_PATH_PATTERNS.any { it.containsMatchIn(line) } ||
+                    CHUNK_HEADER_REGEX.matches(line)
+                )
+            if (isBoundaryHeader && sawDirective) {
+                flushSection()
+            }
+            if (isDirective) {
+                sawDirective = true
+                bodyLines.add(line)
+            } else if (!sawDirective) {
+                headerLines.add(line)
+            } else {
+                bodyLines.add(line)
+            }
+        }
+        flushSection()
+        return result
     }
 }

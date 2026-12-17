@@ -337,7 +337,17 @@ enum class IdeStrKey(
     PERF_NON_DESTRUCTIVE_NOTE(
         "Non-destructive: Auditing never modifies or leaves temp files in src/main/.",
         "ସୁରକ୍ଷିତ: ଅଡିଟ୍ କେବେ ବି src/main/ ର ମୂଳ କୋଡ୍ ବଦଳାଏ ନାହିଁ।"
-    );
+    ),
+
+    // ── Stage 20 Next-Gen Smart Patcher Pro ──
+    AI_PATCHER_STRICT_DRY_RUN("Strict Dry-Run", "କଠୋର ଡ୍ରାଏ-ରନ୍"),
+    AI_PATCHER_CONFIRM_MATCH("Confirm Match", "ମ୍ୟାଚ୍ ନିଶ୍ଚିତ କରନ୍ତୁ"),
+    AI_PATCHER_COPY_FIX_PROMPT("Copy AI Fix Prompt", "AI ଫିକ୍ସ ପ୍ରମ୍ପ୍ଟ କପି"),
+    AI_PATCHER_EXPAND_CONTEXT("Expand Context (+3 lines)", "୩ ଲାଇନ୍ କଣ୍ଟେକ୍ସଟ୍ ଯୋଡ଼ନ୍ତୁ"),
+    AI_PATCHER_NEW_FILE_BADGE("New File", "ନୂଆ ଫାଇଲ୍"),
+    AI_PATCHER_OVERWRITE_WARNING("Target file already exists — will overwrite", "ପୁରୁଣା ଫାଇଲ୍ ଆଗରୁ ଅଛି — ଓଭରରାଇଟ୍ ହେବ"),
+    AI_PATCHER_DRIFT_MISSING("Missing in FIND", "FIND ରେ ନାହିଁ"),
+    AI_PATCHER_DRIFT_EXTRA("Extra in FIND", "FIND ରେ ଅଧିକ ଅଛି");
 
     fun resolve(language: GuideLanguage): String = when (language) {
         GuideLanguage.ODIA -> odia

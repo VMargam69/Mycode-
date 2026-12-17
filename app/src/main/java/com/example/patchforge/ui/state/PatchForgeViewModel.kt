@@ -23,7 +23,10 @@ import com.example.patchforge.editor.LARGE_FILE_FAST_MODE_LINE_THRESHOLD
 import com.example.patchforge.editor.NewLineMode
 import com.example.patchforge.editor.SmartColorFormatter
 import com.example.patchforge.editor.TabManagerLogic
+import com.example.patchforge.engine.CorrectivePromptBuilder
+import com.example.patchforge.engine.HashlineEngine
 import com.example.patchforge.engine.PatchEngine
+import com.example.patchforge.engine.SmartPatchPlanner
 import com.example.patchforge.parser.CodeLanguageDetector
 import com.example.patchforge.extplugins.ExternalGrammarLoader
 import com.example.patchforge.extplugins.ExternalGrammarSpec
@@ -1199,22 +1202,31 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val project = _uiState.value.activeProject ?: return
         val root = File(project.rootPath)
         val reloadedContents = withContext(Dispatchers.IO) {
-            paths.mapNotNull { p ->
-                runCatching { p to ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
-            }.toMap()
+            paths.associateWith { p ->
+                runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull()
+            }
         }
         _uiState.update { state ->
-            val updatedTabs = state.openTabs.map { tab ->
-                val fresh = reloadedContents[tab.relativePath]
-                if (fresh != null) {
-                    tab.copy(
-                        content = fresh,
-                        savedContent = fresh,
-                        versionToken = nextVersionToken()
-                    )
+            val updatedTabs = state.openTabs.mapNotNull { tab ->
+                if (tab.relativePath in paths) {
+                    val fresh = reloadedContents[tab.relativePath]
+                    if (fresh != null) {
+                        tab.copy(
+                            content = fresh,
+                            savedContent = fresh,
+                            versionToken = nextVersionToken()
+                        )
+                    } else {
+                        null
+                    }
                 } else tab
             }
-            state.copy(openTabs = updatedTabs)
+            val nextActive = if (state.activeTabPath != null && updatedTabs.any { it.relativePath == state.activeTabPath }) {
+                state.activeTabPath
+            } else {
+                updatedTabs.lastOrNull()?.relativePath
+            }
+            state.copy(openTabs = updatedTabs, activeTabPath = nextActive)
         }
     }
 
@@ -1231,6 +1243,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleBilingualOdia(enabled: Boolean) {
         viewModelScope.launch { prefsStore.setBilingualOdia(enabled) }
+    }
+
+    fun setStrictAllOrNothingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(strictAllOrNothingEnabled = enabled) }
     }
 
     fun parseAiResponse(rawText: String = _uiState.value.rawAiInput) {
@@ -1273,6 +1289,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         c.copy(
                             targetFilePath = targetPath,
                             ambiguousCandidates = emptyList(),
+                            activeOccurrenceIndex = 0,
+                            userConfirmedOccurrence = false,
                             language = CodeLanguageDetector.detect(
                                 code = c.findCode.ifBlank { c.replaceCode },
                                 filePath = targetPath
@@ -1311,7 +1329,15 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             state.copy(
                 chunks = state.chunks.map { c ->
-                    if (c.id == chunkId) c.copy(findCode = newFind, replaceCode = newReplace) else c
+                    if (c.id == chunkId) {
+                        val findChanged = c.findCode != newFind
+                        c.copy(
+                            findCode = newFind,
+                            replaceCode = newReplace,
+                            userConfirmedOccurrence = if (findChanged) false else c.userConfirmedOccurrence,
+                            activeOccurrenceIndex = if (findChanged) 0 else c.activeOccurrenceIndex
+                        )
+                    } else c
                 }
             )
         }
@@ -1342,10 +1368,42 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     if (c.id == chunkId) {
                         val size = eval.occurrences.size
                         val nextIdx = ((c.activeOccurrenceIndex + delta) % size + size) % size
-                        c.copy(activeOccurrenceIndex = nextIdx)
+                        c.copy(activeOccurrenceIndex = nextIdx, userConfirmedOccurrence = true)
                     } else c
                 }
             )
+        }
+        evaluateAllChunks()
+    }
+
+    fun confirmChunkOccurrence(chunkId: String) {
+        _uiState.update { state ->
+            state.copy(
+                chunks = state.chunks.map { c ->
+                    if (c.id == chunkId) c.copy(userConfirmedOccurrence = true) else c
+                }
+            )
+        }
+        evaluateAllChunks()
+    }
+
+    fun buildCorrectiveFixPrompt(chunkId: String, onReady: (String) -> Unit) {
+        val state = _uiState.value
+        val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
+        val eval = state.evaluations[chunkId]
+        val project = state.activeProject
+        val target = chunk.targetFilePath
+        viewModelScope.launch {
+            val fileContent = if (project != null && target != null) {
+                withContext(Dispatchers.IO) {
+                    state.openTabs.firstOrNull { it.relativePath == target }?.content
+                        ?: runCatching { ZipWorkspaceManager.readFileUtf8(File(project.rootPath), target) }.getOrNull()
+                }
+            } else null
+            val prompt = withContext(Dispatchers.Default) {
+                CorrectivePromptBuilder.build(chunk, eval, fileContent)
+            }
+            onReady(prompt)
         }
     }
 
@@ -1376,54 +1434,28 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
         val root = File(project.rootPath)
         val (evals, overlaps) = withContext(Dispatchers.Default) {
-            val fileCache = HashMap<String, String>()
+            val fileCache = HashMap<String, String?>()
             fun loadContent(relPath: String): String? {
-                fileCache[relPath]?.let { return it }
+                if (fileCache.containsKey(relPath)) return fileCache[relPath]
                 val open = state.openTabs.firstOrNull { it.relativePath == relPath }
                 val txt = open?.content ?: runCatching {
                     ZipWorkspaceManager.readFileUtf8(root, relPath)
                 }.getOrNull()
-                if (txt != null) fileCache[relPath] = txt
+                fileCache[relPath] = txt
                 return txt
             }
 
             val map = LinkedHashMap<String, ChunkEvaluation>(state.chunks.size)
             for (chunk in state.chunks) {
-                if (chunk.targetFilePath == null && chunk.ambiguousCandidates.isNotEmpty()) {
-                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.AMBIGUOUS_FILE)
-                    continue
-                }
-                val target = chunk.targetFilePath ?: run {
-                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
-                    continue
-                }
-                val content = loadContent(target) ?: run {
-                    map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.NOT_FOUND)
-                    continue
-                }
-
-                val occs = PatchEngine.findOccurrences(content, chunk.findCode, state.flexibleIndentEnabled)
-                if (occs.isNotEmpty()) {
-                    val status = if (occs.first().isFlexible) ChunkMatchStatus.FLEXIBLE else ChunkMatchStatus.EXACT
-                    map[chunk.id] = ChunkEvaluation(chunk.id, status, occurrences = occs)
-                } else {
-                    val alreadyDone = chunk.replaceCode.isNotBlank() &&
-                        PatchEngine.findOccurrences(content, chunk.replaceCode, state.flexibleIndentEnabled).isNotEmpty()
-                    if (alreadyDone) {
-                        map[chunk.id] = ChunkEvaluation(chunk.id, ChunkMatchStatus.DONE)
-                    } else {
-                        val candIdx = state.selectedCandidateIndexByChunk[chunk.id] ?: 0
-                        val diag = PatchEngine.buildMismatchDiagnostic(content, chunk.findCode, candIdx)
-                        val best = diag.candidates.getOrNull(diag.selectedCandidateIndex)
-                        val status = if (best != null) ChunkMatchStatus.FUZZY else ChunkMatchStatus.NOT_FOUND
-                        map[chunk.id] = ChunkEvaluation(
-                            chunkId = chunk.id,
-                            status = status,
-                            bestFuzzy = best,
-                            diagnostic = diag
-                        )
-                    }
-                }
+                val target = chunk.targetFilePath
+                val content = if (target != null) loadContent(target) else null
+                val candIdx = state.selectedCandidateIndexByChunk[chunk.id] ?: 0
+                map[chunk.id] = SmartPatchPlanner.evaluateChunk(
+                    chunk = chunk,
+                    fileContent = content,
+                    flexibleIndentEnabled = state.flexibleIndentEnabled,
+                    selectedCandidateIndex = candIdx
+                )
             }
 
             map to detectOverlaps(state.chunks, map)
@@ -1507,19 +1539,40 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             state.copy(
                 chunks = state.chunks.map { c ->
-                    if (c.id == chunkId) c.copy(findCode = newFind, replaceCode = newReplace) else c
+                    if (c.id == chunkId) {
+                        val findChanged = c.findCode != newFind
+                        c.copy(
+                            findCode = newFind,
+                            replaceCode = newReplace,
+                            userConfirmedOccurrence = if (findChanged) false else c.userConfirmedOccurrence,
+                            activeOccurrenceIndex = if (findChanged) 0 else c.activeOccurrenceIndex
+                        )
+                    } else c
                 }
             )
         }
         evaluateAllChunks()
     }
 
-    fun diagnosticExpandContext(chunkId: String, extraLines: Int = 2) {
+    fun diagnosticExpandContext(chunkId: String, extraLines: Int = 3) {
         val state = _uiState.value
         val project = state.activeProject ?: return
         val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
         val target = chunk.targetFilePath ?: return
-        val cand = state.evaluations[chunkId]?.bestFuzzy ?: return
+        val eval = state.evaluations[chunkId] ?: return
+        val anchorStart: Int
+        val anchorEnd: Int
+        val bestFuzzy = eval.bestFuzzy
+        if (bestFuzzy != null) {
+            anchorStart = bestFuzzy.startLine
+            anchorEnd = bestFuzzy.endLine
+        } else if (eval.occurrences.isNotEmpty()) {
+            val occ = eval.occurrences.getOrNull(chunk.activeOccurrenceIndex) ?: eval.occurrences.first()
+            anchorStart = occ.startLine
+            anchorEnd = occ.endLine
+        } else {
+            return
+        }
 
         viewModelScope.launch {
             val content = withContext(Dispatchers.IO) {
@@ -1527,14 +1580,14 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     ?: runCatching { ZipWorkspaceManager.readFileUtf8(File(project.rootPath), target) }.getOrNull()
             } ?: return@launch
             val fileLines = PatchEngine.normalize(content).split('\n')
-            val newStart = max(0, cand.startLine - 1 - extraLines)
-            val newEnd = min(fileLines.lastIndex, cand.endLine - 1 + extraLines)
+            val newStart = max(0, anchorStart - 1 - extraLines)
+            val newEnd = min(fileLines.lastIndex, anchorEnd - 1 + extraLines)
             val expandedFind = fileLines.subList(newStart, newEnd + 1).joinToString("\n")
-            val topPad = if (newStart < cand.startLine - 1) {
-                fileLines.subList(newStart, cand.startLine - 1).joinToString("\n") + "\n"
+            val topPad = if (newStart < anchorStart - 1) {
+                fileLines.subList(newStart, anchorStart - 1).joinToString("\n") + "\n"
             } else ""
-            val botPad = if (newEnd > cand.endLine - 1) {
-                "\n" + fileLines.subList(cand.endLine, newEnd + 1).joinToString("\n")
+            val botPad = if (newEnd > anchorEnd - 1) {
+                "\n" + fileLines.subList(anchorEnd, newEnd + 1).joinToString("\n")
             } else ""
             updateChunkCodeImmediate(chunkId, expandedFind, topPad + PatchEngine.normalize(chunk.replaceCode) + botPad)
             showMessage("Expanded context by ±$extraLines lines")
@@ -1593,8 +1646,93 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val project = state.activeProject ?: return
         val chunk = state.chunks.firstOrNull { it.id == chunkId } ?: return
+        if (chunk.malformedWarning != null) {
+            showMessage("Cannot apply malformed chunk #${chunk.index}: ${chunk.malformedWarning}")
+            return
+        }
         val target = chunk.targetFilePath ?: return
         val eval = state.evaluations[chunkId] ?: return
+
+        if (chunk.isNewFile) {
+            val safePath = AiResponseParser.validateAndNormalizeNewFilePath(target)
+            if (safePath == null) {
+                showMessage("Unsafe new file path rejected: '$target'")
+                return
+            }
+            viewModelScope.launch {
+                saveAllDirtyTabsInternal()
+                val root = File(project.rootPath)
+                val normalizedNew = PatchEngine.normalize(chunk.replaceCode)
+                val existedBefore = withContext(Dispatchers.IO) {
+                    val exists = runCatching { ZipWorkspaceManager.readFileUtf8(root, safePath) }.isSuccess
+                    undoManager.applyBatch(
+                        label = "Create New File (${safePath.substringAfterLast('/')})",
+                        mutations = mapOf(safePath to normalizedNew),
+                        readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                        writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                    )
+                    exists
+                }
+                if (!existedBefore) refreshFileTree()
+                reloadOpenTabs(setOf(safePath))
+                if (_uiState.value.openTabs.none { it.relativePath == safePath }) openFile(safePath)
+                _uiState.update {
+                    it.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                refreshReleaseInfo()
+                evaluateAllChunks()
+                showMessage("Created ${safePath.substringAfterLast('/')} (${normalizedNew.length} chars)")
+            }
+            return
+        }
+
+        if (chunk.hashlineOps.isNotEmpty()) {
+            viewModelScope.launch {
+                saveAllDirtyTabsInternal()
+                val root = File(project.rootPath)
+                val hashResult = withContext(Dispatchers.IO) {
+                    val content = ZipWorkspaceManager.readFileUtf8(root, target)
+                    val res = HashlineEngine.applyOps(content, chunk.hashlineOps)
+                    if (res.success && res.updatedContent != null) {
+                        undoManager.applyBatch(
+                            label = "Hashline #${chunk.index} (${target.substringAfterLast('/')})",
+                            mutations = mapOf(target to res.updatedContent),
+                            readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
+                            writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
+                        )
+                    }
+                    res
+                }
+                if (!hashResult.success) {
+                    showMessage(hashResult.errorMessage ?: "Stale Hashline reference")
+                    return@launch
+                }
+                reloadOpenTabs(setOf(target))
+                if (_uiState.value.openTabs.none { it.relativePath == target }) openFile(target)
+                _uiState.update {
+                    it.copy(
+                        canUndo = undoManager.canUndo,
+                        canRedo = undoManager.canRedo,
+                        undoCount = undoManager.undoCount,
+                        redoCount = undoManager.redoCount
+                    )
+                }
+                refreshReleaseInfo()
+                evaluateAllChunks()
+                showMessage("Applied Hashline #${chunk.index} to ${target.substringAfterLast('/')}")
+            }
+            return
+        }
+
+        if (eval.status == ChunkMatchStatus.AMBIGUOUS_MATCH && !chunk.userConfirmedOccurrence) {
+            showMessage("Chunk #${chunk.index} matched ${eval.occurrences.size}x — tap Confirm Match or step ◀/▶ first")
+            return
+        }
         val occ = eval.occurrences.getOrNull(chunk.activeOccurrenceIndex) ?: eval.occurrences.firstOrNull()
         if (occ == null) {
             showMessage("Chunk #${chunk.index} has no exact/flexible match yet")
@@ -1690,34 +1828,33 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             saveAllDirtyTabsInternal()
             val root = File(project.rootPath)
-            val (appliedCount, touchedFiles) = withContext(Dispatchers.IO) {
-                val workingFiles = LinkedHashMap<String, String>()
-                var applied = 0
-                for (chunk in state.chunks) {
-                    val target = chunk.targetFilePath ?: continue
-                    val currentText = workingFiles[target]
-                        ?: runCatching { ZipWorkspaceManager.readFileUtf8(root, target) }.getOrNull()
-                        ?: continue
-                    val occs = PatchEngine.findOccurrences(currentText, chunk.findCode, state.flexibleIndentEnabled)
-                    val occ = occs.getOrNull(chunk.activeOccurrenceIndex) ?: occs.firstOrNull() ?: continue
-                    workingFiles[target] = PatchEngine.applyReplacement(currentText, occ, chunk.findCode, chunk.replaceCode)
-                    applied++
-                }
-                if (workingFiles.isNotEmpty()) {
+            val plan = withContext(Dispatchers.IO) {
+                val computed = SmartPatchPlanner.planAtomicApply(
+                    chunks = state.chunks,
+                    readFileOrNull = { relPath ->
+                        runCatching { ZipWorkspaceManager.readFileUtf8(root, relPath) }.getOrNull()
+                    },
+                    flexibleIndentEnabled = state.flexibleIndentEnabled,
+                    strictAllOrNothing = state.strictAllOrNothingEnabled
+                )
+                if (!computed.abortedByStrictGate && computed.mutations.isNotEmpty()) {
                     undoManager.applyBatch(
-                        label = "Apply $applied AI Patch Chunk(s)",
-                        mutations = workingFiles,
+                        label = "Apply ${computed.appliedCount} AI Patch Chunk(s)",
+                        mutations = computed.mutations,
                         readFileOrNull = { p -> runCatching { ZipWorkspaceManager.readFileUtf8(root, p) }.getOrNull() },
                         writeFileAtomic = { p, c -> ZipWorkspaceManager.writeFileAtomic(root, p, c) }
                     )
                 }
-                applied to workingFiles.keys.toSet()
+                computed
             }
 
-            if (appliedCount == 0) {
-                showMessage("No ready chunks to apply")
+            if (plan.abortedByStrictGate) {
+                showMessage(plan.failureMessage ?: "Strict Dry-Run aborted (0 files modified)")
+            } else if (plan.appliedCount == 0) {
+                showMessage(plan.failureMessage ?: "No ready chunks to apply")
             } else {
-                reloadOpenTabs(touchedFiles)
+                if (plan.createdFiles.isNotEmpty()) refreshFileTree()
+                reloadOpenTabs(plan.mutations.keys)
                 refreshReleaseInfo()
                 evaluateAllChunks()
                 _uiState.update {
@@ -1728,7 +1865,10 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         redoCount = undoManager.redoCount
                     )
                 }
-                showMessage("Atomically applied $appliedCount chunk(s) across ${touchedFiles.size} file(s)")
+                val newNote = if (plan.createdFiles.isNotEmpty()) {
+                    " (+${plan.createdFiles.size} new)"
+                } else ""
+                showMessage("Atomically applied ${plan.appliedCount} chunk(s) across ${plan.mutations.size} file(s)$newNote")
             }
         }
     }

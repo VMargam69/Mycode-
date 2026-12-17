@@ -5,7 +5,8 @@ data class MatchOccurrence(
     val length: Int,
     val startLine: Int, // 1-based
     val endLine: Int,   // 1-based
-    val isFlexible: Boolean
+    val isFlexible: Boolean,
+    val isElisionMatch: Boolean = false
 )
 
 data class FuzzyCandidate(
@@ -53,12 +54,19 @@ enum class TriageBadge {
     INDENTATION_ONLY
 }
 
+enum class LineDriftKind {
+    MATCH_OR_DIFF,
+    MISSING_IN_FIND,
+    EXTRA_IN_FIND
+}
+
 data class LineDiagnosticRow(
     val findLineIndex: Int, // 0-based inside findBlock
     val fileLineNumber: Int, // 1-based in file
     val fileLine: String,
     val findLine: String,
-    val diff: LineDiffResult
+    val diff: LineDiffResult,
+    val driftKind: LineDriftKind = LineDriftKind.MATCH_OR_DIFF
 )
 
 data class MismatchDiagnostic(
@@ -66,4 +74,19 @@ data class MismatchDiagnostic(
     val selectedCandidateIndex: Int,
     val badges: Set<TriageBadge>,
     val lineRows: List<LineDiagnosticRow>
+)
+
+enum class HashlineOpKind {
+    SWAP,
+    DEL,
+    INS_AFTER
+}
+
+data class HashlineOp(
+    val kind: HashlineOpKind,
+    val startLine: Int,
+    val startHash: String,
+    val endLine: Int = startLine,
+    val endHash: String = startHash,
+    val replacementLines: List<String> = emptyList()
 )

@@ -287,6 +287,9 @@ fun AiPatcherSheet(
                             ChunkMatchStatus.EXACT, ChunkMatchStatus.FLEXIBLE ->
                                 "OK L:${eval.primaryLine ?: "?"}"
                             ChunkMatchStatus.DONE -> "Done"
+                            ChunkMatchStatus.NEW_FILE -> "NEW"
+                            ChunkMatchStatus.AMBIGUOUS_MATCH -> "${eval.occurrences.size}x Match"
+                            ChunkMatchStatus.MALFORMED -> "Malformed"
                             ChunkMatchStatus.FUZZY ->
                                 "L:${eval.bestFuzzy?.startLine ?: "?"} (${eval.bestFuzzy?.similarityPercent ?: 0}%)"
                             ChunkMatchStatus.AMBIGUOUS_FILE -> "Pick File"

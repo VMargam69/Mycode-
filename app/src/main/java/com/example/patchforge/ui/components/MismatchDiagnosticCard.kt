@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
@@ -26,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.patchforge.engine.DiffOp
 import com.example.patchforge.engine.LineDiagnosticRow
+import com.example.patchforge.engine.LineDriftKind
 import com.example.patchforge.engine.MismatchDiagnostic
 import com.example.patchforge.engine.TriageBadge
 import com.example.patchforge.engine.WhitespaceDiagnosticsFormatter
@@ -72,6 +76,7 @@ fun MismatchDiagnosticCard(
     onDeleteLine: (deleteIndex: Int) -> Unit,
     onExpandContext: () -> Unit,
     onAutoFixEntireBlock: () -> Unit,
+    onCopyAiFixPrompt: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -240,6 +245,24 @@ fun MismatchDiagnosticCard(
                     }
                 }
             }
+
+            if (onCopyAiFixPrompt != null) {
+                OutlinedButton(
+                    onClick = onCopyAiFixPrompt,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("diag_copy_ai_fix_prompt_button")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (bilingualOdia) "Copy AI Fix Prompt • AI ଫିକ୍ସ ପ୍ରମ୍ପ୍ଟ କପି" else "Copy AI Fix Prompt",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
         }
     }
 }
@@ -372,6 +395,32 @@ private fun DiffLineDiagnosticBlock(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (row.driftKind != LineDriftKind.MATCH_OR_DIFF) {
+                    val (driftLabel, driftBg, driftFg) = when (row.driftKind) {
+                        LineDriftKind.MISSING_IN_FIND -> Triple(
+                            if (bilingualOdia) "Missing in FIND • FIND ରେ ନାହିଁ" else "Missing in FIND",
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.error
+                        )
+                        LineDriftKind.EXTRA_IN_FIND -> Triple(
+                            if (bilingualOdia) "Extra in FIND • FIND ରେ ଅଧିକ" else "Extra in FIND",
+                            MaterialTheme.colorScheme.tertiaryContainer,
+                            MaterialTheme.colorScheme.tertiary
+                        )
+                        LineDriftKind.MATCH_OR_DIFF -> Triple("", Color.Transparent, Color.Transparent)
+                    }
+                    Surface(
+                        color = driftBg,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = driftLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = driftFg,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             // Red FILE line

@@ -130,6 +130,7 @@ data class PatchForgeUiState(
     val overlapWarnings: List<OverlapWarning> = emptyList(),
     val flexibleIndentEnabled: Boolean = true,
     val bilingualOdiaEnabled: Boolean = true,
+    val strictAllOrNothingEnabled: Boolean = true,
     val selectedCandidateIndexByChunk: Map<String, Int> = emptyMap(),
 
     // Stage 3: Release Helper & Plugins

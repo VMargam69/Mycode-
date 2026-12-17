@@ -1,6 +1,7 @@
 package com.example.patchforge.parser
 
 import com.example.patchforge.engine.FuzzyCandidate
+import com.example.patchforge.engine.HashlineOp
 import com.example.patchforge.engine.MatchOccurrence
 import com.example.patchforge.engine.MismatchDiagnostic
 import com.example.patchforge.workspace.CodeLanguage
@@ -15,7 +16,13 @@ data class PatchChunk(
     val language: CodeLanguage,
     val findCode: String,
     val replaceCode: String,
-    val activeOccurrenceIndex: Int = 0
+    val activeOccurrenceIndex: Int = 0,
+    val isNewFile: Boolean = false,
+    val startLineHint: Int? = null,
+    val malformedWarning: String? = null,
+    val newFileOverwriteWarning: String? = null,
+    val userConfirmedOccurrence: Boolean = false,
+    val hashlineOps: List<HashlineOp> = emptyList()
 )
 
 enum class ChunkMatchStatus {
@@ -24,7 +31,10 @@ enum class ChunkMatchStatus {
     DONE,
     FUZZY,
     NOT_FOUND,
-    AMBIGUOUS_FILE
+    AMBIGUOUS_FILE,
+    NEW_FILE,
+    AMBIGUOUS_MATCH,
+    MALFORMED
 }
 
 data class ChunkEvaluation(
@@ -32,7 +42,9 @@ data class ChunkEvaluation(
     val status: ChunkMatchStatus,
     val occurrences: List<MatchOccurrence> = emptyList(),
     val bestFuzzy: FuzzyCandidate? = null,
-    val diagnostic: MismatchDiagnostic? = null
+    val diagnostic: MismatchDiagnostic? = null,
+    val hintDistanceLines: Int? = null,
+    val errorNote: String? = null
 ) {
     val primaryLine: Int?
         get() = occurrences.firstOrNull()?.startLine ?: bestFuzzy?.startLine
