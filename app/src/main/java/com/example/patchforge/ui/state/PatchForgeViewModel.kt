@@ -45,6 +45,9 @@ import com.example.patchforge.github.DefaultBuildMode
 import com.example.patchforge.github.GitHubCiManager
 import com.example.patchforge.github.GitHubRepoImporter
 import com.example.patchforge.github.ProjectGitHubConfig
+import com.example.patchforge.github.ci.CiWorkflowPreset
+import com.example.patchforge.github.ci.GitHubWorkflowPresetEngine
+import com.example.patchforge.github.ci.PlayStoreAutoSignManager
 import com.example.patchforge.github.live.GitHubAuthManager
 import com.example.patchforge.github.live.GitHubAuthMethod
 import com.example.patchforge.github.live.GitHubCommitResult
@@ -72,6 +75,7 @@ import com.example.patchforge.github.sync.GitHubSyncDiffPreviewState
 import com.example.patchforge.github.sync.GitHubSyncFileChange
 import com.example.patchforge.github.sync.GitHubSyncStatus
 import com.example.patchforge.github.sync.GitHubSyncUiState
+import com.example.patchforge.github.sync.PlayStoreAutoSignUiState
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.ErrorDiagnosticsFormatter
@@ -7989,15 +7993,22 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(githubSyncState = GitHubSyncUiState()) }
             return
         }
+        val filesDir = getApplication<Application>().filesDir
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                syncBindingStore.load(project.id)
+            val (saved, installedPresets, hasKeystore) = withContext(Dispatchers.IO) {
+                Triple(
+                    syncBindingStore.load(project.id),
+                    GitHubWorkflowPresetEngine.detectInstalledPresets(File(project.rootPath)),
+                    PlayStoreAutoSignManager.signingKeyFile(filesDir, project.id).let { it.exists() && it.length() > 0L }
+                )
             }
             _uiState.update { state ->
                 state.copy(
                     githubSyncState = GitHubSyncUiState(
                         binding = saved,
-                        status = if (saved?.isConnected == true) GitHubSyncStatus.IN_SYNC else GitHubSyncStatus.DISCONNECTED
+                        status = if (saved?.isConnected == true) GitHubSyncStatus.IN_SYNC else GitHubSyncStatus.DISCONNECTED,
+                        installedCiPresets = installedPresets,
+                        autoSignState = PlayStoreAutoSignUiState(hasKeystoreReady = hasKeystore)
                     )
                 )
             }
@@ -8006,10 +8017,17 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openGitHubSyncPanel(autoCheck: Boolean = true) {
         val project = _uiState.value.activeProject
+        val filesDir = getApplication<Application>().filesDir
         _uiState.update { it.copy(activeSheet = ActiveModalSheet.GITHUB_SYNC) }
         viewModelScope.launch {
             if (project != null) {
-                val saved = withContext(Dispatchers.IO) { syncBindingStore.load(project.id) }
+                val (saved, installedPresets, hasKeystore) = withContext(Dispatchers.IO) {
+                    Triple(
+                        syncBindingStore.load(project.id),
+                        GitHubWorkflowPresetEngine.detectInstalledPresets(File(project.rootPath)),
+                        PlayStoreAutoSignManager.signingKeyFile(filesDir, project.id).let { it.exists() && it.length() > 0L }
+                    )
+                }
                 _uiState.update { state ->
                     val current = state.githubSyncState
                     val resolvedBinding = current.binding?.takeIf { it.workspaceId == project.id } ?: saved
@@ -8021,7 +8039,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                             } else {
                                 GitHubSyncStatus.DISCONNECTED
                             },
-                            errorMessage = null
+                            errorMessage = null,
+                            installedCiPresets = installedPresets,
+                            autoSignState = current.autoSignState.copy(hasKeystoreReady = hasKeystore)
                         )
                     )
                 }
@@ -9307,6 +9327,269 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             ExternalOpenKind.UNSUPPORTED_BINARY -> {
                 showMessage(IdeUiStrings.text(IdeStrKey.OPEN_WITH_UNSUPPORTED, lang))
+            }
+        }
+    }
+
+    // === Stage 22: 1-Tap GitHub CI Presets & Play Store Auto-Sign Suite ===
+
+    fun applyCiWorkflowPreset(preset: CiWorkflowPreset) {
+        val state = _uiState.value
+        val project = state.activeProject ?: run {
+            showMessage("Open a workspace before adding a GitHub Actions workflow.")
+            return
+        }
+        val branch = state.githubSyncState.binding?.branch?.ifBlank { "main" } ?: "main"
+        val rootDir = File(project.rootPath)
+        viewModelScope.launch {
+            val writeResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val meta = GitHubWorkflowPresetEngine.inspectWorkspace(
+                        workspaceDir = rootDir,
+                        projectDisplayName = project.name,
+                        branchName = branch
+                    )
+                    GitHubWorkflowPresetEngine.writePresetToWorkspace(rootDir, preset, meta)
+                    GitHubWorkflowPresetEngine.detectInstalledPresets(rootDir)
+                }
+            }
+            writeResult.onSuccess { updatedPresets ->
+                val updatedTree = withContext(Dispatchers.IO) { ZipWorkspaceManager.scanFileTree(rootDir) }
+                val updatedPaths = withContext(Dispatchers.IO) { ZipWorkspaceManager.listAllRelativeFilePaths(rootDir) }
+                val flat = withContext(Dispatchers.Default) {
+                    FileTreeFlattener.flatten(updatedTree, _uiState.value.expandedFolders)
+                }
+                _uiState.update { cur ->
+                    cur.copy(
+                        fileTree = updatedTree,
+                        allRelativeFilePaths = updatedPaths,
+                        flatFileNodes = flat,
+                        githubSyncState = cur.githubSyncState.copy(
+                            installedCiPresets = updatedPresets
+                        )
+                    )
+                }
+                showMessage("Added ${preset.filePath} — ready to push to GitHub.")
+                if (_uiState.value.isOnline && _uiState.value.githubSyncState.binding?.isConnected == true) {
+                    checkGitHubSyncStatus()
+                }
+            }.onFailure { err ->
+                showMessage("Could not write workflow: ${err.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    fun generatePlayStoreUploadKeystore(
+        alias: String,
+        storePass: String,
+        keyPass: String,
+        commonName: String
+    ) {
+        val project = _uiState.value.activeProject ?: return
+        val filesDir = getApplication<Application>().filesDir
+        viewModelScope.launch {
+            _uiState.update { cur ->
+                cur.copy(
+                    githubSyncState = cur.githubSyncState.copy(
+                        autoSignState = cur.githubSyncState.autoSignState.copy(
+                            isGeneratingKeystore = true,
+                            statusMessage = null,
+                            errorMessage = null
+                        )
+                    )
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = PlayStoreAutoSignManager.generateUploadKeystorePkcs12(
+                        alias = alias,
+                        storePassword = storePass,
+                        keyPassword = keyPass,
+                        commonName = commonName,
+                        orgName = project.name
+                    )
+                    PlayStoreAutoSignManager.savePrivateKeystore(filesDir, project.id, bytes)
+                    bytes.size
+                }
+            }
+            result.onSuccess { sizeBytes ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        githubSyncState = cur.githubSyncState.copy(
+                            autoSignState = cur.githubSyncState.autoSignState.copy(
+                                isGeneratingKeystore = false,
+                                hasKeystoreReady = true,
+                                keystoreDisplayLabel = "Private PKCS#12 ready (${sizeBytes / 1024} KB, alias: ${alias.trim().ifBlank { "upload" }})",
+                                statusMessage = "Upload keystore generated securely in private app storage.",
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        githubSyncState = cur.githubSyncState.copy(
+                            autoSignState = cur.githubSyncState.autoSignState.copy(
+                                isGeneratingKeystore = false,
+                                errorMessage = err.message ?: "Failed to generate keystore."
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun importPlayStoreKeystore(uri: Uri, displayName: String) {
+        val project = _uiState.value.activeProject ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Could not read selected keystore file.")
+                    require(bytes.isNotEmpty() && bytes.size <= 512 * 1024) {
+                        "Invalid keystore size (expected 1 byte to 512 KB)."
+                    }
+                    PlayStoreAutoSignManager.savePrivateKeystore(app.filesDir, project.id, bytes)
+                    bytes.size
+                }
+            }
+            result.onSuccess { sizeBytes ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        githubSyncState = cur.githubSyncState.copy(
+                            autoSignState = cur.githubSyncState.autoSignState.copy(
+                                hasKeystoreReady = true,
+                                keystoreDisplayLabel = "Imported: $displayName (${sizeBytes / 1024} KB)",
+                                statusMessage = "Keystore imported to private app storage (not added to Git).",
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        githubSyncState = cur.githubSyncState.copy(
+                            autoSignState = cur.githubSyncState.autoSignState.copy(
+                                errorMessage = err.message ?: "Could not import keystore."
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportPlayStoreKeystoreBackup(destUri: Uri) {
+        val project = _uiState.value.activeProject ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val src = PlayStoreAutoSignManager.signingKeyFile(app.filesDir, project.id)
+                    require(src.exists() && src.length() > 0L) {
+                        "Generate or import a keystore first."
+                    }
+                    val bytes = src.readBytes()
+                    app.contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("Could not open backup destination.")
+                }
+            }
+            result.onSuccess {
+                showMessage("Saved keystore backup (.p12) safely via Files.")
+            }.onFailure { err ->
+                showMessage("Backup failed: ${err.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    fun uploadPlayStoreSecretsToGitHub(
+        alias: String,
+        storePass: String,
+        keyPass: String,
+        serviceAccountJson: String
+    ) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected } ?: run {
+            showMessage("Connect a GitHub repository first.")
+            return
+        }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.update { cur ->
+                cur.copy(
+                    githubSyncState = cur.githubSyncState.copy(
+                        autoSignState = cur.githubSyncState.autoSignState.copy(
+                            isUploadingSecrets = true,
+                            uploadResults = emptyList(),
+                            permissionDenied = false,
+                            statusMessage = null,
+                            errorMessage = null
+                        )
+                    )
+                )
+            }
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            if (token.isNullOrBlank()) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        githubSyncState = cur.githubSyncState.copy(
+                            autoSignState = cur.githubSyncState.autoSignState.copy(
+                                isUploadingSecrets = false,
+                                errorMessage = "GitHub sign-in token is missing. Please sign in first."
+                            )
+                        )
+                    )
+                }
+                return@launch
+            }
+            val summary = withContext(Dispatchers.IO) {
+                val keyFile = PlayStoreAutoSignManager.signingKeyFile(app.filesDir, project.id)
+                if (!keyFile.exists() || keyFile.length() == 0L) {
+                    return@withContext com.example.patchforge.github.ci.SecretsUploadSummary(
+                        results = emptyList(),
+                        globalError = "Generate or import a keystore first."
+                    )
+                }
+                val keystoreBase64 = java.util.Base64.getEncoder().encodeToString(keyFile.readBytes())
+                val secrets = LinkedHashMap<String, String>()
+                secrets[PlayStoreAutoSignManager.SECRET_KEYSTORE_BASE64] = keystoreBase64
+                secrets[PlayStoreAutoSignManager.SECRET_KEY_ALIAS] = alias.trim().ifBlank { "upload" }
+                secrets[PlayStoreAutoSignManager.SECRET_STORE_PASSWORD] = storePass
+                secrets[PlayStoreAutoSignManager.SECRET_KEY_PASSWORD] = keyPass
+                if (serviceAccountJson.isNotBlank()) {
+                    secrets[PlayStoreAutoSignManager.SECRET_PLAY_SERVICE_ACCOUNT] = serviceAccountJson.trim()
+                }
+                PlayStoreAutoSignManager.uploadRepositorySecrets(
+                    owner = binding.owner,
+                    repo = binding.repo,
+                    token = token,
+                    secrets = secrets
+                )
+            }
+            _uiState.update { cur ->
+                val lang = cur.guideLanguage
+                cur.copy(
+                    githubSyncState = cur.githubSyncState.copy(
+                        autoSignState = cur.githubSyncState.autoSignState.copy(
+                            isUploadingSecrets = false,
+                            uploadResults = summary.results,
+                            permissionDenied = summary.permissionDenied,
+                            statusMessage = if (summary.allSucceeded) {
+                                IdeUiStrings.text(IdeStrKey.AUTOSIGN_UPLOAD_SUCCESS, lang)
+                            } else null,
+                            errorMessage = summary.globalError ?: if (!summary.allSucceeded) {
+                                "Some secrets failed to upload. Check permissions below."
+                            } else null
+                        )
+                    )
+                )
             }
         }
     }

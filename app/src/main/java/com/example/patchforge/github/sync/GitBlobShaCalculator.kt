@@ -133,6 +133,7 @@ class GitSyncIgnoreFilter(
             if (!isDirectory) {
                 val fileName = segments.lastOrNull().orEmpty().lowercase()
                 if (fileName in ALWAYS_IGNORED_FILENAMES) return true
+                if (fileName.startsWith("play-service-account") && fileName.endsWith(".json")) return true
                 val ext = fileName.substringAfterLast('.', "")
                 if (ext.isNotEmpty() && ext in ALWAYS_IGNORED_EXTENSIONS) return true
             }

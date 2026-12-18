@@ -193,6 +193,7 @@ object GitHubCiManager {
         if (EXCLUDED_DIR_PREFIXES.any { lower.startsWith(it) || lower.contains("/$it") }) return true
         val fileName = lower.substringAfterLast('/')
         if (fileName in EXCLUDED_FILE_NAMES) return true
+        if (fileName.startsWith("play-service-account") && fileName.endsWith(".json")) return true
         if (EXCLUDED_SECRET_EXTENSIONS.any { lower.endsWith(it) }) return true
         return false
     }

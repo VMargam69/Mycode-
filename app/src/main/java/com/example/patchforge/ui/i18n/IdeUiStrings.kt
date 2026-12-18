@@ -521,6 +521,124 @@ enum class IdeStrKey(
     OPEN_WITH_IMPORTING_ZIP(
         "Importing ZIP project from external app…",
         "ବାହାର ଆପ୍‌ରୁ ZIP ପ୍ରୋଜେକ୍ଟ ଇମ୍ପୋର୍ଟ ହେଉଛି…"
+    ),
+
+    // ── Stage 22: 1-Tap GitHub CI Presets & Play Store Auto-Sign Suite ──
+    CI_PRESETS_CARD_TITLE(
+        "CI & Play Store Auto-Build",
+        "CI ଓ Play Store ଅଟୋ-ବିଲ୍ଡ"
+    ),
+    CI_PRESETS_CARD_SUB(
+        "Add GitHub Actions workflows in 1 tap or configure encrypted Play Store signing secrets.",
+        "୧ ଟ୍ୟାପ୍‌ରେ GitHub Actions ୱାର୍କଫ୍ଲୋ ଯୋଡ଼ନ୍ତୁ ବା ଏନ୍‌କ୍ରିପ୍ଟେଡ୍ Play Store ସାଇନିଂ ସେଟ୍ କରନ୍ତୁ।"
+    ),
+    CI_BTN_AUTO_APK(
+        "Auto APK (build-apk.yml)",
+        "ଅଟୋ APK (build-apk.yml)"
+    ),
+    CI_BTN_PLAYSTORE_AAB(
+        "Play Store AAB",
+        "Play Store AAB ଫାଇଲ୍"
+    ),
+    CI_BTN_AUTO_UPLOAD_TOGGLE(
+        "Auto-Upload to Play Console Internal Track",
+        "Play Console Internal Track କୁ ଅଟୋ-ଅପ୍‌ଲୋଡ୍"
+    ),
+    CI_BTN_AUTO_SIGN(
+        "Play Store Auto-Sign",
+        "Play Store ଅଟୋ-ସାଇନ୍"
+    ),
+    CI_PRESET_CONFIGURED(
+        "Configured",
+        "ସେଟ୍ ଅଛି"
+    ),
+    CI_OVERWRITE_TITLE(
+        "Update Workflow File?",
+        "ୱାର୍କଫ୍ଲୋ ଫାଇଲ୍ ଅପ୍‌ଡେଟ୍ କରିବେ କି?"
+    ),
+    CI_OVERWRITE_BODY(
+        "This workflow file already exists. Replace it with the latest project-aware template?",
+        "ଏହି ୱାର୍କଫ୍ଲୋ ଫାଇଲ୍ ଆଗରୁ ଅଛି। ନୂଆ ପ୍ରୋଜେକ୍ଟ-ଆଧାରିତ ଟେମ୍ପଲେଟ୍ ସହ ଅପ୍‌ଡେଟ୍ କରିବେ କି?"
+    ),
+    CI_OVERWRITE_CONFIRM(
+        "Update",
+        "ଅପ୍‌ଡେଟ୍ କରନ୍ତୁ"
+    ),
+    AUTOSIGN_TITLE(
+        "Play Store Auto-Sign Setup",
+        "Play Store ଅଟୋ-ସାଇନ୍ ସେଟଅପ୍"
+    ),
+    AUTOSIGN_SECURITY_NOTE(
+        "Keystores stay strictly in private app storage (never committed to Git). Secrets are sealed with Curve25519 before uploading.",
+        "Keystore କେବଳ ଆପ୍‌ର ପ୍ରାଇଭେଟ୍ ଷ୍ଟୋରେଜ୍‌ରେ ରହିବ (Git କୁ କଦାପି ଯିବ ନାହିଁ)। ସିକ୍ରେଟ୍ Curve25519 ରେ ଏନ୍‌କ୍ରିପ୍ଟ ହୋଇ ଅପ୍‌ଲୋଡ୍ ହୁଏ।"
+    ),
+    AUTOSIGN_TAB_GENERATE(
+        "Generate New",
+        "ନୂଆ ତିଆରି କରନ୍ତୁ"
+    ),
+    AUTOSIGN_TAB_IMPORT(
+        "Import Existing",
+        "ପୁରୁଣା ଆଣନ୍ତୁ"
+    ),
+    AUTOSIGN_ALIAS_LABEL(
+        "Key Alias",
+        "କି ଆଲିଆସ୍ (Alias)"
+    ),
+    AUTOSIGN_STORE_PASS_LABEL(
+        "Store Password",
+        "ଷ୍ଟୋର୍ ପାସୱାର୍ଡ"
+    ),
+    AUTOSIGN_KEY_PASS_LABEL(
+        "Key Password",
+        "କି ପାସୱାର୍ଡ"
+    ),
+    AUTOSIGN_CN_LABEL(
+        "Developer / App Name (CN)",
+        "ଡେଭେଲପର୍ / ଆପ୍ ନାମ (CN)"
+    ),
+    AUTOSIGN_GENERATE_PASS_BTN(
+        "Strong Password",
+        "ଶକ୍ତିଶାଳୀ ପାସୱାର୍ଡ"
+    ),
+    AUTOSIGN_GENERATE_KEY_BTN(
+        "Generate 2048-bit RSA Keystore",
+        "2048-bit RSA Keystore ତିଆରି କରନ୍ତୁ"
+    ),
+    AUTOSIGN_IMPORT_KEY_BTN(
+        "Pick .jks / .keystore / .p12 File",
+        ".jks / .keystore / .p12 ଫାଇଲ୍ ବାଛନ୍ତୁ"
+    ),
+    AUTOSIGN_SERVICE_ACCOUNT_LABEL(
+        "Play Service Account JSON (Optional)",
+        "Play Service Account JSON (ଇଚ୍ଛାଧୀନ)"
+    ),
+    AUTOSIGN_PICK_JSON_BTN(
+        "Pick JSON File",
+        "JSON ଫାଇଲ୍ ବାଛନ୍ତୁ"
+    ),
+    AUTOSIGN_BACKUP_BTN(
+        "Save Keystore Backup",
+        "Keystore ବ୍ୟାକଅପ୍ ସେଭ୍ କରନ୍ତୁ"
+    ),
+    AUTOSIGN_UPLOAD_SECRETS_BTN(
+        "Upload Secrets to GitHub Actions",
+        "GitHub Actions କୁ ସିକ୍ରେଟ୍ ଅପ୍‌ଲୋଡ୍ କରନ୍ତୁ"
+    ),
+    AUTOSIGN_UPLOADING(
+        "Encrypting & uploading secrets…",
+        "ଏନ୍‌କ୍ରିପ୍ଟ ଓ ଅପ୍‌ଲୋଡ୍ ହେଉଛି…"
+    ),
+    AUTOSIGN_OPEN_SECRETS_PAGE(
+        "Open GitHub Secrets Page",
+        "GitHub Secrets ପେଜ୍ ଖୋଲନ୍ତୁ"
+    ),
+    AUTOSIGN_KEYSTORE_READY(
+        "Keystore ready in private vault",
+        "Keystore ପ୍ରାଇଭେଟ୍ ଭଲ୍ଟରେ ପ୍ରସ୍ତୁତ ଅଛି"
+    ),
+    AUTOSIGN_UPLOAD_SUCCESS(
+        "All secrets encrypted & uploaded to GitHub Actions.",
+        "ସବୁ ସିକ୍ରେଟ୍ ଏନ୍‌କ୍ରିପ୍ଟ ହୋଇ GitHub Actions ରେ ଅପ୍‌ଲୋଡ୍ ହେଲା।"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

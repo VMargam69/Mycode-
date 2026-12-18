@@ -87,6 +87,7 @@ import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.LspSettingsSheet
 import com.example.patchforge.ui.components.MarkdownPreviewSheet
 import com.example.patchforge.ui.components.PerformanceAuditSheet
+import com.example.patchforge.ui.components.PlayStoreAutoSignDialog
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.PluginStoreSheet
 import com.example.patchforge.ui.components.PluginWebToolSheet
@@ -431,6 +432,42 @@ fun PatchForgeIdeScreen(
             val hint = treeUri.lastPathSegment?.substringAfterLast(':')?.trim('/')
                 ?.takeIf { it.isNotBlank() }
             viewModel.linkSafFolderForActiveProject(treeUri, hint)
+        }
+    }
+
+    // Stage 22: Play Store Auto-Sign SAF launchers (zero new permissions)
+    var playServiceAccountJsonText by remember { mutableStateOf("") }
+    val importPlayKeystoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri: Uri? ->
+        if (sourceUri != null) {
+            val name = queryDisplayName(context, sourceUri) ?: "upload-keystore.p12"
+            viewModel.importPlayStoreKeystore(sourceUri, name)
+        }
+    }
+    val importPlayServiceAccountLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri: Uri? ->
+        if (sourceUri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    val bytes = input.readBytes()
+                    require(bytes.size <= 64 * 1024) { "Service Account JSON exceeds 64 KB limit." }
+                    String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+                }.orEmpty()
+            }.onSuccess { text ->
+                playServiceAccountJsonText = text
+                viewModel.showMessage("Loaded Play Service Account JSON.")
+            }.onFailure { err ->
+                viewModel.showMessage("Could not read JSON: ${err.message ?: "unknown error"}")
+            }
+        }
+    }
+    val exportPlayKeystoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-pkcs12")
+    ) { destUri: Uri? ->
+        if (destUri != null) {
+            viewModel.exportPlayStoreKeystoreBackup(destUri)
         }
     }
 
@@ -1699,7 +1736,17 @@ fun PatchForgeIdeScreen(
                 onLaunchBackupSettings = { backupSettingsLauncher.launch("codeforge_settings.json") },
                 onLaunchRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 onLaunchImportPerfMetrics = { importPerfMetricsLauncher.launch(arrayOf("text/plain", "text/xml", "application/xml", "*/*")) },
-                onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) }
+                onCopyToClipboard = { text -> clipboardManager.setText(AnnotatedString(text)) },
+                playServiceAccountJsonText = playServiceAccountJsonText,
+                onPlayServiceAccountJsonChanged = { playServiceAccountJsonText = it },
+                onLaunchImportPlayKeystore = { importPlayKeystoreLauncher.launch(arrayOf("*/*")) },
+                onLaunchImportPlayServiceAccount = { importPlayServiceAccountLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onLaunchExportPlayKeystoreBackup = {
+                    val safeProj = (state.activeProject?.name ?: "codeforge")
+                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        .ifBlank { "codeforge" }
+                    exportPlayKeystoreBackupLauncher.launch("${safeProj}-upload-keystore.p12")
+                }
             )
         }
         ActiveModalSheet.NONE -> Unit
@@ -1735,7 +1782,12 @@ private fun Stage16ModalSheetsHost(
     onLaunchBackupSettings: () -> Unit,
     onLaunchRestoreSettings: () -> Unit,
     onLaunchImportPerfMetrics: () -> Unit,
-    onCopyToClipboard: (String) -> Unit
+    onCopyToClipboard: (String) -> Unit,
+    playServiceAccountJsonText: String,
+    onPlayServiceAccountJsonChanged: (String) -> Unit,
+    onLaunchImportPlayKeystore: () -> Unit,
+    onLaunchImportPlayServiceAccount: () -> Unit,
+    onLaunchExportPlayKeystoreBackup: () -> Unit
 ) {
     when (state.activeSheet) {
         ActiveModalSheet.TOOLS_HUB -> {
@@ -1822,6 +1874,7 @@ private fun Stage16ModalSheetsHost(
         }
         ActiveModalSheet.GITHUB_SYNC -> {
             val hostContext = LocalContext.current
+            var showPlayStoreAutoSignDialog by remember { mutableStateOf(false) }
             GitHubSyncSheet(
                 syncState = state.githubSyncState,
                 account = state.githubLiveState.prefs.account,
@@ -1852,8 +1905,40 @@ private fun Stage16ModalSheetsHost(
                 onDismissFileDiff = viewModel::dismissGitHubSyncFileDiff,
                 onPushChanges = viewModel::pushGitHubSyncChangesAtomically,
                 onPullLatest = viewModel::pullGitHubSyncLatestChanges,
-                onDismissPushSuccess = viewModel::dismissGitHubPushSuccess
+                onDismissPushSuccess = viewModel::dismissGitHubPushSuccess,
+                onApplyCiPreset = viewModel::applyCiWorkflowPreset,
+                onOpenAutoSign = { showPlayStoreAutoSignDialog = true }
             )
+            val syncBinding = state.githubSyncState.binding
+            if (showPlayStoreAutoSignDialog && syncBinding != null && syncBinding.isConnected) {
+                PlayStoreAutoSignDialog(
+                    repoOwner = syncBinding.owner,
+                    repoName = syncBinding.repo,
+                    defaultCommonName = state.githubLiveState.prefs.account.username
+                        .ifBlank { state.activeProject?.name.orEmpty() },
+                    autoSignState = state.githubSyncState.autoSignState,
+                    guideLanguage = state.guideLanguage,
+                    onGenerateKeystore = viewModel::generatePlayStoreUploadKeystore,
+                    onPickImportKeystore = onLaunchImportPlayKeystore,
+                    onPickServiceAccountJson = onLaunchImportPlayServiceAccount,
+                    serviceAccountJsonText = playServiceAccountJsonText,
+                    onServiceAccountJsonChanged = onPlayServiceAccountJsonChanged,
+                    onSaveKeystoreBackup = onLaunchExportPlayKeystoreBackup,
+                    onUploadSecrets = viewModel::uploadPlayStoreSecretsToGitHub,
+                    onCopySecretValue = { secretName, value ->
+                        onCopyToClipboard(value)
+                        viewModel.showMessage("Copied $secretName to clipboard")
+                    },
+                    onOpenGitHubSecretsPage = { url ->
+                        runCatching {
+                            hostContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure {
+                            viewModel.showMessage("Could not open browser for $url")
+                        }
+                    },
+                    onDismiss = { showPlayStoreAutoSignDialog = false }
+                )
+            }
         }
         ActiveModalSheet.PERFORMANCE_AUDIT -> {
             PerformanceAuditSheet(

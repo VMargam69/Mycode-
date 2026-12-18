@@ -1,6 +1,8 @@
 package com.example.patchforge.github.sync
 
 import androidx.compose.runtime.Immutable
+import com.example.patchforge.github.ci.CiWorkflowPreset
+import com.example.patchforge.github.ci.SecretUploadItemResult
 import com.example.patchforge.github.live.GitHubLiveJson
 import com.example.patchforge.github.live.GitHubLiveJson.escape
 import com.example.patchforge.github.live.GitHubLiveJson.long
@@ -101,7 +103,9 @@ data class GitHubSyncUiState(
     val errorMessage: String? = null,
     val lastPushCommitSha: String = "",
     val lastPushCommitUrl: String = "",
-    val activeDiffPreview: GitHubSyncDiffPreviewState? = null
+    val activeDiffPreview: GitHubSyncDiffPreviewState? = null,
+    val installedCiPresets: Set<CiWorkflowPreset> = emptySet(),
+    val autoSignState: PlayStoreAutoSignUiState = PlayStoreAutoSignUiState()
 ) {
     val selectedChangeCount: Int
         get() = changes.count { it.selected }
@@ -109,6 +113,18 @@ data class GitHubSyncUiState(
     val hasLocalChanges: Boolean
         get() = changes.isNotEmpty()
 }
+
+@Immutable
+data class PlayStoreAutoSignUiState(
+    val hasKeystoreReady: Boolean = false,
+    val keystoreDisplayLabel: String = "",
+    val isGeneratingKeystore: Boolean = false,
+    val isUploadingSecrets: Boolean = false,
+    val uploadResults: List<SecretUploadItemResult> = emptyList(),
+    val permissionDenied: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
 
 /**
  * Pure-Kotlin private JSON persistence for per-workspace [GitHubSyncBinding] records.

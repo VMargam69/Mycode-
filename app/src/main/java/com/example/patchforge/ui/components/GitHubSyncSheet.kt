@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
@@ -72,6 +75,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -89,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.patchforge.github.ci.CiWorkflowPreset
 import com.example.patchforge.github.live.GitHubAccountProfile
 import com.example.patchforge.github.live.GitHubRepoItem
 import com.example.patchforge.github.sync.GitHubPushPhase
@@ -138,7 +143,9 @@ fun GitHubSyncSheet(
     onDismissFileDiff: () -> Unit,
     onPushChanges: () -> Unit,
     onPullLatest: () -> Unit,
-    onDismissPushSuccess: () -> Unit = {}
+    onDismissPushSuccess: () -> Unit = {},
+    onApplyCiPreset: (CiWorkflowPreset) -> Unit = {},
+    onOpenAutoSign: () -> Unit = {}
 ) {
     val handleDismissSheet: () -> Unit = {
         if (syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED) {
@@ -160,6 +167,10 @@ fun GitHubSyncSheet(
     var showDisconnectDialog by remember { mutableStateOf(false) }
     var showConnectRepoDialog by remember { mutableStateOf(false) }
     var showCreateRepoDialog by remember { mutableStateOf(false) }
+    var pendingOverwritePreset by remember { mutableStateOf<CiWorkflowPreset?>(null) }
+    var includePlayAutoUpload by remember(syncState.installedCiPresets) {
+        mutableStateOf(CiWorkflowPreset.PLAYSTORE_AUTO_UPLOAD in syncState.installedCiPresets)
+    }
 
     var commitSectionExpanded by remember { mutableStateOf(true) }
     var filesSectionExpanded by remember { mutableStateOf(true) }
@@ -685,6 +696,23 @@ fun GitHubSyncSheet(
                             }
                         }
 
+                        // ── Stage 22: Compact CI & Play Store Auto-Build Card ──
+                        CiPresetsAndAutoSignCard(
+                            installedPresets = syncState.installedCiPresets,
+                            hasKeystoreReady = syncState.autoSignState.hasKeystoreReady,
+                            includePlayAutoUpload = includePlayAutoUpload,
+                            guideLanguage = guideLanguage,
+                            onTogglePlayAutoUpload = { includePlayAutoUpload = it },
+                            onPresetRequested = { preset ->
+                                if (preset in syncState.installedCiPresets) {
+                                    pendingOverwritePreset = preset
+                                } else {
+                                    onApplyCiPreset(preset)
+                                }
+                            },
+                            onOpenAutoSign = onOpenAutoSign
+                        )
+
                         // ── Section 4: Collapsible Commit Message & Expandable Changed Files ──
                         if (syncState.hasLocalChanges) {
                             // Collapsible Commit Message
@@ -909,6 +937,248 @@ fun GitHubSyncSheet(
                 }
             }
         )
+    }
+
+    // ── Stage 22: Overwrite Existing Workflow Confirmation Dialog ──
+    pendingOverwritePreset?.let { targetPreset ->
+        AlertDialog(
+            onDismissRequest = { pendingOverwritePreset = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = AmberSyncAccent
+                )
+            },
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.CI_OVERWRITE_TITLE, guideLanguage),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = targetPreset.filePath,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFamily,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CI_OVERWRITE_BODY, guideLanguage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingOverwritePreset = null
+                        onApplyCiPreset(targetPreset)
+                    },
+                    modifier = Modifier.testTag("github_sync_ci_overwrite_confirm")
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.CI_OVERWRITE_CONFIRM, guideLanguage))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOverwritePreset = null }) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CiPresetsAndAutoSignCard(
+    installedPresets: Set<CiWorkflowPreset>,
+    hasKeystoreReady: Boolean,
+    includePlayAutoUpload: Boolean,
+    guideLanguage: GuideLanguage,
+    onTogglePlayAutoUpload: (Boolean) -> Unit,
+    onPresetRequested: (CiWorkflowPreset) -> Unit,
+    onOpenAutoSign: () -> Unit
+) {
+    val autoApkInstalled = CiWorkflowPreset.AUTO_APK_RELEASE in installedPresets
+    val targetPlayPreset = if (includePlayAutoUpload) {
+        CiWorkflowPreset.PLAYSTORE_AUTO_UPLOAD
+    } else {
+        CiWorkflowPreset.PLAYSTORE_SIGNED_AAB
+    }
+    val playPresetInstalled = targetPlayPreset in installedPresets
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_sync_ci_presets_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Build,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CI_PRESETS_CARD_TITLE, guideLanguage),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CI_PRESETS_CARD_SUB, guideLanguage),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // 1-Tap Auto APK + GitHub Release preset button
+            FilledTonalButton(
+                onClick = { onPresetRequested(CiWorkflowPreset.AUTO_APK_RELEASE) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("github_sync_ci_auto_apk_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Android,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.CI_BTN_AUTO_APK, guideLanguage),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (autoApkInstalled) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = IdeUiStrings.text(IdeStrKey.CI_PRESET_CONFIGURED, guideLanguage),
+                        tint = EmeraldSyncAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CI_PRESET_CONFIGURED, guideLanguage),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldSyncAccent
+                    )
+                }
+            }
+
+            // Toggle for Play Console Internal Track Auto-Upload
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onTogglePlayAutoUpload(!includePlayAutoUpload) }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.CI_BTN_AUTO_UPLOAD_TOGGLE, guideLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+                Switch(
+                    checked = includePlayAutoUpload,
+                    onCheckedChange = onTogglePlayAutoUpload,
+                    modifier = Modifier.testTag("github_sync_ci_auto_upload_switch")
+                )
+            }
+
+            // 1-Tap Play Store AAB / Auto-Upload preset button
+            FilledTonalButton(
+                onClick = { onPresetRequested(targetPlayPreset) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("github_sync_ci_playstore_aab_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudUpload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.CI_BTN_PLAYSTORE_AAB, guideLanguage),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (playPresetInstalled) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = IdeUiStrings.text(IdeStrKey.CI_PRESET_CONFIGURED, guideLanguage),
+                        tint = EmeraldSyncAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.CI_PRESET_CONFIGURED, guideLanguage),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldSyncAccent
+                    )
+                }
+            }
+
+            // 1-Click Play Store Auto-Sign Setup Button
+            OutlinedButton(
+                onClick = onOpenAutoSign,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("github_sync_ci_autosign_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.CI_BTN_AUTO_SIGN, guideLanguage),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (hasKeystoreReady) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = IdeUiStrings.text(IdeStrKey.AUTOSIGN_KEYSTORE_READY, guideLanguage),
+                        tint = EmeraldSyncAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

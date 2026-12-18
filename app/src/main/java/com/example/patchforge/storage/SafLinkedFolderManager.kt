@@ -68,7 +68,12 @@ object SafSyncFilter {
         val segments = relativePath.split('/')
         if (segments.any { it.isEmpty() || it == "." || it == ".." }) return false
         if (segments.any { it in EXCLUDED_DIRS }) return false
-        if (segments.last().endsWith(".pf.tmp")) return false
+        val leafLower = segments.last().lowercase()
+        if (leafLower.endsWith(".pf.tmp")) return false
+        if (leafLower.endsWith(".jks") || leafLower.endsWith(".keystore") ||
+            leafLower.endsWith(".p12") || leafLower.endsWith(".pfx")
+        ) return false
+        if (leafLower.startsWith("play-service-account") && leafLower.endsWith(".json")) return false
         return true
     }
 
