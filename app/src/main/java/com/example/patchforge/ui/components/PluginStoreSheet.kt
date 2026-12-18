@@ -1,8 +1,10 @@
 package com.example.patchforge.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Language
@@ -79,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +96,10 @@ import com.example.patchforge.extplugins.InstalledExternalPlugin
 import com.example.patchforge.extplugins.RegistryPluginEntry
 import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.plugins.BuiltInProPluginId
+import com.example.patchforge.plugins.BuiltInProPlugins
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.ui.theme.AmberAccent as ObsidianAccentAmber
 import com.example.ui.theme.BadgeCpp as ObsidianAccentBlue
 import com.example.ui.theme.CrimsonError as ObsidianAccentRose
@@ -140,7 +149,10 @@ fun PluginStoreSheet(
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
-    onDismissGuideBanner: (ContextualBannerId) -> Unit = {}
+    onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
+    enabledBuiltInPlugins: Set<BuiltInProPluginId> = BuiltInProPlugins.defaultEnabledIds,
+    onToggleBuiltInPlugin: (BuiltInProPluginId, Boolean) -> Unit = { _, _ -> },
+    onRunBuiltInPlugin: (BuiltInProPluginId) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(if (state.installedPlugins.isNotEmpty() && state.explorePlugins.isEmpty()) 1 else 0) }
@@ -150,6 +162,7 @@ fun PluginStoreSheet(
     var showRegistryUrlDialog by remember { mutableStateOf(false) }
     var detailTarget by remember { mutableStateOf<PluginDetailTarget?>(null) }
     var snippetsPluginFilterId by remember { mutableStateOf<String?>(null) }
+    var builtInExpanded by remember { mutableStateOf(true) }
 
     val installedById = remember(state.installedPlugins) {
         state.installedPlugins.associateBy { it.id }
@@ -348,6 +361,165 @@ fun PluginStoreSheet(
                     .fillMaxWidth()
                     .testTag("plugin_store_search_input")
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Built-In Pro Plugins (7 Pre-Installed) — collapsible compact section
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ObsidianBg,
+                border = BorderStroke(1.dp, ObsidianAccentIndigo.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("builtin_pro_plugins_section")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { builtInExpanded = !builtInExpanded }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            tint = ObsidianAccentEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = IdeUiStrings.text(IdeStrKey.PRO_PLUGINS_SECTION_TITLE, guideLanguage),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ObsidianTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = ObsidianAccentEmerald.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "${enabledBuiltInPlugins.size}/${BuiltInProPlugins.all.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ObsidianAccentEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = if (builtInExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = ObsidianTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    AnimatedVisibility(visible = builtInExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            BuiltInProPlugins.all.forEach { spec ->
+                                val isEnabled = spec.id in enabledBuiltInPlugins
+                                val actionLabel = spec.resolveActionLabel(guideLanguage)
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = ObsidianSurfaceVariant.copy(alpha = 0.55f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isEnabled) ObsidianBorder else ObsidianBorder.copy(alpha = 0.4f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("builtin_plugin_card_${spec.id.key}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(spec.iconResId),
+                                            contentDescription = spec.resolveTitle(guideLanguage),
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = spec.resolveTitle(guideLanguage),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = ObsidianAccentIndigo.copy(alpha = 0.22f)
+                                                ) {
+                                                    Text(
+                                                        text = IdeUiStrings.text(IdeStrKey.PRO_PLUGINS_BADGE, guideLanguage),
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ObsidianAccentIndigo,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = spec.resolveDescription(guideLanguage),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                color = ObsidianTextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (actionLabel != null && isEnabled) {
+                                            TextButton(
+                                                onClick = { onRunBuiltInPlugin(spec.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("builtin_plugin_run_${spec.id.key}")
+                                            ) {
+                                                Text(
+                                                    text = actionLabel,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianAccentEmerald
+                                                )
+                                            }
+                                        }
+                                        Switch(
+                                            checked = isEnabled,
+                                            onCheckedChange = { checked -> onToggleBuiltInPlugin(spec.id, checked) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = Color.White,
+                                                checkedTrackColor = ObsidianAccentIndigo
+                                            ),
+                                            modifier = Modifier.testTag("builtin_plugin_toggle_${spec.id.key}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 

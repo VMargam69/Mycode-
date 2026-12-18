@@ -199,6 +199,7 @@ fun ProjectExplorerDrawer(
     onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
     isSafLinked: Boolean = false,
     onOpenSafLinkedFolder: () -> Unit = {},
+    useMaterialFileIcons: Boolean = true,
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
@@ -441,6 +442,7 @@ fun ProjectExplorerDrawer(
                         onTreeHorizontalScrolledChanged = onTreeHorizontalScrolledChanged,
                         isSafLinked = isSafLinked,
                         onOpenSafLinkedFolder = onOpenSafLinkedFolder,
+                        useMaterialFileIcons = useMaterialFileIcons,
                         guideLanguage = guideLanguage
                     )
 
@@ -680,6 +682,7 @@ private fun CompactFilesExplorerPanel(
     onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
     isSafLinked: Boolean = false,
     onOpenSafLinkedFolder: () -> Unit = {},
+    useMaterialFileIcons: Boolean = true,
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var projectDropdownOpen by remember { mutableStateOf(false) }
@@ -1015,6 +1018,7 @@ private fun CompactFilesExplorerPanel(
                             onCollapseAllFolders = handleCollapseAllFolders,
                             onRequestRename = { onRequestRename(node) },
                             onRequestDelete = { onRequestDelete(node) },
+                            useMaterialFileIcons = useMaterialFileIcons,
                             guideLanguage = guideLanguage
                         )
                     }
@@ -1078,6 +1082,7 @@ private fun CompactFileTreeRow(
     onCollapseAllFolders: () -> Unit,
     onRequestRename: () -> Unit,
     onRequestDelete: () -> Unit,
+    useMaterialFileIcons: Boolean = true,
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var contextMenuOpen by remember { mutableStateOf(false) }
@@ -1135,7 +1140,8 @@ private fun CompactFileTreeRow(
                 CompactFileTypeIcon(
                     fileName = node.name,
                     language = node.language,
-                    boxSize = 18.dp
+                    boxSize = 18.dp,
+                    useMaterialFileIcons = useMaterialFileIcons
                 )
             }
 

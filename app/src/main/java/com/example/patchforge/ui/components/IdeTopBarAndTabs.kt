@@ -166,6 +166,7 @@ fun IdeTopBarAndTabs(
     lastAutoSavedLabel: String? = null,
     isSafLinked: Boolean = false,
     onOpenSafLinkedFolder: () -> Unit = {},
+    useMaterialFileIcons: Boolean = true,
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     modifier: Modifier = Modifier
 ) {
@@ -926,7 +927,8 @@ fun IdeTopBarAndTabs(
                                 CompactFileTypeIcon(
                                     fileName = tab.fileName,
                                     language = tab.language,
-                                    boxSize = 15.dp
+                                    boxSize = 15.dp,
+                                    useMaterialFileIcons = useMaterialFileIcons
                                 )
                             }
                             Text(

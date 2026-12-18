@@ -63,6 +63,9 @@ import com.example.patchforge.guide.GuideScreenId
 import com.example.patchforge.lsp.LspConnectionState
 import com.example.patchforge.plugin.local.LogSeverity
 import com.example.patchforge.plugin.toolchain.ToolchainSlot
+import com.example.patchforge.plugins.BuiltInProPluginId
+import com.example.patchforge.plugins.CodeSymbolExtractor
+import com.example.patchforge.plugins.InlineErrorLensAnalyzer
 import com.example.patchforge.search.IdeCommandId
 import com.example.patchforge.smarteditor.EditorSmartExtrasEngine
 import com.example.patchforge.theme.CodeForgeThemePresets
@@ -73,6 +76,7 @@ import com.example.patchforge.ui.components.AutopilotHubSheet
 import com.example.patchforge.ui.components.BreadcrumbFileBrowserSheet
 import com.example.patchforge.ui.components.BuildConsoleSheet
 import com.example.patchforge.ui.components.BuildFeaturesSheet
+import com.example.patchforge.ui.components.CodeMapOutlineSheet
 import com.example.patchforge.ui.components.CommandPaletteSheet
 import com.example.patchforge.ui.components.ComposeWireframePreviewSheet
 import com.example.patchforge.ui.components.DrawerRailTab
@@ -82,7 +86,9 @@ import com.example.patchforge.ui.components.GitHubWorkspaceSheet
 import com.example.patchforge.ui.components.GuideOverlaySheet
 import com.example.patchforge.ui.components.GuidedTestApkWizardSheet
 import com.example.patchforge.ui.components.IdeTopBarAndTabs
+import com.example.patchforge.ui.components.InlineErrorLensPill
 import com.example.patchforge.ui.components.LanguageModePickerSheet
+import com.example.patchforge.ui.components.LocalhostServerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.LspSettingsSheet
 import com.example.patchforge.ui.components.MarkdownPreviewSheet
@@ -104,7 +110,9 @@ import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SafLinkedFolderDialog
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.SettingsHubSheet
+import com.example.patchforge.ui.components.SnippetsProSheet
 import com.example.patchforge.ui.components.SplashStudioSheet
+import com.example.patchforge.ui.components.StickyBreadcrumbsBar
 import com.example.patchforge.ui.components.SvgStudioSheet
 import com.example.patchforge.ui.components.TerminalTabView
 import com.example.patchforge.ui.components.ThemeStudioSheet
@@ -583,7 +591,8 @@ fun PatchForgeIdeScreen(
                     scope.launch { drawerState.close() }
                     showSafLinkedFolderDialog = true
                 },
-                guideLanguage = state.guideLanguage
+                guideLanguage = state.guideLanguage,
+                useMaterialFileIcons = BuiltInProPluginId.MATERIAL_FILE_ICONS in state.enabledBuiltInProPlugins
             )
         }
     ) {
@@ -660,7 +669,8 @@ fun PatchForgeIdeScreen(
                 lastAutoSavedLabel = state.lastAutoSavedLabel,
                 isSafLinked = state.safLinkedFolderState.binding != null,
                 onOpenSafLinkedFolder = { showSafLinkedFolderDialog = true },
-                guideLanguage = state.guideLanguage
+                guideLanguage = state.guideLanguage,
+                useMaterialFileIcons = BuiltInProPluginId.MATERIAL_FILE_ICONS in state.enabledBuiltInProPlugins
             )
 
             // Resolve active external grammar once for both SoraEditorHost & QuickSymbolBar pill
@@ -721,28 +731,58 @@ fun PatchForgeIdeScreen(
                         }
                     }
                     activeTab != null && activeTab.tabKind == EditorTabKind.CODE -> {
-                        SoraEditorHost(
-                            filePath = activeTab.relativePath,
-                            language = activeTab.language,
-                            content = activeTab.content,
-                            contentVersionToken = activeTab.versionToken,
-                            largeFileFastMode = state.largeFileFastMode,
-                            wordWrapEnabled = state.wordWrapEnabled,
-                            isReadOnly = activeTab.isReadOnly,
-                            commands = viewModel.editorCommands,
-                            onContentChanged = viewModel::onEditorContentEdited,
-                            onCursorChanged = viewModel::onCursorChanged,
-                            modifier = Modifier.fillMaxSize(),
-                            externalTheme = state.externalPluginStoreState.activeThemeTokens,
-                            externalGrammar = activeExternalGrammar,
-                            editorThemeId = state.ideSettings.editorThemeId,
-                            editorFontSizeSp = state.ideSettings.fontSizeSp,
-                            tabSize = state.ideSettings.tabSize,
-                            showSpaces = state.ideSettings.showSpaces,
-                            showIndentGuides = state.ideSettings.showIndentGuides,
-                            initialCursorLine = activeTab.cursorLine,
-                            initialCursorColumn = activeTab.cursorColumn
-                        )
+                        val breadcrumbsEnabled = BuiltInProPluginId.STICKY_BREADCRUMBS in state.enabledBuiltInProPlugins
+                        val errorLensEnabled = BuiltInProPluginId.INLINE_ERROR_LENS in state.enabledBuiltInProPlugins
+                        val breadcrumbs = remember(activeTab.relativePath, activeTab.content, activeTab.cursorLine, breadcrumbsEnabled) {
+                            if (breadcrumbsEnabled) {
+                                CodeSymbolExtractor.computeBreadcrumbs(activeTab.content, activeTab.fileName, activeTab.cursorLine)
+                            } else emptyList()
+                        }
+                        val errorLensDiagnostics = remember(activeTab.relativePath, activeTab.content, errorLensEnabled) {
+                            if (errorLensEnabled) {
+                                InlineErrorLensAnalyzer.analyze(activeTab.content, activeTab.fileName)
+                            } else emptyList()
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (breadcrumbsEnabled) {
+                                StickyBreadcrumbsBar(
+                                    fileName = activeTab.fileName,
+                                    breadcrumbs = breadcrumbs,
+                                    onJumpToLine = viewModel::jumpToLine,
+                                    onOpenCodeMap = { viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE) }
+                                )
+                            }
+                            if (errorLensEnabled && errorLensDiagnostics.isNotEmpty()) {
+                                InlineErrorLensPill(
+                                    diagnostics = errorLensDiagnostics,
+                                    onJumpToLine = viewModel::jumpToLine
+                                )
+                            }
+                            SoraEditorHost(
+                                filePath = activeTab.relativePath,
+                                language = activeTab.language,
+                                content = activeTab.content,
+                                contentVersionToken = activeTab.versionToken,
+                                largeFileFastMode = state.largeFileFastMode,
+                                wordWrapEnabled = state.wordWrapEnabled,
+                                isReadOnly = activeTab.isReadOnly,
+                                commands = viewModel.editorCommands,
+                                onContentChanged = viewModel::onEditorContentEdited,
+                                onCursorChanged = viewModel::onCursorChanged,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                externalTheme = state.externalPluginStoreState.activeThemeTokens,
+                                externalGrammar = activeExternalGrammar,
+                                editorThemeId = state.ideSettings.editorThemeId,
+                                editorFontSizeSp = state.ideSettings.fontSizeSp,
+                                tabSize = state.ideSettings.tabSize,
+                                showSpaces = state.ideSettings.showSpaces,
+                                showIndentGuides = state.ideSettings.showIndentGuides,
+                                initialCursorLine = activeTab.cursorLine,
+                                initialCursorColumn = activeTab.cursorColumn
+                            )
+                        }
                     }
                     else -> {
                         // VS Code / Acode-style Welcome Start Screen (when no tabs open OR Welcome tab active)
@@ -1573,7 +1613,21 @@ fun PatchForgeIdeScreen(
                 guideLanguage = state.guideLanguage,
                 showStepByStepTips = state.showStepByStepTips,
                 dismissedGuideBanners = state.dismissedGuideBanners,
-                onDismissGuideBanner = viewModel::dismissContextualGuideBanner
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                enabledBuiltInPlugins = state.enabledBuiltInProPlugins,
+                onToggleBuiltInPlugin = viewModel::toggleBuiltInProPlugin,
+                onRunBuiltInPlugin = { id ->
+                    when (id) {
+                        BuiltInProPluginId.CODE_FORMATTER_PRO -> {
+                            viewModel.dismissSheet()
+                            viewModel.formatActiveFileWithBuiltInFormatter()
+                        }
+                        BuiltInProPluginId.SNIPPETS_PRO -> viewModel.openSheet(ActiveModalSheet.SNIPPETS_PRO)
+                        BuiltInProPluginId.CODEMAP_OUTLINE -> viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE)
+                        BuiltInProPluginId.LOCALHOST_SERVER -> viewModel.openSheet(ActiveModalSheet.LOCALHOST_SERVER)
+                        else -> Unit
+                    }
+                }
             )
         }
         ActiveModalSheet.BREADCRUMB_FILE_BROWSER -> {
@@ -1742,7 +1796,10 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.GITHUB_SYNC,
         ActiveModalSheet.PERFORMANCE_AUDIT,
         ActiveModalSheet.OFFLINE_BUILDS_VAULT,
-        ActiveModalSheet.PLAY_STORE_GUIDE -> {
+        ActiveModalSheet.PLAY_STORE_GUIDE,
+        ActiveModalSheet.SNIPPETS_PRO,
+        ActiveModalSheet.CODEMAP_OUTLINE,
+        ActiveModalSheet.LOCALHOST_SERVER -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
@@ -1818,6 +1875,12 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.COMMAND_PALETTE -> viewModel.openCommandPalette(true)
                         ToolsHubActionId.SPLIT_SELECT_PARTS -> viewModel.openSheet(ActiveModalSheet.SELECTION_TOOLS)
                         ToolsHubActionId.QUICK_SYMBOL_CUSTOMIZER -> viewModel.openSheet(ActiveModalSheet.QUICK_SYMBOL_CUSTOMIZER)
+                        ToolsHubActionId.FORMAT_CODE_PRO -> {
+                            viewModel.dismissSheet()
+                            viewModel.formatActiveFileWithBuiltInFormatter()
+                        }
+                        ToolsHubActionId.SNIPPETS_PRO -> viewModel.openSheet(ActiveModalSheet.SNIPPETS_PRO)
+                        ToolsHubActionId.CODEMAP_OUTLINE -> viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE)
                         ToolsHubActionId.LSP_SETTINGS -> viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS)
                         ToolsHubActionId.GUIDED_TEST_APK -> viewModel.openGuidedTestApkWizard()
                         ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
@@ -1836,6 +1899,7 @@ private fun Stage16ModalSheetsHost(
                             viewModel.dismissSheet()
                             viewModel.openSmartPreviewForActiveTab()
                         }
+                        ToolsHubActionId.LOCALHOST_SERVER -> viewModel.openSheet(ActiveModalSheet.LOCALHOST_SERVER)
                         ToolsHubActionId.SVG_STUDIO -> viewModel.openSheet(ActiveModalSheet.SVG_STUDIO)
                         ToolsHubActionId.APP_ICON_GENERATOR -> viewModel.openSheet(ActiveModalSheet.APP_ICON_GENERATOR)
                         ToolsHubActionId.SPLASH_STUDIO -> viewModel.openSheet(ActiveModalSheet.SPLASH_STUDIO)
@@ -2038,6 +2102,58 @@ private fun Stage16ModalSheetsHost(
                 isChecking = state.isCheckingPlayStoreCompliance,
                 guideLanguage = state.guideLanguage,
                 onRecheck = viewModel::recheckPlayStoreCompliance,
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.SNIPPETS_PRO -> {
+            SnippetsProSheet(
+                guideLanguage = state.guideLanguage,
+                onInsertSnippet = { snippet ->
+                    viewModel.insertProSnippet(snippet)
+                    viewModel.dismissSheet()
+                },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.CODEMAP_OUTLINE -> {
+            val activeCodeTab = state.activeTab?.takeIf { it.tabKind == EditorTabKind.CODE }
+            val outlineSymbols = remember(activeCodeTab?.relativePath, activeCodeTab?.content) {
+                if (activeCodeTab != null) {
+                    CodeSymbolExtractor.extractSymbols(activeCodeTab.content, activeCodeTab.fileName)
+                } else emptyList()
+            }
+            CodeMapOutlineSheet(
+                fileName = activeCodeTab?.fileName ?: "No file open",
+                symbols = outlineSymbols,
+                guideLanguage = state.guideLanguage,
+                onJumpToLine = { line ->
+                    viewModel.dismissSheet()
+                    viewModel.jumpToLine(line)
+                },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.LOCALHOST_SERVER -> {
+            val hostContext = LocalContext.current
+            LocalhostServerSheet(
+                isRunning = state.isLocalhostServerRunning,
+                serverUrl = state.localhostServerUrl,
+                workspaceName = state.activeProject?.name ?: "CodeForge Workspace",
+                errorMessage = state.localhostServerError,
+                guideLanguage = state.guideLanguage,
+                onStartServer = viewModel::startLocalhostServer,
+                onStopServer = viewModel::stopLocalhostServer,
+                onCopyUrl = { url ->
+                    onCopyToClipboard(url)
+                    viewModel.showMessage("Copied $url")
+                },
+                onOpenInBrowser = { url ->
+                    runCatching {
+                        hostContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.onFailure {
+                        viewModel.showMessage("Could not open browser for $url")
+                    }
+                },
                 onDismiss = viewModel::dismissSheet
             )
         }

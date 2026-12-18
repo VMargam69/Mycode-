@@ -17,11 +17,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -77,6 +80,9 @@ enum class ToolsHubActionId {
     COMMAND_PALETTE,
     SPLIT_SELECT_PARTS,
     QUICK_SYMBOL_CUSTOMIZER,
+    FORMAT_CODE_PRO,
+    SNIPPETS_PRO,
+    CODEMAP_OUTLINE,
     LSP_SETTINGS,
     // 2. Build & Run
     GUIDED_TEST_APK,
@@ -94,6 +100,7 @@ enum class ToolsHubActionId {
     BUILD_FEATURES,
     // 3. Live Preview & Design
     SMART_PREVIEW,
+    LOCALHOST_SERVER,
     SVG_STUDIO,
     APP_ICON_GENERATOR,
     SPLASH_STUDIO,
@@ -189,6 +196,33 @@ fun ToolsHubSheet(
                         subtitleEn = "Add, remove, or reorder coding shortcut keys above keyboard",
                         subtitleOdia = "କିବୋର୍ଡ୍ ଉପର ଶର୍ଟକଟ୍ ଚିହ୍ନଗୁଡ଼ିକୁ ନିଜ ଇଚ୍ଛାରେ ସଜାନ୍ତୁ",
                         keywords = "quick bar symbol keyboard shortcut keys"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.FORMAT_CODE_PRO,
+                        icon = Icons.Default.AutoFixHigh,
+                        titleEn = IdeStrKey.PRO_FORMATTER_TITLE.en,
+                        titleOdia = IdeStrKey.PRO_FORMATTER_TITLE.odia,
+                        subtitleEn = IdeStrKey.PRO_FORMATTER_SUB.en,
+                        subtitleOdia = IdeStrKey.PRO_FORMATTER_SUB.odia,
+                        keywords = "format code prettier beautify indent json xml html kotlin java cpp python"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.SNIPPETS_PRO,
+                        icon = Icons.Default.Code,
+                        titleEn = IdeStrKey.PRO_SNIPPETS_TITLE.en,
+                        titleOdia = IdeStrKey.PRO_SNIPPETS_TITLE.odia,
+                        subtitleEn = IdeStrKey.PRO_SNIPPETS_SUB.en,
+                        subtitleOdia = IdeStrKey.PRO_SNIPPETS_SUB.odia,
+                        keywords = "snippets pro template compose cpp python web gradle insert"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.CODEMAP_OUTLINE,
+                        icon = Icons.Default.AccountTree,
+                        titleEn = IdeStrKey.PRO_CODEMAP_TITLE.en,
+                        titleOdia = IdeStrKey.PRO_CODEMAP_TITLE.odia,
+                        subtitleEn = "Jump to any class, function, composable, or HTML ID",
+                        subtitleOdia = "କ୍ଲାସ୍, ଫଙ୍କ୍‌ସନ୍ ବା HTML ID କୁ ୧-ଟ୍ୟାପ୍ ଜମ୍ପ୍",
+                        keywords = "codemap outline symbols classes functions jump navigation breadcrumbs"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.LSP_SETTINGS,
@@ -338,6 +372,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Auto-detects active file for offline wireframe or live web preview",
                         subtitleOdia = "Compose, XML, HTML କିମ୍ବା Markdown ଫାଇଲ୍‌ର ତୁରନ୍ତ ପ୍ରିଭ୍ୟୁ ଦେଖନ୍ତୁ",
                         keywords = "preview compose wireframe xml html markdown live"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.LOCALHOST_SERVER,
+                        icon = Icons.Default.Dns,
+                        titleEn = IdeStrKey.PRO_LOCALHOST_TITLE.en,
+                        titleOdia = IdeStrKey.PRO_LOCALHOST_TITLE.odia,
+                        subtitleEn = IdeStrKey.PRO_LOCALHOST_SUB.en,
+                        subtitleOdia = IdeStrKey.PRO_LOCALHOST_SUB.odia,
+                        keywords = "localhost server 127.0.0.1 preview html css js wasm loopback"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.SVG_STUDIO,

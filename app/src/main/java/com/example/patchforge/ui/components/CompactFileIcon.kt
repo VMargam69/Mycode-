@@ -14,10 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.patchforge.workspace.CodeLanguage
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.util.Locale
@@ -25,19 +27,48 @@ import java.util.Locale
 /**
  * Compact VS Code / Acode-style file-type glyph icon rendered inside a uniform square box
  * so filenames stay perfectly aligned across the File Explorer tree and Editor Tab strip.
+ * Uses vibrant multi-color vector badges when Material File Icons Pro is enabled.
  */
 @Composable
 fun CompactFileTypeIcon(
     fileName: String,
     language: CodeLanguage,
     modifier: Modifier = Modifier,
-    boxSize: Dp = 18.dp
+    boxSize: Dp = 18.dp,
+    useMaterialFileIcons: Boolean = true
 ) {
     val lower = fileName.lowercase(Locale.US)
+    val vectorResId = if (useMaterialFileIcons) {
+        when {
+            lower.endsWith(".gradle") || lower.endsWith(".gradle.kts") || lower == "gradle.properties" -> R.drawable.ic_file_gradle
+            lower.endsWith(".kt") || lower.endsWith(".kts") -> R.drawable.ic_file_kotlin
+            lower.endsWith(".java") -> R.drawable.ic_file_java
+            lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".c") ||
+                lower.endsWith(".h") || lower.endsWith(".hpp") || lower == "cmakelists.txt" -> R.drawable.ic_file_cpp
+            lower.endsWith(".py") -> R.drawable.ic_file_python
+            lower.endsWith(".html") || lower.endsWith(".htm") -> R.drawable.ic_file_html
+            lower.endsWith(".css") || lower.endsWith(".scss") -> R.drawable.ic_file_css
+            lower.endsWith(".js") || lower.endsWith(".jsx") || lower.endsWith(".ts") || lower.endsWith(".tsx") -> R.drawable.ic_file_js
+            lower.endsWith(".json") -> R.drawable.ic_file_json
+            lower.endsWith(".xml") || lower.endsWith(".svg") -> R.drawable.ic_file_xml
+            lower.endsWith(".md") -> R.drawable.ic_file_markdown
+            else -> null
+        }
+    } else null
+
     Box(
         modifier = modifier.size(boxSize),
         contentAlignment = Alignment.Center
     ) {
+        if (vectorResId != null) {
+            Icon(
+                painter = painterResource(vectorResId),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(boxSize - 1.dp)
+            )
+            return@Box
+        }
         when {
             lower == ".gitignore" || lower == ".gitattributes" || lower == ".gitmodules" -> {
                 Icon(

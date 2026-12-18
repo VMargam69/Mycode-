@@ -802,6 +802,87 @@ enum class IdeStrKey(
     PLAY_GUIDE_STATUS_FAIL(
         "FAIL",
         "ତ୍ରୁଟି"
+    ),
+    // Stage 25: 7 Built-In Default Pro Plugins & Vibrant Multi-Color Vector Icons
+    PRO_PLUGINS_SECTION_TITLE(
+        "Built-In Pro Plugins (7 Pre-Installed)",
+        "ବିଲ୍ଟ୍-ଇନ୍ ପ୍ରୋ ପ୍ଲଗିନ୍ (୭ଟି ପ୍ରି-ଇନ୍‌ଷ୍ଟଲ୍)"
+    ),
+    PRO_PLUGINS_BADGE(
+        "Built-In",
+        "ବିଲ୍ଟ୍-ଇନ୍"
+    ),
+    PRO_FORMATTER_TITLE(
+        "Format Code",
+        "କୋଡ୍ ଫର୍ମାଟ୍ କରନ୍ତୁ"
+    ),
+    PRO_FORMATTER_SUB(
+        "Prettier-style offline formatter (JSON, XML, Kotlin, C++, Python)",
+        "ଅଫଲାଇନ୍‌ରେ JSON, XML, Kotlin, C++ ଓ Python ସଜାନ୍ତୁ"
+    ),
+    PRO_SNIPPETS_TITLE(
+        "Snippets Pro",
+        "ସ୍ନିପେଟ୍ସ ପ୍ରୋ"
+    ),
+    PRO_SNIPPETS_SUB(
+        "1-tap offline templates for Compose, C++17, Python, Web & Gradle",
+        "Compose, C++17, Python, Web ଓ Gradle ପାଇଁ ୧-ଟ୍ୟାପ୍ କୋଡ୍"
+    ),
+    PRO_SNIPPETS_SEARCH(
+        "Search snippets...",
+        "ସ୍ନିପେଟ୍ ଖୋଜନ୍ତୁ..."
+    ),
+    PRO_SNIPPETS_INSERT(
+        "Insert",
+        "ଯୋଡ଼ନ୍ତୁ"
+    ),
+    PRO_CODEMAP_TITLE(
+        "CodeMap Outline",
+        "କୋଡ୍‌ମ୍ୟାପ୍ ଆଉଟ୍‌ଲାଇନ୍"
+    ),
+    PRO_CODEMAP_SEARCH(
+        "Filter classes, functions, IDs...",
+        "କ୍ଲାସ୍, ଫଙ୍କ୍‌ସନ୍ ବା ID ଖୋଜନ୍ତୁ..."
+    ),
+    PRO_CODEMAP_EMPTY(
+        "No symbols found in this file",
+        "ଏହି ଫାଇଲ୍‌ରେ କୌଣସି ସିମ୍ବଲ୍ ମିଳିଲା ନାହିଁ"
+    ),
+    PRO_LOCALHOST_TITLE(
+        "Built-In Localhost Server",
+        "ବିଲ୍ଟ୍-ଇନ୍ Localhost ସର୍ଭର୍"
+    ),
+    PRO_LOCALHOST_SUB(
+        "Serve workspace HTML/CSS/JS safely on 127.0.0.1",
+        "ୱାର୍କସ୍ପେସ୍ HTML/CSS/JS କୁ 127.0.0.1 ରେ ଚଲାନ୍ତୁ"
+    ),
+    PRO_LOCALHOST_RUNNING(
+        "Running on Loopback Only",
+        "କେବଳ ଏହି ଫୋନ୍‌ରେ ଚାଲୁଛି"
+    ),
+    PRO_LOCALHOST_STOPPED(
+        "Server Stopped",
+        "ସର୍ଭର୍ ବନ୍ଦ ଅଛି"
+    ),
+    PRO_LOCALHOST_SECURITY_NOTE(
+        "Bound strictly to 127.0.0.1 (private to this device). Stops automatically on exit.",
+        "କେବଳ 127.0.0.1 ରେ ଚାଲେ (ଅନ୍ୟ ଡିଭାଇସ୍‌କୁ ଖୋଲା ନୁହେଁ)। ବନ୍ଦ କଲେ ଆପେ ଷ୍ଟପ୍ ହୁଏ।"
+    ),
+    PRO_LOCALHOST_START(
+        "Start Server",
+        "ସର୍ଭର୍ ଚାଲୁ କରନ୍ତୁ"
+    ),
+    PRO_LOCALHOST_STOP(
+        "Stop Server",
+        "ସର୍ଭର୍ ବନ୍ଦ କରନ୍ତୁ"
+    ),
+    PRO_LOCALHOST_COPY_URL(
+        "Copy URL",
+        "URL କପି"
+    ),
+    PRO_LOCALHOST_OPEN_BROWSER(
+        "Open in Browser",
+        "ବ୍ରାଉଜର୍‌ରେ ଖୋଲନ୍ତୁ"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

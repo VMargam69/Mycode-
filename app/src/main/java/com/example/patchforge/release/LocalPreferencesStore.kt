@@ -9,6 +9,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.ContextualGuideBannerCatalog
 import com.example.patchforge.guide.GuideLanguage
+import com.example.patchforge.plugins.BuiltInProPluginId
+import com.example.patchforge.plugins.BuiltInProPlugins
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -48,6 +50,7 @@ class LocalPreferencesStore(private val context: Context) {
         val DISMISSED_GUIDE_BANNERS = stringPreferencesKey("dismissed_guide_banners_csv")
         val IDE_SETTINGS_JSON = stringPreferencesKey("ide_settings_snapshot_json")
         val RECENT_PROJECTS_JSON = stringPreferencesKey("recent_projects_mru_json")
+        val DISABLED_BUILTIN_PRO_PLUGINS = stringPreferencesKey("disabled_builtin_pro_plugins_csv")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -120,6 +123,10 @@ class LocalPreferencesStore(private val context: Context) {
         prefs[Keys.RECENT_PROJECTS_JSON].orEmpty()
     }
 
+    val enabledBuiltInProPluginsFlow: Flow<Set<BuiltInProPluginId>> = context.patchForgeDataStore.data.map { prefs ->
+        BuiltInProPlugins.decodeEnabledFromDisabledCsv(prefs[Keys.DISABLED_BUILTIN_PRO_PLUGINS])
+    }
+
     suspend fun setRecentFilesJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_FILES_JSON] = rawJson
@@ -129,6 +136,16 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun setRecentProjectsJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_PROJECTS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setBuiltInProPluginEnabled(pluginId: BuiltInProPluginId, enabled: Boolean) {
+        context.patchForgeDataStore.edit { prefs ->
+            val currentEnabled = BuiltInProPlugins.decodeEnabledFromDisabledCsv(
+                prefs[Keys.DISABLED_BUILTIN_PRO_PLUGINS]
+            ).toMutableSet()
+            if (enabled) currentEnabled.add(pluginId) else currentEnabled.remove(pluginId)
+            prefs[Keys.DISABLED_BUILTIN_PRO_PLUGINS] = BuiltInProPlugins.encodeDisabledCsv(currentEnabled)
         }
     }
 

@@ -110,6 +110,10 @@ import com.example.patchforge.storage.BuildArtifactSource
 import com.example.patchforge.storage.ExternalOpenIntentRouter
 import com.example.patchforge.storage.ExternalOpenKind
 import com.example.patchforge.github.ci.PlayStoreAabComplianceChecker
+import com.example.patchforge.plugins.BuiltInCodeFormatter
+import com.example.patchforge.plugins.BuiltInProPluginId
+import com.example.patchforge.plugins.LocalhostPreviewServer
+import com.example.patchforge.plugins.ProSnippetItem
 import com.example.patchforge.storage.OfflineBuildsVaultManager
 import com.example.patchforge.storage.SafLinkedFolderBinding
 import com.example.patchforge.storage.SafLinkedFolderBindingStore
@@ -458,6 +462,11 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            prefsStore.enabledBuiltInProPluginsFlow.collect { enabledSet ->
+                _uiState.update { it.copy(enabledBuiltInProPlugins = enabledSet) }
+            }
+        }
+        viewModelScope.launch {
             prefsStore.lspConfigJsonFlow.collect { rawJson ->
                 val cfg = LspServerConfig.fromJson(rawJson)
                 lspClientManager.updateConfig(cfg)
@@ -523,6 +532,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         stopLogcatStream()
         terminalSessionManager.closeAllSessions()
         lspClientManager.shutdownAndRelease()
+        localhostPreviewServer.stop()
         networkMonitor.stop()
     }
 
@@ -9775,6 +9785,106 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     isCheckingPlayStoreCompliance = false
                 )
             }
+        }
+    }
+
+    // === Stage 25: 7 Built-In Default Pro Plugins ===
+
+    private val localhostPreviewServer = LocalhostPreviewServer()
+
+    fun toggleBuiltInProPlugin(pluginId: BuiltInProPluginId, enabled: Boolean) {
+        val nextSet = _uiState.value.enabledBuiltInProPlugins.toMutableSet().apply {
+            if (enabled) add(pluginId) else remove(pluginId)
+        }
+        _uiState.update { it.copy(enabledBuiltInProPlugins = nextSet) }
+        if (pluginId == BuiltInProPluginId.LOCALHOST_SERVER && !enabled) {
+            stopLocalhostServer()
+        }
+        viewModelScope.launch {
+            prefsStore.setBuiltInProPluginEnabled(pluginId, enabled)
+        }
+    }
+
+    fun formatActiveFileWithBuiltInFormatter() {
+        val active = _uiState.value.activeTab ?: run {
+            showMessage("Open a code file first to format.")
+            return
+        }
+        if (active.isReadOnly) {
+            showMessage("This file is read-only.")
+            return
+        }
+        val indentSize = _uiState.value.ideSettings.tabSize.coerceIn(2, 8)
+        val formatted = BuiltInCodeFormatter.format(active.content, active.fileName, indentSize)
+        if (formatted == active.content) {
+            showMessage("Code is already cleanly formatted.")
+            return
+        }
+        onEditorContentEdited(formatted)
+        _uiState.update { st ->
+            st.copy(
+                openTabs = st.openTabs.map { tab ->
+                    if (tab.relativePath == active.relativePath) {
+                        tab.copy(content = formatted, versionToken = nextVersionToken())
+                    } else tab
+                }
+            )
+        }
+        showMessage("Formatted ${active.fileName}")
+    }
+
+    fun insertProSnippet(snippet: ProSnippetItem) {
+        val active = _uiState.value.activeTab
+        if (active == null || active.tabKind != EditorTabKind.CODE) {
+            showMessage("Open a code file to insert snippet.")
+            return
+        }
+        dismissSheet()
+        _editorCommands.tryEmit(EditorCommand.InsertSymbol(snippet.code))
+        showMessage("Inserted ${snippet.title}")
+    }
+
+    fun startLocalhostServer() {
+        val project = _uiState.value.activeProject ?: run {
+            _uiState.update { it.copy(localhostServerError = "Open a workspace project first.") }
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val port = localhostPreviewServer.start(File(project.rootPath), preferredPort = 8080)
+                    "http://127.0.0.1:$port"
+                }
+            }
+            result.onSuccess { url ->
+                _uiState.update {
+                    it.copy(
+                        isLocalhostServerRunning = true,
+                        localhostServerUrl = url,
+                        localhostServerError = null
+                    )
+                }
+                showMessage("Localhost server started at $url")
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLocalhostServerRunning = false,
+                        localhostServerUrl = null,
+                        localhostServerError = err.message ?: "Could not start server"
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopLocalhostServer() {
+        localhostPreviewServer.stop()
+        _uiState.update {
+            it.copy(
+                isLocalhostServerRunning = false,
+                localhostServerUrl = null,
+                localhostServerError = null
+            )
         }
     }
 

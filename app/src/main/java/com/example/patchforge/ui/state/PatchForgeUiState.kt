@@ -18,6 +18,8 @@ import com.example.patchforge.remote.RemoteServerUiState
 import com.example.patchforge.guide.BeginnerMilestone
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.guide.GuideScreenId
+import com.example.patchforge.plugins.BuiltInProPluginId
+import com.example.patchforge.plugins.BuiltInProPlugins
 import com.example.patchforge.logcat.LogcatEntry
 import com.example.patchforge.parser.ChunkEvaluation
 import com.example.patchforge.parser.OverlapWarning
@@ -102,7 +104,10 @@ enum class ActiveModalSheet {
     GITHUB_SYNC,
     PERFORMANCE_AUDIT,
     OFFLINE_BUILDS_VAULT,
-    PLAY_STORE_GUIDE
+    PLAY_STORE_GUIDE,
+    SNIPPETS_PRO,
+    CODEMAP_OUTLINE,
+    LOCALHOST_SERVER
 }
 
 data class PatchForgeUiState(
@@ -270,7 +275,13 @@ data class PatchForgeUiState(
     val playStoreComplianceReport: PlayStoreComplianceReport? = null,
     val playStoreComplianceTargetLabel: String? = null,
     val playStoreComplianceArtifactPath: String? = null,
-    val isCheckingPlayStoreCompliance: Boolean = false
+    val isCheckingPlayStoreCompliance: Boolean = false,
+
+    // Stage 25: 7 Built-In Default Pro Plugins
+    val enabledBuiltInProPlugins: Set<BuiltInProPluginId> = BuiltInProPlugins.defaultEnabledIds,
+    val isLocalhostServerRunning: Boolean = false,
+    val localhostServerUrl: String? = null,
+    val localhostServerError: String? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
