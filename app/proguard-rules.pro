@@ -73,7 +73,6 @@
 -keep class com.example.patchforge.github.sync.** { *; }
 -keep class com.example.patchforge.perfaudit.** { *; }
 -keep class com.example.patchforge.session.** { *; }
--keep class com.example.patchforge.provider.** { *; }
 
 # 5b. Stage 14 Native FTP/FTPS (Apache Commons Net) & SFTP (mwiede/jsch)
 -keep class org.apache.commons.net.** { *; }

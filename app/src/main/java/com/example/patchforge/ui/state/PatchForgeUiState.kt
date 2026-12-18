@@ -42,6 +42,7 @@ import com.example.patchforge.release.VersionBumpPreview
 import com.example.patchforge.search.ProjectSearchOptions
 import com.example.patchforge.search.ProjectSearchResult
 import com.example.patchforge.settings.IdeSettingsSnapshot
+import com.example.patchforge.storage.SafLinkedFolderUiState
 import com.example.patchforge.lsp.LspClientUiState
 import com.example.patchforge.security.AppLockConfig
 import com.example.patchforge.smarteditor.DetectedColorChip
@@ -243,7 +244,10 @@ data class PatchForgeUiState(
     val performanceAuditState: PerformanceAuditUiState = PerformanceAuditUiState(),
 
     // Stage 21: Pro Multi-Tab Auto-Save & Session Persistence
-    val lastAutoSavedLabel: String? = null
+    val lastAutoSavedLabel: String? = null,
+
+    // Stage 21.3: Play-Protect-Clean SAF Linked Folder Sync
+    val safLinkedFolderState: SafLinkedFolderUiState = SafLinkedFolderUiState()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -96,6 +97,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -195,6 +197,8 @@ fun ProjectExplorerDrawer(
     onOpenFolderInTerminal: (folderRelativePath: String) -> Unit = {},
     onInsertExternalFileIntoFolder: (folderRelativePath: String) -> Unit = {},
     onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
+    isSafLinked: Boolean = false,
+    onOpenSafLinkedFolder: () -> Unit = {},
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var showCreateFileDialog by remember { mutableStateOf(false) }
@@ -435,6 +439,8 @@ fun ProjectExplorerDrawer(
                         onOpenFolderInTerminal = onOpenFolderInTerminal,
                         onInsertExternalFileIntoFolder = onInsertExternalFileIntoFolder,
                         onTreeHorizontalScrolledChanged = onTreeHorizontalScrolledChanged,
+                        isSafLinked = isSafLinked,
+                        onOpenSafLinkedFolder = onOpenSafLinkedFolder,
                         guideLanguage = guideLanguage
                     )
 
@@ -672,6 +678,8 @@ private fun CompactFilesExplorerPanel(
     onOpenFolderInTerminal: (folderPrefix: String) -> Unit,
     onInsertExternalFileIntoFolder: (folderPrefix: String) -> Unit,
     onTreeHorizontalScrolledChanged: (Boolean) -> Unit = {},
+    isSafLinked: Boolean = false,
+    onOpenSafLinkedFolder: () -> Unit = {},
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL
 ) {
     var projectDropdownOpen by remember { mutableStateOf(false) }
@@ -848,6 +856,41 @@ private fun CompactFilesExplorerPanel(
                     onDismissRequest = { actionsMenuOpen = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = IdeUiStrings.text(IdeStrKey.MENU_PHONE_FOLDER_SYNC, guideLanguage),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isSafLinked) {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.SAF_SYNC_BADGE_LINKED, guideLanguage),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF10B981),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderCopy,
+                                contentDescription = null,
+                                tint = if (isSafLinked) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("drawer_saf_linked_folder_button"),
+                        onClick = {
+                            actionsMenuOpen = false
+                            onOpenSafLinkedFolder()
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
                         text = { Text("New File") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) },

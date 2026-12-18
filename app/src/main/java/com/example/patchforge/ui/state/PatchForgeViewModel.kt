@@ -99,6 +99,10 @@ import com.example.patchforge.settings.IdeSettingsSnapshot
 import com.example.patchforge.session.SessionTabSnapshot
 import com.example.patchforge.session.WorkspaceSessionSnapshot
 import com.example.patchforge.session.WorkspaceSessionStore
+import com.example.patchforge.storage.SafLinkedFolderBinding
+import com.example.patchforge.storage.SafLinkedFolderBindingStore
+import com.example.patchforge.storage.SafLinkedFolderManager
+import com.example.patchforge.storage.SafLinkedFolderUiState
 import com.example.patchforge.theme.CodeForgeThemePresets
 import com.example.patchforge.ui.i18n.IdeStrKey
 import com.example.patchforge.ui.i18n.IdeUiStrings
@@ -217,6 +221,8 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val artifactsRoot: File = File(application.filesDir, "artifacts")
     private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
     private val syncBindingStore = GitHubSyncBindingStore(File(application.filesDir, "sync_bindings"))
+    private val safLinkedFolderStore = SafLinkedFolderBindingStore(File(application.filesDir, "saf_links"))
+    private val safLinkedFolderManager = SafLinkedFolderManager(application, safLinkedFolderStore)
     private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
     private val githubTokenStore = SecureTokenStore(application)
@@ -638,6 +644,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         refreshReleaseInfo()
         refreshDirectBuildEligibility()
         loadGitHubSyncBindingForActiveProject()
+        loadSafLinkedFolderBindingForActiveProject()
         _uiState.update { it.copy(performanceAuditState = PerformanceAuditUiState()) }
 
         if (openDefaultFile) {
@@ -1207,6 +1214,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             evaluateAllChunks()
         }
         scheduleSessionPersist(immediate = false)
+        scheduleSafIncrementalMirrorPaths(listOf(tab.relativePath))
         if (!silent) {
             showMessage(if (didFormat) "Formatted & saved ${tab.fileName}" else "Saved ${tab.fileName}")
         }
@@ -1250,6 +1258,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         showAutoSaveBadgeBriefly()
+        scheduleSafIncrementalMirrorPaths(snapshotMap.keys)
     }
 
     fun createNewFile(relativePath: String) {
@@ -1264,6 +1273,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             if (ok) {
                 refreshFileTree()
                 openFile(clean)
+                scheduleSafIncrementalMirrorPaths(listOf(clean))
                 showMessage("Created $clean")
             } else {
                 showMessage("Could not create file: $clean")
@@ -1318,6 +1328,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshFileTree()
                 scheduleSessionPersist(immediate = false)
+                scheduleSafRenameOrReplace(oldRelativePath, newRel)
                 showMessage("Renamed to $cleanNewName")
             } else {
                 showMessage("Rename failed")
@@ -1349,6 +1360,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshFileTree()
                 scheduleSessionPersist(immediate = true)
+                scheduleSafDeleteEntry(relativePath)
                 showMessage("Deleted $relativePath")
             }
         }
@@ -2001,6 +2013,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshReleaseInfo()
                 evaluateAllChunks()
+                scheduleSafIncrementalMirrorPaths(listOf(safePath))
                 showMessage("Created ${safePath.substringAfterLast('/')} (${normalizedNew.length} chars)")
             }
             return
@@ -2039,6 +2052,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshReleaseInfo()
                 evaluateAllChunks()
+                scheduleSafIncrementalMirrorPaths(listOf(target))
                 showMessage("Applied Hashline #${chunk.index} to ${target.substringAfterLast('/')}")
             }
             return
@@ -2080,6 +2094,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             refreshReleaseInfo()
             evaluateAllChunks()
+            scheduleSafIncrementalMirrorPaths(listOf(target))
             showMessage("Applied Chunk #${chunk.index} to ${target.substringAfterLast('/')} (${updated.length} chars)")
         }
     }
@@ -2127,6 +2142,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshReleaseInfo()
                 evaluateAllChunks()
+                scheduleSafIncrementalMirrorPaths(listOf(target))
                 showMessage("Replaced all $replacedCount occurrence(s) in ${target.substringAfterLast('/')}")
             }
         }
@@ -2183,6 +2199,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 val newNote = if (plan.createdFiles.isNotEmpty()) {
                     " (+${plan.createdFiles.size} new)"
                 } else ""
+                scheduleSafIncrementalMirrorPaths(plan.mutations.keys)
                 showMessage("Atomically applied ${plan.appliedCount} chunk(s) across ${plan.mutations.size} file(s)$newNote")
             }
         }
@@ -6510,6 +6527,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     fun onAppResumed() {
         onAppResumedFromBackground()
         viewModelScope.launch {
+            pullSafUpdatesOnResume()
             refreshCleanOpenTabsFromDisk()
         }
     }
@@ -8705,6 +8723,261 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
+        }
+    }
+
+    // ============================================================================================
+    // Stage 21.3: Play-Protect-Clean SAF Linked Folder Sync (Documents/CodeForge)
+    // ============================================================================================
+
+    private fun loadSafLinkedFolderBindingForActiveProject() {
+        val project = _uiState.value.activeProject
+        if (project == null) {
+            _uiState.update { it.copy(safLinkedFolderState = SafLinkedFolderUiState()) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = safLinkedFolderStore.loadBinding(project.id)
+            _uiState.update {
+                it.copy(
+                    safLinkedFolderState = SafLinkedFolderUiState(binding = loaded)
+                )
+            }
+        }
+    }
+
+    fun linkSafFolderForActiveProject(treeUri: Uri, displayNameHint: String? = null) {
+        val project = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            safLinkedFolderManager.takePersistablePermission(treeUri)
+            val resolvedName = withContext(Dispatchers.IO) {
+                safLinkedFolderManager.resolveDisplayName(treeUri)
+                    .ifBlank { displayNameHint.orEmpty().ifBlank { "Documents/CodeForge" } }
+            }
+            val initialBinding = SafLinkedFolderBinding(
+                projectId = project.id,
+                treeUriString = treeUri.toString(),
+                displayName = resolvedName,
+                autoMirrorOnSave = true,
+                lastSyncedAtMs = 0L,
+                lastSyncedFileCount = 0
+            )
+            withContext(Dispatchers.IO) {
+                safLinkedFolderStore.saveBinding(initialBinding)
+            }
+            _uiState.update {
+                it.copy(
+                    safLinkedFolderState = SafLinkedFolderUiState(
+                        binding = initialBinding,
+                        isSyncing = true,
+                        statusMessage = null,
+                        errorMessage = null
+                    )
+                )
+            }
+            runFullSafSyncInternal(project, initialBinding)
+        }
+    }
+
+    fun toggleSafAutoMirror(enabled: Boolean) {
+        val existing = _uiState.value.safLinkedFolderState.binding ?: return
+        val updated = existing.copy(autoMirrorOnSave = enabled)
+        viewModelScope.launch(Dispatchers.IO) {
+            safLinkedFolderStore.saveBinding(updated)
+        }
+        _uiState.update {
+            it.copy(
+                safLinkedFolderState = it.safLinkedFolderState.copy(
+                    binding = updated,
+                    statusMessage = if (enabled) "Auto-Mirror enabled" else "Auto-Mirror paused",
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun syncSafLinkedFolderNow() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.safLinkedFolderState.binding ?: return
+        if (state.safLinkedFolderState.isSyncing) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    safLinkedFolderState = it.safLinkedFolderState.copy(
+                        isSyncing = true,
+                        errorMessage = null
+                    )
+                )
+            }
+            runFullSafSyncInternal(project, binding)
+        }
+    }
+
+    fun unlinkSafFolderForActiveProject() {
+        val project = _uiState.value.activeProject ?: return
+        val existing = _uiState.value.safLinkedFolderState.binding ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            safLinkedFolderStore.deleteBinding(project.id)
+            safLinkedFolderManager.releasePersistablePermissionIfUnused(
+                treeUriString = existing.treeUriString,
+                excludingProjectId = project.id
+            )
+        }
+        _uiState.update {
+            it.copy(
+                safLinkedFolderState = SafLinkedFolderUiState(
+                    binding = null,
+                    isSyncing = false,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            )
+        }
+        showMessage("Unlinked phone folder (files on phone are untouched)")
+    }
+
+    private suspend fun runFullSafSyncInternal(
+        project: WorkspaceProject,
+        binding: SafLinkedFolderBinding
+    ) {
+        val dirtyPaths = _uiState.value.dirtyTabPaths
+        val summary = safLinkedFolderManager.syncProjectBidirectional(
+            projectDir = File(project.rootPath),
+            projectDisplayName = project.name,
+            binding = binding,
+            dirtyTabPaths = dirtyPaths,
+            pullOnlyFromSaf = false
+        )
+        if (summary.errorMessage != null) {
+            _uiState.update {
+                it.copy(
+                    safLinkedFolderState = SafLinkedFolderUiState(
+                        binding = binding,
+                        isSyncing = false,
+                        statusMessage = null,
+                        errorMessage = summary.errorMessage
+                    )
+                )
+            }
+            showMessage(summary.errorMessage)
+            return
+        }
+
+        val updatedBinding = binding.copy(
+            lastSyncedAtMs = summary.syncedAtMs,
+            lastSyncedFileCount = summary.totalSyncedFileCount
+        )
+        withContext(Dispatchers.IO) {
+            safLinkedFolderStore.saveBinding(updatedBinding)
+        }
+        if (summary.pulledCount > 0) {
+            refreshCleanOpenTabsFromDisk()
+        }
+        val statusMsg = "Synced: ${summary.pushedCount} pushed, ${summary.pulledCount} pulled"
+        _uiState.update {
+            it.copy(
+                safLinkedFolderState = SafLinkedFolderUiState(
+                    binding = updatedBinding,
+                    isSyncing = false,
+                    statusMessage = statusMsg,
+                    errorMessage = null
+                )
+            )
+        }
+        showMessage("SAF Sync: $statusMsg")
+    }
+
+    private suspend fun pullSafUpdatesOnResume() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.safLinkedFolderState.binding ?: return
+        val summary = safLinkedFolderManager.syncProjectBidirectional(
+            projectDir = File(project.rootPath),
+            projectDisplayName = project.name,
+            binding = binding,
+            dirtyTabPaths = state.dirtyTabPaths,
+            pullOnlyFromSaf = true
+        )
+        if (summary.errorMessage == null && summary.pulledCount > 0) {
+            val updatedBinding = binding.copy(
+                lastSyncedAtMs = summary.syncedAtMs,
+                lastSyncedFileCount = summary.totalSyncedFileCount
+            )
+            withContext(Dispatchers.IO) {
+                safLinkedFolderStore.saveBinding(updatedBinding)
+            }
+            _uiState.update { s ->
+                if (s.activeProject?.id == project.id) {
+                    s.copy(
+                        safLinkedFolderState = s.safLinkedFolderState.copy(
+                            binding = updatedBinding,
+                            statusMessage = "Pulled ${summary.pulledCount} external change(s)"
+                        )
+                    )
+                } else s
+            }
+        }
+    }
+
+    private fun scheduleSafIncrementalMirrorPaths(relativePaths: Collection<String>) {
+        if (relativePaths.isEmpty()) return
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.safLinkedFolderState.binding ?: return
+        if (!binding.autoMirrorOnSave) return
+        val uniquePaths = relativePaths.distinct()
+        viewModelScope.launch(Dispatchers.IO) {
+            val projectDir = File(project.rootPath)
+            var mirroredAny = false
+            for (path in uniquePaths) {
+                val ok = safLinkedFolderManager.mirrorSingleFileToSaf(
+                    projectDir = projectDir,
+                    projectDisplayName = project.name,
+                    binding = binding,
+                    relativePath = path
+                )
+                if (ok) mirroredAny = true
+            }
+            if (mirroredAny) {
+                val updated = binding.copy(lastSyncedAtMs = System.currentTimeMillis())
+                safLinkedFolderStore.saveBinding(updated)
+                _uiState.update { s ->
+                    if (s.activeProject?.id == project.id && s.safLinkedFolderState.binding != null) {
+                        s.copy(
+                            safLinkedFolderState = s.safLinkedFolderState.copy(
+                                binding = updated
+                            )
+                        )
+                    } else s
+                }
+            }
+        }
+    }
+
+    private fun scheduleSafRenameOrReplace(oldRelativePath: String, newRelativePath: String) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.safLinkedFolderState.binding ?: return
+        if (!binding.autoMirrorOnSave) return
+        viewModelScope.launch(Dispatchers.IO) {
+            safLinkedFolderManager.deleteSingleEntryFromSaf(project.name, binding, oldRelativePath)
+            safLinkedFolderManager.mirrorSingleFileToSaf(
+                projectDir = File(project.rootPath),
+                projectDisplayName = project.name,
+                binding = binding,
+                relativePath = newRelativePath
+            )
+        }
+    }
+
+    private fun scheduleSafDeleteEntry(relativePath: String) {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.safLinkedFolderState.binding ?: return
+        if (!binding.autoMirrorOnSave) return
+        viewModelScope.launch(Dispatchers.IO) {
+            safLinkedFolderManager.deleteSingleEntryFromSaf(project.name, binding, relativePath)
         }
     }
 

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Workspaces
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -161,6 +162,8 @@ fun IdeTopBarAndTabs(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     lastAutoSavedLabel: String? = null,
+    isSafLinked: Boolean = false,
+    onOpenSafLinkedFolder: () -> Unit = {},
     guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     modifier: Modifier = Modifier
 ) {
@@ -507,6 +510,42 @@ fun IdeTopBarAndTabs(
                         .heightIn(max = 520.dp)
                         .testTag("top_bar_overflow_menu")
                 ) {
+                    // ── Item #1 (Top): Play-Protect-Clean Phone Folder Sync (SAF) ──
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = IdeUiStrings.text(IdeStrKey.MENU_PHONE_FOLDER_SYNC, guideLanguage),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isSafLinked) {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.SAF_SYNC_BADGE_LINKED, guideLanguage),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF10B981),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderCopy,
+                                contentDescription = null,
+                                tint = if (isSafLinked) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenSafLinkedFolder()
+                        },
+                        modifier = Modifier.testTag("overflow_item_saf_linked_folder")
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     // ── Group 1: Core Hubs & Appearance ──
                     DropdownMenuItem(
                         text = {

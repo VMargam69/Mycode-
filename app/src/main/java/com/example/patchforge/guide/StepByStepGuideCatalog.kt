@@ -1378,10 +1378,10 @@ object StepByStepGuideCatalog {
         ),
         GuideScreenId.SESSION_AND_FILES_ACCESS to ScreenGuide(
             screenId = GuideScreenId.SESSION_AND_FILES_ACCESS,
-            titleOdia = "ଅଟୋସେଭ୍, ସେସନ୍ ରିଷ୍ଟୋର୍ ଓ ଆଣ୍ଡ୍ରଏଡ୍ Files ସଂଯୋଗ",
-            titleEn = "Auto-Save, Session Restore & System Files Access (Open from)",
-            summaryOdia = "ଅଟୋସେଭ୍ ସମୟ (0.5s–5s) ସେଟ୍ କରନ୍ତୁ, କ୍ରାଶ୍-ସୁରକ୍ଷିତ ଟ୍ୟାବ୍ ଓ କର୍ସର୍ ଫେରାଇ ଆଣନ୍ତୁ, ଏବଂ Android Files ରୁ ସିଧା ୱାର୍କସ୍ପେସ୍ ଖୋଲନ୍ତୁ।",
-            summaryEn = "Configure idle/tab/app-switch Auto-Save, recover exact open tabs & cursor on restart, and browse CodeForge workspaces directly from Android System Files.",
+            titleOdia = "ଅଟୋସେଭ୍, ସେସନ୍ ରିଷ୍ଟୋର୍ ଓ ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)",
+            titleEn = "Auto-Save, Session Restore & Phone Folder Sync (SAF)",
+            summaryOdia = "ଅଟୋସେଭ୍ ସମୟ (0.5s–5s) ସେଟ୍ କରନ୍ତୁ, କ୍ରାଶ୍-ସୁରକ୍ଷିତ ଟ୍ୟାବ୍ ଓ କର୍ସର୍ ଫେରାଇ ଆଣନ୍ତୁ, ଏବଂ Documents/CodeForge ଫୋଲ୍ଡର୍ ସହ ଦୁଇ-ତରଫା ସିଙ୍କ୍ କରନ୍ତୁ।",
+            summaryEn = "Configure idle/tab/app-switch Auto-Save, recover exact open tabs & cursor on restart, and mirror projects directly with a Phone Folder (Documents/CodeForge) via Android SAF.",
             steps = listOf(
                 GuideStep(
                     1,
@@ -1399,10 +1399,10 @@ object StepByStepGuideCatalog {
                 ),
                 GuideStep(
                     3,
-                    "Android Files ('Open from'), MT Manager ଓ ZArchiver",
-                    "Access Workspaces in Android System Files ('Open from')",
-                    "Android Files, MT Manager ବା ZArchiver ରେ ବାମ ସାଇଡ୍‌ବାର୍ ('Open from') ଖୋଲି 'CodeForge IDE' ବାଛନ୍ତୁ। ଆପଣଙ୍କ GitHub ଟୋକେନ୍, PIN ଓ Keystore ସମ୍ପୂର୍ଣ୍ଣ ସୁରକ୍ଷିତ ଓ ଲୁଚା ରହିଥାଏ।",
-                    "Open Android's system Files app, MT Manager, or ZArchiver and select 'CodeForge IDE' in the 'Open from' sidebar to read, edit, rename, or delete workspace files while private tokens and keystores stay strictly isolated."
+                    "ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF — Documents/CodeForge)",
+                    "Phone Folder Sync (SAF Linked Folder)",
+                    "ଉପର ⋮ ମେନୁ କିମ୍ବା ଡ୍ରୟର୍ ⋮ ମେନୁର ପ୍ରଥମ ଆଇଟମ୍ 'ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)' ଖୋଲି Documents/CodeForge ବାଛନ୍ତୁ। Android Files, ZArchiver, MT Manager ଓ PC USB ରୁ ସିଧା ଫାଇଲ୍ ଦେଖି ଏଡିଟ୍ କରିହେବ ଏବଂ ଆପଣଙ୍କ ଟୋକେନ୍ ଓ Keystore ସମ୍ପୂର୍ଣ୍ଣ ସୁରକ୍ଷିତ ରହିବ।",
+                    "Tap 'Phone Folder Sync (SAF)' at the very top of the top bar ⋮ menu or Explorer drawer ⋮ menu and pick Documents/CodeForge. Edits auto-mirror on save and sync back cleanly on resume while private tokens and keystores stay strictly isolated."
                 )
             )
         )

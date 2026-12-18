@@ -98,6 +98,7 @@ import com.example.patchforge.ui.components.QuickSymbolCustomizerSheet
 import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.RemoteServerSheet
 import com.example.patchforge.ui.components.RunningProcessesSheet
+import com.example.patchforge.ui.components.SafLinkedFolderDialog
 import com.example.patchforge.ui.components.SelectionUtilitySheet
 import com.example.patchforge.ui.components.SettingsHubSheet
 import com.example.patchforge.ui.components.SplashStudioSheet
@@ -146,6 +147,7 @@ fun PatchForgeIdeScreen(
     var quickCreateFilePath by remember { mutableStateOf("") }
     var pendingCloseTerminalTabPath by remember { mutableStateOf<String?>(null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showSafLinkedFolderDialog by remember { mutableStateOf(false) }
 
     BackHandler(
         enabled = state.ideSettings.confirmBeforeExit &&
@@ -414,6 +416,17 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    // Stage 21.3: Play-Protect-Clean SAF Linked Folder picker (Documents/CodeForge)
+    val linkSafFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            val hint = treeUri.lastPathSegment?.substringAfterLast(':')?.trim('/')
+                ?.takeIf { it.isNotBlank() }
+            viewModel.linkSafFolderForActiveProject(treeUri, hint)
+        }
+    }
+
     var isFileTreeHorizontallyScrolled by remember { mutableStateOf(false) }
     LaunchedEffect(drawerState.isOpen, state.selectedDrawerRailTab) {
         if (!drawerState.isOpen || state.selectedDrawerRailTab != DrawerRailTab.FILES) {
@@ -519,6 +532,11 @@ fun PatchForgeIdeScreen(
                 onTreeHorizontalScrolledChanged = { scrolled ->
                     isFileTreeHorizontallyScrolled = scrolled
                 },
+                isSafLinked = state.safLinkedFolderState.binding != null,
+                onOpenSafLinkedFolder = {
+                    scope.launch { drawerState.close() }
+                    showSafLinkedFolderDialog = true
+                },
                 guideLanguage = state.guideLanguage
             )
         }
@@ -593,6 +611,8 @@ fun PatchForgeIdeScreen(
                     }
                 },
                 lastAutoSavedLabel = state.lastAutoSavedLabel,
+                isSafLinked = state.safLinkedFolderState.binding != null,
+                onOpenSafLinkedFolder = { showSafLinkedFolderDialog = true },
                 guideLanguage = state.guideLanguage
             )
 
@@ -1675,7 +1695,10 @@ fun PatchForgeIdeScreen(
         onConfirmExitApp = {
             showExitConfirmDialog = false
             (context as? Activity)?.finish()
-        }
+        },
+        showSafLinkedFolderDialog = showSafLinkedFolderDialog,
+        onLaunchSafFolderPicker = { linkSafFolderLauncher.launch(null) },
+        onDismissSafLinkedFolderDialog = { showSafLinkedFolderDialog = false }
     )
     }
 }
@@ -1841,9 +1864,25 @@ private fun IdeAuxiliaryOverlaysHost(
     onConfirmCloseTerminal: (String) -> Unit,
     showExitConfirmDialog: Boolean,
     onDismissExitConfirm: () -> Unit,
-    onConfirmExitApp: () -> Unit
+    onConfirmExitApp: () -> Unit,
+    showSafLinkedFolderDialog: Boolean,
+    onLaunchSafFolderPicker: () -> Unit,
+    onDismissSafLinkedFolderDialog: () -> Unit
 ) {
     val lang = state.guideLanguage
+
+    if (showSafLinkedFolderDialog) {
+        SafLinkedFolderDialog(
+            projectName = state.activeProject?.name ?: "CodeForge Workspace",
+            uiState = state.safLinkedFolderState,
+            guideLanguage = lang,
+            onLinkOrChangeFolder = onLaunchSafFolderPicker,
+            onToggleAutoMirror = viewModel::toggleSafAutoMirror,
+            onSyncNow = viewModel::syncSafLinkedFolderNow,
+            onUnlink = viewModel::unlinkSafFolderForActiveProject,
+            onDismiss = onDismissSafLinkedFolderDialog
+        )
+    }
 
     // Stage 16.1 Fix 6: Confirm Before Closing Running Shell Dialog
     pendingCloseTerminalTabPath?.let { targetPath ->

@@ -371,12 +371,70 @@ enum class IdeStrKey(
         "ଶେଷ ପ୍ରୋଜେକ୍ଟ, ଖୋଲା ଟ୍ୟାବ୍, କର୍ସର୍ ଓ ଅସେଭ୍ ଡ୍ରାଫ୍ଟ ଆପେ ଖୋଲିବ"
     ),
     SETTINGS_SYSTEM_FILES_TITLE(
-        "Android System Files Integration",
-        "ଆଣ୍ଡ୍ରଏଡ୍ Files ଆପ୍ ସଂଯୋଗ"
+        "Phone Folder Sync (SAF)",
+        "ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)"
     ),
     SETTINGS_SYSTEM_FILES_SUB(
-        "Edit CodeForge workspaces directly from Android Files ('Open from'), MT Manager, or ZArchiver",
-        "Android Files ('Open from'), MT Manager ବା ZArchiver ରୁ ସିଧା ପ୍ରୋଜେକ୍ଟ ଫାଇଲ୍ ଖୋଲନ୍ତୁ"
+        "Link Documents/CodeForge via SAF for ZArchiver, MT Manager, Files, and PC USB access",
+        "ZArchiver, MT Manager, Files ଓ PC USB ପାଇଁ Documents/CodeForge ଲିଙ୍କ୍ କରନ୍ତୁ"
+    ),
+
+    // ── Stage 21.3 Play-Protect-Clean SAF Linked Folder Sync ──
+    MENU_PHONE_FOLDER_SYNC(
+        "Phone Folder Sync (SAF)",
+        "ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)"
+    ),
+    SAF_SYNC_BADGE_LINKED(
+        "Linked • Auto-Mirror",
+        "ଲିଙ୍କ୍ ଅଛି • ଅଟୋ-ମିରର୍"
+    ),
+    SAF_DIALOG_TITLE(
+        "Phone Folder Sync (SAF)",
+        "ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)"
+    ),
+    SAF_DIALOG_EXPLANATION(
+        "Pick a folder such as Documents/CodeForge so Android Files, ZArchiver, MT Manager, or PC USB can open and edit your project directly. Tokens and keystores stay private.",
+        "Documents/CodeForge ଭଳି ଏକ ଫୋଲ୍ଡର୍ ବାଛନ୍ତୁ, ଯାହାଦ୍ୱାରା Android Files, ZArchiver, MT Manager ବା PC USB ରୁ ସିଧା ପ୍ରୋଜେକ୍ଟ ଫାଇଲ୍ ଖୋଲି ଏଡିଟ୍ କରିହେବ। ଟୋକେନ୍ ଓ Keystore ସମ୍ପୂର୍ଣ୍ଣ ସୁରକ୍ଷିତ ରହିବ।"
+    ),
+    SAF_STATUS_LINKED(
+        "Linked",
+        "ଲିଙ୍କ୍ ଅଛି"
+    ),
+    SAF_STATUS_NOT_LINKED(
+        "Not linked yet",
+        "ଏପର୍ଯ୍ୟନ୍ତ ଲିଙ୍କ୍ ହୋଇନାହିଁ"
+    ),
+    SAF_AUTO_MIRROR_TITLE(
+        "Auto-Mirror on Save",
+        "ସେଭ୍ କଲେ ଅଟୋ-ମିରର୍"
+    ),
+    SAF_AUTO_MIRROR_SUB(
+        "Mirror saved edits, AI patches, and new files automatically to your linked folder",
+        "ସେଭ୍, AI ପ୍ୟାଚ୍ ଓ ନୂଆ ଫାଇଲ୍ ଆପେ ଲିଙ୍କ୍ ଫୋଲ୍ଡର୍‌ରେ ସେଭ୍ ହେବ"
+    ),
+    SAF_LINK_FOLDER_BTN(
+        "Link Phone Folder",
+        "ଫୋନ୍ ଫୋଲ୍ଡର୍ ଲିଙ୍କ୍ କରନ୍ତୁ"
+    ),
+    SAF_CHANGE_FOLDER_BTN(
+        "Change Folder",
+        "ଫୋଲ୍ଡର୍ ବଦଳାନ୍ତୁ"
+    ),
+    SAF_SYNC_NOW_BTN(
+        "Sync Now (Push & Pull)",
+        "ଏବେ ସିଙ୍କ୍ କରନ୍ତୁ (Push & Pull)"
+    ),
+    SAF_SYNCING_LABEL(
+        "Syncing with phone folder…",
+        "ଫୋନ୍ ଫୋଲ୍ଡର୍ ସହ ସିଙ୍କ୍ ହେଉଛି…"
+    ),
+    SAF_UNLINK_BTN(
+        "Unlink Folder",
+        "ଲିଙ୍କ୍ ହଟାନ୍ତୁ"
+    ),
+    SAF_UNLINK_HINT(
+        "Unlinking stops sync only — files inside Documents/CodeForge are never deleted.",
+        "ଲିଙ୍କ୍ ହଟାଇଲେ କେବଳ ସିଙ୍କ୍ ବନ୍ଦ ହେବ — Documents/CodeForge ର ଫାଇଲ୍ ଡିଲିଟ୍ ହେବ ନାହିଁ।"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {
