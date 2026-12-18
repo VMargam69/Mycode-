@@ -259,11 +259,18 @@ fun PatchForgeIdeScreen(
         }
     }
 
+    var pendingExportProjectId by remember { mutableStateOf<String?>(null) }
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { destUri: Uri? ->
+        val targetProjectId = pendingExportProjectId
+        pendingExportProjectId = null
         if (destUri != null) {
-            viewModel.exportActiveProjectToZip(destUri)
+            if (targetProjectId != null) {
+                viewModel.exportProjectToZipById(targetProjectId, destUri)
+            } else {
+                viewModel.exportActiveProjectToZip(destUri)
+            }
         }
     }
 
@@ -750,6 +757,24 @@ fun PatchForgeIdeScreen(
                             onClearAllRecentProjects = viewModel::clearAllRecentProjects,
                             onOpenThemeStudio = { viewModel.openSheet(ActiveModalSheet.THEME_STUDIO) },
                             onOpenToolsHub = { viewModel.openSheet(ActiveModalSheet.TOOLS_HUB) },
+                            projectHubCards = state.projectHubCards,
+                            activeProjectId = state.activeProject?.id,
+                            onNewProjectWizard = { viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD) },
+                            onImportFolderTree = { importFolderLauncher.launch(null) },
+                            onOpenWorkspaceProject = { project ->
+                                viewModel.loadProject(project, openDefaultFile = true)
+                            },
+                            onTogglePinProject = viewModel::togglePinProject,
+                            onRenameWorkspaceProject = viewModel::renameWorkspaceProject,
+                            onExportProjectZip = { project ->
+                                pendingExportProjectId = project.id
+                                val safeBase = project.name
+                                    .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                    .trim('_')
+                                    .ifBlank { "project" }
+                                exportZipLauncher.launch("${safeBase}_export.zip")
+                            },
+                            onDeleteWorkspaceProject = viewModel::deleteWorkspaceProject,
                             modifier = Modifier.fillMaxSize()
                         )
                     }

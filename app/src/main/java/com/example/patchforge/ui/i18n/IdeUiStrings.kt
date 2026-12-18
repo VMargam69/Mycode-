@@ -435,6 +435,92 @@ enum class IdeStrKey(
     SAF_UNLINK_HINT(
         "Unlinking stops sync only — files inside Documents/CodeForge are never deleted.",
         "ଲିଙ୍କ୍ ହଟାଇଲେ କେବଳ ସିଙ୍କ୍ ବନ୍ଦ ହେବ — Documents/CodeForge ର ଫାଇଲ୍ ଡିଲିଟ୍ ହେବ ନାହିଁ।"
+    ),
+
+    // ── Stage 21.4 Home Page Multi-Project Hub & External Open with ──
+    HOME_MY_PROJECTS(
+        "My Projects",
+        "ମୋ ପ୍ରୋଜେକ୍ଟଗୁଡ଼ିକ"
+    ),
+    HOME_NEW_PROJECT_SHORT(
+        "+ New",
+        "+ ନୂଆ"
+    ),
+    HOME_IMPORT_ZIP_SHORT(
+        "Import ZIP",
+        "ZIP ଆଣନ୍ତୁ"
+    ),
+    HOME_OPEN_FOLDER_SHORT(
+        "Open Folder",
+        "ଫୋଲ୍ଡର୍ ଖୋଲନ୍ତୁ"
+    ),
+    HOME_SEARCH_PROJECTS_HINT(
+        "Search projects…",
+        "ପ୍ରୋଜେକ୍ଟ ଖୋଜନ୍ତୁ…"
+    ),
+    HOME_NO_PROJECTS_YET(
+        "No projects yet. Tap + New or Import ZIP to start.",
+        "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ପ୍ରୋଜେକ୍ଟ ନାହିଁ। + ନୂଆ କିମ୍ବା ZIP ଆଣନ୍ତୁ ଟ୍ୟାପ୍ କରନ୍ତୁ।"
+    ),
+    HOME_NO_PROJECTS_MATCH(
+        "No projects match your search.",
+        "ଆପଣଙ୍କ ସର୍ଚ୍ଚ ସହ କୌଣସି ପ୍ରୋଜେକ୍ଟ ମିଳୁନାହିଁ।"
+    ),
+    PROJECT_ACTION_OPEN(
+        "Open Project",
+        "ପ୍ରୋଜେକ୍ଟ ଖୋଲନ୍ତୁ"
+    ),
+    PROJECT_ACTION_PIN(
+        "Pin",
+        "ପିନ୍ କରନ୍ତୁ"
+    ),
+    PROJECT_ACTION_UNPIN(
+        "Unpin",
+        "ଅନ୍‌ପିନ୍ କରନ୍ତୁ"
+    ),
+    PROJECT_ACTION_RENAME(
+        "Rename Project",
+        "ପ୍ରୋଜେକ୍ଟ ନାମ ବଦଳାନ୍ତୁ"
+    ),
+    PROJECT_ACTION_EXPORT_ZIP(
+        "Export ZIP",
+        "ZIP ଏକ୍ସପୋର୍ଟ"
+    ),
+    PROJECT_ACTION_DELETE(
+        "Delete Project",
+        "ପ୍ରୋଜେକ୍ଟ ଡିଲିଟ୍ କରନ୍ତୁ"
+    ),
+    PROJECT_RENAME_LABEL(
+        "Project Name",
+        "ପ୍ରୋଜେକ୍ଟ ନାମ"
+    ),
+    PROJECT_RENAME_INVALID(
+        "Enter a valid name (no slashes, max 64 chars).",
+        "ସଠିକ୍ ନାମ ଦିଅନ୍ତୁ (slash ବିନା, ସର୍ବାଧିକ 64 ଅକ୍ଷର)।"
+    ),
+    PROJECT_DELETE_CONFIRM_BODY(
+        "Local workspace files will be permanently removed. Files mirrored inside Documents/CodeForge (SAF) will stay untouched.",
+        "ଲୋକାଲ୍ ୱାର୍କସ୍ପେସ୍ ଫାଇଲ୍ ସ୍ଥାୟୀ ଭାବରେ ଡିଲିଟ୍ ହେବ। Documents/CodeForge (SAF) ରେ ଥିବା ଫାଇଲ୍ ସୁରକ୍ଷିତ ରହିବ।"
+    ),
+    PROJECT_BADGE_GITHUB(
+        "GitHub",
+        "GitHub ସିଙ୍କ୍"
+    ),
+    PROJECT_BADGE_SAF(
+        "SAF",
+        "SAF ଫୋଲ୍ଡର୍"
+    ),
+    OPEN_WITH_UNSUPPORTED(
+        "This file type is not supported for code editing or ZIP import.",
+        "ଏହି ଫାଇଲ୍ ପ୍ରକାର କୋଡ୍ ଏଡିଟ୍ କିମ୍ବା ZIP ଇମ୍ପୋର୍ଟ ପାଇଁ ସମର୍ଥିତ ନୁହେଁ।"
+    ),
+    OPEN_WITH_TOO_LARGE(
+        "File is larger than 5 MB limit for Quick Open.",
+        "Quick Open ପାଇଁ ଫାଇଲ୍ ସୀମା 5 MB ରୁ ଅଧିକ।"
+    ),
+    OPEN_WITH_IMPORTING_ZIP(
+        "Importing ZIP project from external app…",
+        "ବାହାର ଆପ୍‌ରୁ ZIP ପ୍ରୋଜେକ୍ଟ ଇମ୍ପୋର୍ଟ ହେଉଛି…"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

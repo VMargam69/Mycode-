@@ -1,9 +1,11 @@
 package com.example.patchforge.ui.state
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Process
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.patchforge.autopilot.AuditSeverity
@@ -99,6 +101,8 @@ import com.example.patchforge.settings.IdeSettingsSnapshot
 import com.example.patchforge.session.SessionTabSnapshot
 import com.example.patchforge.session.WorkspaceSessionSnapshot
 import com.example.patchforge.session.WorkspaceSessionStore
+import com.example.patchforge.storage.ExternalOpenIntentRouter
+import com.example.patchforge.storage.ExternalOpenKind
 import com.example.patchforge.storage.SafLinkedFolderBinding
 import com.example.patchforge.storage.SafLinkedFolderBindingStore
 import com.example.patchforge.storage.SafLinkedFolderManager
@@ -175,6 +179,9 @@ import com.example.patchforge.workspace.CodeLanguage
 import com.example.patchforge.workspace.EditorTabKind
 import com.example.patchforge.workspace.FileTreeFlattener
 import com.example.patchforge.workspace.OpenEditorTab
+import com.example.patchforge.workspace.ProjectCardMeta
+import com.example.patchforge.workspace.ProjectHubHelper
+import com.example.patchforge.workspace.ProjectHubStore
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentFilesManager
 import com.example.patchforge.workspace.RecentProjectEntry
@@ -223,6 +230,9 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val syncBindingStore = GitHubSyncBindingStore(File(application.filesDir, "sync_bindings"))
     private val safLinkedFolderStore = SafLinkedFolderBindingStore(File(application.filesDir, "saf_links"))
     private val safLinkedFolderManager = SafLinkedFolderManager(application, safLinkedFolderStore)
+    private val projectHubStore = ProjectHubStore(application.filesDir)
+    private var pendingExternalOpenIntent: Intent? = null
+    private var lastHandledExternalIntentKey: String? = null
     private val networkMonitor = NetworkStatusMonitor(application)
     private val prefsStore = LocalPreferencesStore(application)
     private val githubTokenStore = SecureTokenStore(application)
@@ -546,6 +556,12 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 isSessionRestoredOrInitialized = true
                 scheduleSessionPersist(immediate = false)
             }
+            refreshProjectHubCards(allProjects)
+            val queued = pendingExternalOpenIntent
+            if (queued != null) {
+                pendingExternalOpenIntent = null
+                processExternalOpenIntentInternal(queued)
+            }
         }
     }
 
@@ -556,6 +572,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             ?.sortedBy { it.name.lowercase() }
             ?: emptyList()
 
+        val displayNames = projectHubStore.loadDisplayNames()
         dirs.map { dir ->
             val paths = ZipWorkspaceManager.listAllRelativeFilePaths(dir)
             val gradlePath = GradleReleaseHelper.findAppGradlePath(paths)
@@ -570,7 +587,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             }
             WorkspaceProject(
                 id = dir.name,
-                name = dir.name.replace('_', ' '),
+                name = displayNames[dir.name]?.takeIf { it.isNotBlank() } ?: dir.name.replace('_', ' '),
                 rootPath = dir.absolutePath,
                 initialApplicationId = initialAppIds[dir.name],
                 fileCount = paths.size
@@ -645,6 +662,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         refreshDirectBuildEligibility()
         loadGitHubSyncBindingForActiveProject()
         loadSafLinkedFolderBindingForActiveProject()
+        refreshProjectHubCards(projects)
         _uiState.update { it.copy(performanceAuditState = PerformanceAuditUiState()) }
 
         if (openDefaultFile) {
@@ -8038,6 +8056,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             showMessage("Connected ${newBinding.fullName} ($cleanBranch)")
+            refreshProjectHubCards()
             if (_uiState.value.isOnline) {
                 checkGitHubSyncStatus()
             }
@@ -8086,6 +8105,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 showMessage("Created private repo ${repoItem.fullName}")
+                refreshProjectHubCards()
                 checkGitHubSyncStatus()
             }.onFailure { err ->
                 _uiState.update {
@@ -8110,6 +8130,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             withContext(Dispatchers.IO) { syncBindingStore.delete(project.id) }
             _uiState.update { it.copy(githubSyncState = GitHubSyncUiState(status = GitHubSyncStatus.DISCONNECTED)) }
             showMessage("Disconnected GitHub repository from this workspace (GitHub repo untouched)")
+            refreshProjectHubCards()
         }
     }
 
@@ -8776,6 +8797,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             runFullSafSyncInternal(project, initialBinding)
+            refreshProjectHubCards()
         }
     }
 
@@ -8835,6 +8857,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         showMessage("Unlinked phone folder (files on phone are untouched)")
+        refreshProjectHubCards()
     }
 
     private suspend fun runFullSafSyncInternal(
@@ -8978,6 +9001,313 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         if (!binding.autoMirrorOnSave) return
         viewModelScope.launch(Dispatchers.IO) {
             safLinkedFolderManager.deleteSingleEntryFromSaf(project.name, binding, relativePath)
+        }
+    }
+
+    // ============================================================================================
+    // Stage 21.4: Home Page Multi-Project Hub & External Open with / Share Intent Handling
+    // ============================================================================================
+
+    fun refreshProjectHubCards(knownProjects: List<WorkspaceProject>? = null) {
+        viewModelScope.launch {
+            val baseProjects = knownProjects ?: scanWorkspaces()
+            val activeId = _uiState.value.activeProject?.id
+            val cards = withContext(Dispatchers.IO) {
+                val pinned = projectHubStore.loadPinnedIds()
+                val safIds = safLinkedFolderStore.listAllBindings().mapTo(HashSet()) { it.projectId }
+                val rawCards = baseProjects.map { proj ->
+                    val rootDir = File(proj.rootPath)
+                    val isGhLinked = syncBindingStore.load(proj.id)?.isConnected == true
+                    ProjectCardMeta(
+                        project = proj,
+                        fileCount = proj.fileCount,
+                        lastModifiedMs = ProjectHubHelper.computeProjectLastModifiedMs(rootDir),
+                        projectTypeBadge = ProjectHubHelper.detectProjectTypeBadge(rootDir),
+                        isPinned = proj.id in pinned,
+                        isGitHubLinked = isGhLinked,
+                        isSafLinked = proj.id in safIds
+                    )
+                }
+                ProjectHubHelper.filterAndSortProjects(rawCards, query = "", activeProjectId = activeId)
+            }
+            _uiState.update { state ->
+                val updatedActive = state.activeProject?.let { act ->
+                    baseProjects.firstOrNull { it.id == act.id } ?: act
+                }
+                state.copy(
+                    projects = baseProjects,
+                    activeProject = updatedActive,
+                    projectHubCards = cards
+                )
+            }
+        }
+    }
+
+    fun togglePinProject(projectId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                projectHubStore.togglePinned(projectId)
+            }
+            refreshProjectHubCards(_uiState.value.projects.takeIf { it.isNotEmpty() })
+        }
+    }
+
+    fun renameWorkspaceProject(projectId: String, rawNewName: String) {
+        val sanitized = ProjectHubHelper.sanitizeProjectRename(rawNewName)
+        if (sanitized == null) {
+            showMessage(IdeUiStrings.text(IdeStrKey.PROJECT_RENAME_INVALID, _uiState.value.guideLanguage))
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                projectHubStore.saveDisplayName(projectId, sanitized)
+            }
+            val updatedRecents = _uiState.value.persistedRecentProjects.map { entry ->
+                if (entry.projectId == projectId) entry.copy(projectName = sanitized) else entry
+            }
+            _uiState.update { state ->
+                val updatedList = state.projects.map { proj ->
+                    if (proj.id == projectId) proj.copy(name = sanitized) else proj
+                }
+                val updatedActive = if (state.activeProject?.id == projectId) {
+                    state.activeProject.copy(name = sanitized)
+                } else {
+                    state.activeProject
+                }
+                state.copy(
+                    projects = updatedList,
+                    activeProject = updatedActive,
+                    persistedRecentProjects = updatedRecents
+                )
+            }
+            prefsStore.setRecentProjectsJson(RecentFilesManager.serializeProjectsToJson(updatedRecents))
+            refreshProjectHubCards()
+            showMessage("Renamed project to '$sanitized'")
+        }
+    }
+
+    fun deleteWorkspaceProject(projectId: String) {
+        viewModelScope.launch {
+            val target = _uiState.value.projects.firstOrNull { it.id == projectId }
+                ?: scanWorkspaces().firstOrNull { it.id == projectId }
+                ?: return@launch
+            val wasActive = _uiState.value.activeProject?.id == projectId
+
+            val deletedOk = withContext(Dispatchers.IO) {
+                val canonicalWorkspaces = runCatching { workspacesRoot.canonicalFile }.getOrNull()
+                    ?: return@withContext false
+                val canonicalTarget = runCatching { File(target.rootPath).canonicalFile }.getOrNull()
+                    ?: return@withContext false
+                val wsPrefix = canonicalWorkspaces.path.let { p ->
+                    if (p.endsWith(File.separator)) p else p + File.separator
+                }
+                // Strictly confine deletion inside filesDir/workspaces/ (never touches Documents/CodeForge SAF mirror!)
+                if (!canonicalTarget.path.startsWith(wsPrefix)) {
+                    return@withContext false
+                }
+                val existingSaf = safLinkedFolderStore.loadBinding(projectId)
+                safLinkedFolderStore.deleteBinding(projectId)
+                if (existingSaf != null) {
+                    safLinkedFolderManager.releasePersistablePermissionIfUnused(
+                        treeUriString = existingSaf.treeUriString,
+                        excludingProjectId = projectId
+                    )
+                }
+                syncBindingStore.delete(projectId)
+                projectHubStore.removeProjectMetadata(projectId)
+                runCatching { File(undoCacheRoot, projectId).deleteRecursively() }
+                runCatching { canonicalTarget.deleteRecursively() }.getOrDefault(false)
+            }
+
+            if (!deletedOk) {
+                showMessage("Could not delete project '${target.name}'.")
+                return@launch
+            }
+
+            val updatedRecentProjects = RecentFilesManager.removeRecentProject(
+                _uiState.value.persistedRecentProjects,
+                projectId
+            )
+            val updatedRecentFiles = _uiState.value.persistedRecentFiles.filterNot { it.projectId == projectId }
+            _uiState.update {
+                it.copy(
+                    persistedRecentProjects = updatedRecentProjects,
+                    persistedRecentFiles = updatedRecentFiles
+                )
+            }
+            prefsStore.setRecentProjectsJson(RecentFilesManager.serializeProjectsToJson(updatedRecentProjects))
+            prefsStore.setRecentFilesJson(RecentFilesManager.serializeToJson(updatedRecentFiles))
+
+            val remaining = scanWorkspaces()
+            if (wasActive) {
+                val nextProject = remaining.firstOrNull()
+                if (nextProject != null) {
+                    loadProjectInternal(nextProject, openDefaultFile = false)
+                    openWelcomeTab()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            activeProject = null,
+                            projects = emptyList(),
+                            projectHubCards = emptyList(),
+                            fileTree = emptyList(),
+                            flatFileNodes = emptyList(),
+                            allRelativeFilePaths = emptyList(),
+                            openTabs = emptyList(),
+                            activeTabPath = null,
+                            safLinkedFolderState = SafLinkedFolderUiState(),
+                            githubSyncState = GitHubSyncUiState()
+                        )
+                    }
+                    openWelcomeTab()
+                }
+                scheduleSessionPersist(immediate = true)
+            } else {
+                refreshProjectHubCards(remaining)
+            }
+            showMessage("Deleted '${target.name}' (SAF phone folder mirror kept safe)")
+        }
+    }
+
+    fun exportProjectToZipById(projectId: String, destUri: Uri) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val target = state.projects.firstOrNull { it.id == projectId }
+                ?: scanWorkspaces().firstOrNull { it.id == projectId }
+                ?: return@launch
+            if (state.activeProject?.id == projectId) {
+                saveAllDirtyTabsInternal()
+            }
+            val result = runCatching {
+                ZipWorkspaceManager.exportZipToUri(getApplication(), File(target.rootPath), destUri)
+            }
+            result.onSuccess { count ->
+                showMessage("Exported '${target.name}' ($count files) to ZIP")
+            }.onFailure { err ->
+                showMessage("Export failed: ${err.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun handleExternalOpenIntent(intent: Intent) {
+        val uri = ExternalOpenIntentRouter.extractIncomingUri(intent) ?: return
+        val intentKey = "${intent.action}|$uri|${intent.type.orEmpty()}"
+        if (intentKey == lastHandledExternalIntentKey) return
+        lastHandledExternalIntentKey = intentKey
+
+        if (!isSessionRestoredOrInitialized) {
+            pendingExternalOpenIntent = intent
+            return
+        }
+        viewModelScope.launch {
+            processExternalOpenIntentInternal(intent)
+        }
+    }
+
+    private suspend fun processExternalOpenIntentInternal(intent: Intent) {
+        val uri = ExternalOpenIntentRouter.extractIncomingUri(intent) ?: return
+        val app = getApplication<Application>()
+        val rawDisplayName = withContext(Dispatchers.IO) {
+            runCatching {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+        }
+        val mimeType = intent.type ?: runCatching { app.contentResolver.getType(uri) }.getOrNull()
+        val headerBytes = withContext(Dispatchers.IO) {
+            runCatching {
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    val buf = ByteArray(1024)
+                    val read = input.read(buf)
+                    if (read > 0) buf.copyOf(read) else ByteArray(0)
+                } ?: ByteArray(0)
+            }.getOrDefault(ByteArray(0))
+        }
+
+        val kind = ExternalOpenIntentRouter.classifyIncomingFile(rawDisplayName, mimeType, headerBytes)
+        val lang = _uiState.value.guideLanguage
+        when (kind) {
+            ExternalOpenKind.ZIP_ARCHIVE -> {
+                val safeZipName = ExternalOpenIntentRouter.sanitizeIncomingFileName(
+                    rawDisplayName,
+                    fallbackName = "imported_project.zip"
+                )
+                showMessage(IdeUiStrings.text(IdeStrKey.OPEN_WITH_IMPORTING_ZIP, lang))
+                importProjectFromZip(uri, safeZipName)
+            }
+            ExternalOpenKind.TEXT_OR_CODE_FILE -> {
+                val contentBytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        app.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16_384)
+                            var total = 0L
+                            var r = input.read(buf)
+                            while (r != -1) {
+                                total += r
+                                if (total > ExternalOpenIntentRouter.MAX_OPEN_TEXT_FILE_BYTES) {
+                                    return@use null
+                                }
+                                out.write(buf, 0, r)
+                                r = input.read(buf)
+                            }
+                            out.toByteArray()
+                        }
+                    }.getOrNull()
+                }
+                if (contentBytes == null) {
+                    showMessage(IdeUiStrings.text(IdeStrKey.OPEN_WITH_TOO_LARGE, lang))
+                    return
+                }
+                val text = String(contentBytes, StandardCharsets.UTF_8)
+                var targetProject = _uiState.value.activeProject
+                if (targetProject == null) {
+                    val quickDir = File(workspacesRoot, "Quick_Open")
+                    withContext(Dispatchers.IO) { quickDir.mkdirs() }
+                    val refreshed = scanWorkspaces()
+                    targetProject = refreshed.firstOrNull { it.rootPath == quickDir.absolutePath }
+                        ?: WorkspaceProject(
+                            id = quickDir.name,
+                            name = "Quick Open",
+                            rootPath = quickDir.absolutePath,
+                            initialApplicationId = null,
+                            fileCount = 0
+                        )
+                    loadProjectInternal(targetProject, openDefaultFile = false)
+                }
+                val rootDir = File(targetProject.rootPath)
+                val safeName = withContext(Dispatchers.IO) {
+                    ExternalOpenIntentRouter.resolveNonCollidingFileName(
+                        rootDir,
+                        ExternalOpenIntentRouter.sanitizeIncomingFileName(rawDisplayName, "opened_file.txt")
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    val destFile = File(rootDir, safeName)
+                    destFile.parentFile?.mkdirs()
+                    destFile.writeText(text, StandardCharsets.UTF_8)
+                }
+                val updatedTree = withContext(Dispatchers.IO) { ZipWorkspaceManager.scanFileTree(rootDir) }
+                val updatedPaths = withContext(Dispatchers.IO) { ZipWorkspaceManager.listAllRelativeFilePaths(rootDir) }
+                val flat = withContext(Dispatchers.Default) {
+                    FileTreeFlattener.flatten(updatedTree, _uiState.value.expandedFolders)
+                }
+                _uiState.update {
+                    it.copy(
+                        fileTree = updatedTree,
+                        allRelativeFilePaths = updatedPaths,
+                        flatFileNodes = flat
+                    )
+                }
+                scheduleSafIncrementalMirrorPaths(listOf(safeName))
+                openFile(safeName)
+                refreshProjectHubCards()
+                showMessage("Opened '$safeName' from external app")
+            }
+            ExternalOpenKind.UNSUPPORTED_BINARY -> {
+                showMessage(IdeUiStrings.text(IdeStrKey.OPEN_WITH_UNSUPPORTED, lang))
+            }
         }
     }
 

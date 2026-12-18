@@ -56,6 +56,7 @@ import com.example.patchforge.workflows.InstalledWorkflowPack
 import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
+import com.example.patchforge.workspace.ProjectCardMeta
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentProjectEntry
 import com.example.patchforge.workspace.WorkspaceProject
@@ -247,7 +248,10 @@ data class PatchForgeUiState(
     val lastAutoSavedLabel: String? = null,
 
     // Stage 21.3: Play-Protect-Clean SAF Linked Folder Sync
-    val safLinkedFolderState: SafLinkedFolderUiState = SafLinkedFolderUiState()
+    val safLinkedFolderState: SafLinkedFolderUiState = SafLinkedFolderUiState(),
+
+    // Stage 21.4: Home Page Multi-Project Hub
+    val projectHubCards: List<ProjectCardMeta> = emptyList()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

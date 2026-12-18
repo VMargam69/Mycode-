@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,27 +23,40 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,8 +83,11 @@ import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.ui.i18n.IdeStrKey
 import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workspace.CodeLanguage
+import com.example.patchforge.workspace.ProjectCardMeta
+import com.example.patchforge.workspace.ProjectHubHelper
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentProjectEntry
+import com.example.patchforge.workspace.WorkspaceProject
 
 /**
  * Stage 16 Dynamic-Themed Welcome Home Screen (`MaterialTheme.colorScheme` compliant across all 7 themes).
@@ -78,6 +97,7 @@ import com.example.patchforge.workspace.RecentProjectEntry
  * - Configure (Settings Hub, 3-Tab Theme Studio, Explore Plugins, GitHub Account & App Lock)
  * - Learn (37 Bilingual Odia/English Guides & About CodeForge IDE)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeTabScreen(
     activeProjectName: String,
@@ -114,10 +134,31 @@ fun WelcomeTabScreen(
     onClearAllRecentProjects: () -> Unit = {},
     onOpenToolsHub: () -> Unit = onOpenAutopilot,
     onOpenThemeStudio: () -> Unit = {},
+    projectHubCards: List<ProjectCardMeta> = emptyList(),
+    activeProjectId: String? = null,
+    onNewProjectWizard: () -> Unit = onImportProjectFolderOrZip,
+    onImportFolderTree: () -> Unit = onImportProjectFolderOrZip,
+    onOpenWorkspaceProject: (WorkspaceProject) -> Unit = {},
+    onTogglePinProject: (String) -> Unit = {},
+    onRenameWorkspaceProject: (String, String) -> Unit = { _, _ -> },
+    onExportProjectZip: (WorkspaceProject) -> Unit = {},
+    onDeleteWorkspaceProject: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
     var recentTabIndex by remember { mutableIntStateOf(0) } // 0 = Files, 1 = Projects
+    var projectSearchQuery by remember { mutableStateOf("") }
+    var projectPendingRename by remember { mutableStateOf<WorkspaceProject?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var projectPendingDelete by remember { mutableStateOf<WorkspaceProject?>(null) }
+
+    val visibleProjects = remember(projectHubCards, projectSearchQuery, activeProjectId) {
+        ProjectHubHelper.filterAndSortProjects(
+            items = projectHubCards,
+            query = projectSearchQuery,
+            activeProjectId = activeProjectId
+        )
+    }
 
     Box(
         modifier = modifier
@@ -186,6 +227,156 @@ fun WelcomeTabScreen(
                 onDismissBanner = onDismissGuideBanner,
                 onOpenFullGuide = onOpenHelpGuide
             )
+
+            // Stage 21.4: Dedicated Home Page Multi-Project Hub ("My Projects")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_projects_section"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderCopy,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.HOME_MY_PROJECTS, guideLanguage),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "${projectHubCards.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FilledTonalButton(
+                        onClick = onNewProjectWizard,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_new_project_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(IdeUiStrings.text(IdeStrKey.HOME_NEW_PROJECT_SHORT, guideLanguage))
+                    }
+                    OutlinedButton(
+                        onClick = onImportProjectFolderOrZip,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_import_zip_button")
+                    ) {
+                        Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(IdeUiStrings.text(IdeStrKey.HOME_IMPORT_ZIP_SHORT, guideLanguage))
+                    }
+                    OutlinedButton(
+                        onClick = onImportFolderTree,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_open_folder_button")
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(IdeUiStrings.text(IdeStrKey.HOME_OPEN_FOLDER_SHORT, guideLanguage))
+                    }
+                }
+
+                if (projectHubCards.size >= 3 || projectSearchQuery.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = projectSearchQuery,
+                        onValueChange = { projectSearchQuery = it },
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (projectSearchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { projectSearchQuery = "" },
+                                    modifier = Modifier.testTag("home_projects_search_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = IdeUiStrings.text(IdeStrKey.CLEAR, guideLanguage),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.HOME_SEARCH_PROJECTS_HINT, guideLanguage),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_projects_search_field")
+                    )
+                }
+
+                if (visibleProjects.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        EmptyRecentRow(
+                            message = IdeUiStrings.text(
+                                if (projectHubCards.isEmpty()) IdeStrKey.HOME_NO_PROJECTS_YET
+                                else IdeStrKey.HOME_NO_PROJECTS_MATCH,
+                                guideLanguage
+                            )
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        visibleProjects.forEach { meta ->
+                            HomeProjectCard(
+                                meta = meta,
+                                isActive = activeProjectId != null && meta.project.id == activeProjectId,
+                                guideLanguage = guideLanguage,
+                                onOpen = { onOpenWorkspaceProject(meta.project) },
+                                onTogglePin = { onTogglePinProject(meta.project.id) },
+                                onRename = {
+                                    renameInput = meta.project.name
+                                    projectPendingRename = meta.project
+                                },
+                                onExportZip = { onExportProjectZip(meta.project) },
+                                onDelete = { projectPendingDelete = meta.project }
+                            )
+                        }
+                    }
+                }
+            }
 
             // Section 1: GET STARTED
             WelcomeSectionCard(title = "GET STARTED") {
@@ -526,6 +717,358 @@ fun WelcomeTabScreen(
                 TextButton(onClick = { showAboutDialog = false }) { Text("OK") }
             }
         )
+    }
+
+    // Stage 21.4: Rename Project Dialog
+    val renameTarget = projectPendingRename
+    if (renameTarget != null) {
+        val sanitized = ProjectHubHelper.sanitizeProjectRename(renameInput)
+        AlertDialog(
+            onDismissRequest = { projectPendingRename = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_RENAME, guideLanguage),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameInput,
+                        onValueChange = { renameInput = it },
+                        singleLine = true,
+                        label = { Text(IdeUiStrings.text(IdeStrKey.PROJECT_RENAME_LABEL, guideLanguage)) },
+                        isError = sanitized == null,
+                        supportingText = {
+                            if (sanitized == null) {
+                                Text(IdeUiStrings.text(IdeStrKey.PROJECT_RENAME_INVALID, guideLanguage))
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rename_project_input")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (sanitized != null) {
+                            onRenameWorkspaceProject(renameTarget.id, sanitized)
+                            projectPendingRename = null
+                        }
+                    },
+                    enabled = sanitized != null,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("rename_project_confirm_button")
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.SAVE, guideLanguage))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { projectPendingRename = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+
+    // Stage 21.4: Delete Project Confirmation Dialog
+    val deleteTarget = projectPendingDelete
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { projectPendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = "${IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_DELETE, guideLanguage)}: ${deleteTarget.name}",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Text(
+                    text = IdeUiStrings.text(IdeStrKey.PROJECT_DELETE_CONFIRM_BODY, guideLanguage),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteWorkspaceProject(deleteTarget.id)
+                        projectPendingDelete = null
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("delete_project_confirm_button")
+                ) {
+                    Text(
+                        text = IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_DELETE, guideLanguage),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { projectPendingDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(IdeUiStrings.text(IdeStrKey.CANCEL, guideLanguage))
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeProjectCard(
+    meta: ProjectCardMeta,
+    isActive: Boolean,
+    guideLanguage: GuideLanguage,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRename: () -> Unit,
+    onExportZip: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val emerald = Color(0xFF10B981)
+    val ageLabel = remember(meta.lastModifiedMs) {
+        ProjectHubHelper.formatRelativeAge(meta.lastModifiedMs)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isActive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            color = if (isActive) emerald.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        tonalElevation = if (isActive) 2.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .testTag("home_project_card_${meta.project.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isActive) emerald.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (meta.projectTypeBadge == "Android" || meta.projectTypeBadge == "C/C++") {
+                            Icons.Rounded.Code
+                        } else {
+                            Icons.Rounded.Folder
+                        },
+                        contentDescription = null,
+                        tint = if (isActive) emerald else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (meta.isPinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_PIN, guideLanguage),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = meta.project.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = emerald.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.ACTIVE, guideLanguage),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = emerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = meta.projectTypeBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = "${meta.fileCount} files • $ageLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    if (meta.isGitHubLinked) {
+                        CompactSyncChip(
+                            icon = Icons.Rounded.CloudDone,
+                            label = IdeUiStrings.text(IdeStrKey.PROJECT_BADGE_GITHUB, guideLanguage)
+                        )
+                    }
+                    if (meta.isSafLinked) {
+                        CompactSyncChip(
+                            icon = Icons.Rounded.FolderCopy,
+                            label = IdeUiStrings.text(IdeStrKey.PROJECT_BADGE_SAF, guideLanguage)
+                        )
+                    }
+                }
+            }
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("home_project_menu_${meta.project.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Project options for ${meta.project.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_OPEN, guideLanguage)) },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpen()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                IdeUiStrings.text(
+                                    if (meta.isPinned) IdeStrKey.PROJECT_ACTION_UNPIN else IdeStrKey.PROJECT_ACTION_PIN,
+                                    guideLanguage
+                                )
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onTogglePin()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_RENAME, guideLanguage)) },
+                        leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_EXPORT_ZIP, guideLanguage)) },
+                        leadingIcon = { Icon(Icons.Rounded.FolderZip, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onExportZip()
+                        }
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.PROJECT_ACTION_DELETE, guideLanguage),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactSyncChip(
+    icon: ImageVector,
+    label: String
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1
+            )
+        }
     }
 }
 
