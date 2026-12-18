@@ -443,8 +443,8 @@ enum class IdeStrKey(
         "ମୋ ପ୍ରୋଜେକ୍ଟଗୁଡ଼ିକ"
     ),
     HOME_NEW_PROJECT_SHORT(
-        "+ New",
-        "+ ନୂଆ"
+        "New",
+        "ନୂଆ"
     ),
     HOME_IMPORT_ZIP_SHORT(
         "Import ZIP",
