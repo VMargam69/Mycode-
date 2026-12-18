@@ -51,6 +51,9 @@ class LocalPreferencesStore(private val context: Context) {
         val IDE_SETTINGS_JSON = stringPreferencesKey("ide_settings_snapshot_json")
         val RECENT_PROJECTS_JSON = stringPreferencesKey("recent_projects_mru_json")
         val DISABLED_BUILTIN_PRO_PLUGINS = stringPreferencesKey("disabled_builtin_pro_plugins_csv")
+        val PINNED_TOOLS_CSV = stringPreferencesKey("pinned_tools_hub_csv")
+        val RECENT_TOOLS_CSV = stringPreferencesKey("recent_tools_hub_csv")
+        val PINNED_GITHUB_REPOS_CSV = stringPreferencesKey("pinned_github_repos_csv")
     }
 
     val keystoreMetadataFlow: Flow<KeystoreMetadata?> = context.patchForgeDataStore.data.map { prefs ->
@@ -127,6 +130,18 @@ class LocalPreferencesStore(private val context: Context) {
         BuiltInProPlugins.decodeEnabledFromDisabledCsv(prefs[Keys.DISABLED_BUILTIN_PRO_PLUGINS])
     }
 
+    val pinnedToolsFlow: Flow<List<String>> = context.patchForgeDataStore.data.map { prefs ->
+        decodeCsvList(prefs[Keys.PINNED_TOOLS_CSV])
+    }
+
+    val recentToolsFlow: Flow<List<String>> = context.patchForgeDataStore.data.map { prefs ->
+        decodeCsvList(prefs[Keys.RECENT_TOOLS_CSV])
+    }
+
+    val pinnedGitHubReposFlow: Flow<Set<String>> = context.patchForgeDataStore.data.map { prefs ->
+        decodeCsvList(prefs[Keys.PINNED_GITHUB_REPOS_CSV]).toSet()
+    }
+
     suspend fun setRecentFilesJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->
             prefs[Keys.RECENT_FILES_JSON] = rawJson
@@ -148,6 +163,44 @@ class LocalPreferencesStore(private val context: Context) {
             prefs[Keys.DISABLED_BUILTIN_PRO_PLUGINS] = BuiltInProPlugins.encodeDisabledCsv(currentEnabled)
         }
     }
+
+    suspend fun togglePinnedTool(toolId: String, maxPinned: Int = 5) {
+        val clean = toolId.trim()
+        if (clean.isEmpty()) return
+        context.patchForgeDataStore.edit { prefs ->
+            val list = decodeCsvList(prefs[Keys.PINNED_TOOLS_CSV]).toMutableList()
+            if (!list.remove(clean)) {
+                list.add(0, clean)
+            }
+            prefs[Keys.PINNED_TOOLS_CSV] = list.take(maxPinned).joinToString(",")
+        }
+    }
+
+    suspend fun recordRecentTool(toolId: String, maxRecent: Int = 5) {
+        val clean = toolId.trim()
+        if (clean.isEmpty()) return
+        context.patchForgeDataStore.edit { prefs ->
+            val list = decodeCsvList(prefs[Keys.RECENT_TOOLS_CSV]).toMutableList()
+            list.remove(clean)
+            list.add(0, clean)
+            prefs[Keys.RECENT_TOOLS_CSV] = list.take(maxRecent).joinToString(",")
+        }
+    }
+
+    suspend fun togglePinnedGitHubRepo(repoFullName: String) {
+        val clean = repoFullName.trim()
+        if (clean.isEmpty()) return
+        context.patchForgeDataStore.edit { prefs ->
+            val set = decodeCsvList(prefs[Keys.PINNED_GITHUB_REPOS_CSV]).toMutableList()
+            if (!set.remove(clean)) {
+                set.add(0, clean)
+            }
+            prefs[Keys.PINNED_GITHUB_REPOS_CSV] = set.joinToString(",")
+        }
+    }
+
+    private fun decodeCsvList(raw: String?): List<String> =
+        raw.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     suspend fun setIdeSettingsJson(rawJson: String) {
         context.patchForgeDataStore.edit { prefs ->

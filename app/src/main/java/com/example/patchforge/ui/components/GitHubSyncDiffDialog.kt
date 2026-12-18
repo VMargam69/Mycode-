@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.patchforge.github.sync.DiffLine
 import com.example.patchforge.github.sync.DiffLineKind
+import com.example.patchforge.github.sync.GitHubConflictResolution
 import com.example.patchforge.github.sync.GitHubSyncChangeType
 import com.example.patchforge.github.sync.GitHubSyncDiffPreviewState
 import com.example.patchforge.guide.GuideLanguage
@@ -77,7 +78,9 @@ private val DiffRemovedGutter = Color(0xFFEF4444)
 fun GitHubSyncDiffDialog(
     preview: GitHubSyncDiffPreviewState,
     guideLanguage: GuideLanguage,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    conflictResolution: GitHubConflictResolution = GitHubConflictResolution.KEEP_LOCAL,
+    onSelectResolution: ((GitHubConflictResolution) -> Unit)? = null
 ) {
     BackHandler(onBack = onDismiss)
     var isSideBySide by remember { mutableStateOf(false) }
@@ -221,6 +224,45 @@ fun GitHubSyncDiffDialog(
                                     )
                                 },
                                 modifier = Modifier.testTag("github_diff_mode_split")
+                            )
+                        }
+                    }
+                    if (onSelectResolution != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("github_conflict_resolution_bar"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.PRO_GHMGR_CONFLICT_TITLE, guideLanguage),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = conflictResolution == GitHubConflictResolution.KEEP_LOCAL,
+                                onClick = { onSelectResolution(GitHubConflictResolution.KEEP_LOCAL) },
+                                label = {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.PRO_GHMGR_KEEP_LOCAL, guideLanguage),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                modifier = Modifier.testTag("github_conflict_keep_local")
+                            )
+                            FilterChip(
+                                selected = conflictResolution == GitHubConflictResolution.USE_REMOTE,
+                                onClick = { onSelectResolution(GitHubConflictResolution.USE_REMOTE) },
+                                label = {
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.PRO_GHMGR_USE_REMOTE, guideLanguage),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                modifier = Modifier.testTag("github_conflict_use_remote")
                             )
                         }
                     }

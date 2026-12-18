@@ -47,6 +47,11 @@ enum class GitHubSyncChangeType {
     DELETED
 }
 
+enum class GitHubConflictResolution {
+    KEEP_LOCAL,
+    USE_REMOTE
+}
+
 @Immutable
 data class GitHubSyncFileChange(
     val relativePath: String,
@@ -55,7 +60,8 @@ data class GitHubSyncFileChange(
     val remoteSha: String? = null,
     val localSizeBytes: Long = 0L,
     val isBinary: Boolean = false,
-    val selected: Boolean = true
+    val selected: Boolean = true,
+    val conflictResolution: GitHubConflictResolution = GitHubConflictResolution.KEEP_LOCAL
 )
 
 enum class GitHubSyncStatus {
@@ -105,13 +111,17 @@ data class GitHubSyncUiState(
     val lastPushCommitUrl: String = "",
     val activeDiffPreview: GitHubSyncDiffPreviewState? = null,
     val installedCiPresets: Set<CiWorkflowPreset> = emptySet(),
-    val autoSignState: PlayStoreAutoSignUiState = PlayStoreAutoSignUiState()
+    val autoSignState: PlayStoreAutoSignUiState = PlayStoreAutoSignUiState(),
+    val conflictResolutions: Map<String, GitHubConflictResolution> = emptyMap()
 ) {
     val selectedChangeCount: Int
         get() = changes.count { it.selected }
 
     val hasLocalChanges: Boolean
         get() = changes.isNotEmpty()
+
+    fun resolutionFor(relativePath: String): GitHubConflictResolution =
+        conflictResolutions[relativePath] ?: GitHubConflictResolution.KEEP_LOCAL
 }
 
 @Immutable

@@ -805,8 +805,8 @@ enum class IdeStrKey(
     ),
     // Stage 25: 7 Built-In Default Pro Plugins & Vibrant Multi-Color Vector Icons
     PRO_PLUGINS_SECTION_TITLE(
-        "Built-In Pro Plugins (7 Pre-Installed)",
-        "ବିଲ୍ଟ୍-ଇନ୍ ପ୍ରୋ ପ୍ଲଗିନ୍ (୭ଟି ପ୍ରି-ଇନ୍‌ଷ୍ଟଲ୍)"
+        "Built-In Pro Plugins (9 Pre-Installed)",
+        "ବିଲ୍ଟ୍-ଇନ୍ ପ୍ରୋ ପ୍ଲଗିନ୍ (୯ଟି ପ୍ରି-ଇନ୍‌ଷ୍ଟଲ୍)"
     ),
     PRO_PLUGINS_BADGE(
         "Built-In",
@@ -883,6 +883,99 @@ enum class IdeStrKey(
     PRO_LOCALHOST_OPEN_BROWSER(
         "Open in Browser",
         "ବ୍ରାଉଜର୍‌ରେ ଖୋଲନ୍ତୁ"
+    ),
+    // Stage 26: Tools Hub Pro, Python Pyodide Runner & GitHub Manager Pro
+    TOOLS_FILTER_ALL(
+        "All",
+        "ସବୁ"
+    ),
+    TOOLS_PINNED_RECENT_TITLE(
+        "Pinned & Recent",
+        "ପିନ୍ ଓ ନିକଟବର୍ତ୍ତୀ"
+    ),
+    TOOLS_PIN_ACTION(
+        "Pin tool",
+        "ଟୁଲ୍ ପିନ୍ କରନ୍ତୁ"
+    ),
+    TOOLS_UNPIN_ACTION(
+        "Unpin tool",
+        "ଅନ୍‌ପିନ୍ କରନ୍ତୁ"
+    ),
+    PRO_PYTHON_TITLE(
+        "Python Runner (Pyodide)",
+        "Python ରନର୍ (Pyodide)"
+    ),
+    PRO_PYTHON_SUB(
+        "Run .py scripts, REPL, input() & matplotlib inline (on-demand HTTPS)",
+        ".py ସ୍କ୍ରିପ୍ଟ, REPL, input() ଓ matplotlib ଗ୍ରାଫ୍ ଚଲାନ୍ତୁ"
+    ),
+    PRO_PYTHON_RUN_BTN(
+        "Run",
+        "ଚଲାନ୍ତୁ"
+    ),
+    PRO_PYTHON_STOP_BTN(
+        "Stop",
+        "ବନ୍ଦ କରନ୍ତୁ"
+    ),
+    PRO_PYTHON_CLEAR_BTN(
+        "Clear",
+        "ସଫା କରନ୍ତୁ"
+    ),
+    PRO_PYTHON_WRAP_BTN(
+        "Wrap",
+        "ଲାଇନ୍ ର‍୍ୟାପ୍"
+    ),
+    PRO_PYTHON_COPY_BTN(
+        "Copy",
+        "କପି"
+    ),
+    PRO_PYTHON_PILL_LABEL(
+        "Run Python",
+        "Python ଚଲାନ୍ତୁ"
+    ),
+    PRO_PYTHON_NO_FILE_HINT(
+        "Quick Python scratchpad (no .py tab open)",
+        "କ୍ୱିକ୍ Python ସ୍କ୍ରାଚ୍‌ପ୍ୟାଡ୍ (କୌଣସି .py ଫାଇଲ୍ ଖୋଲା ନାହିଁ)"
+    ),
+    PRO_GHMGR_TITLE(
+        "GitHub Manager Pro",
+        "GitHub ମ୍ୟାନେଜର୍ ପ୍ରୋ"
+    ),
+    PRO_GHMGR_SUB(
+        "Branch CRUD, 1-tap quick commit, pinned repos, Gists & conflict resolver",
+        "ବ୍ରାଞ୍ଚ CRUD, କ୍ୱିକ୍ କମିଟ୍, ପିନ୍ ରିପୋ, Gist ଓ କନ୍‌ଫ୍ଲିକ୍ଟ ସମାଧାନ"
+    ),
+    PRO_GHMGR_QUICK_COMMIT(
+        "Quick Commit",
+        "କ୍ୱିକ୍ କମିଟ୍"
+    ),
+    PRO_GHMGR_DELETE_BRANCH(
+        "Delete Branch",
+        "ବ୍ରାଞ୍ଚ ଡିଲିଟ୍"
+    ),
+    PRO_GHMGR_DELETE_BRANCH_CONFIRM(
+        "Permanently delete this branch on GitHub? The default branch is protected.",
+        "GitHub ରୁ ଏହି ବ୍ରାଞ୍ଚ ସ୍ଥାୟୀ ଭାବରେ ଡିଲିଟ୍ କରିବେ କି? ଡିଫଲ୍ଟ୍ ବ୍ରାଞ୍ଚ ସୁରକ୍ଷିତ ଅଛି।"
+    ),
+    PRO_GHMGR_DEFAULT_BRANCH_PROTECTED(
+        "Default branch cannot be deleted",
+        "ଡିଫଲ୍ଟ୍ ବ୍ରାଞ୍ଚ ଡିଲିଟ୍ କରିହେବ ନାହିଁ"
+    ),
+    PRO_GHMGR_PINNED_REPOS(
+        "Pinned Repos",
+        "ପିନ୍ ରିପୋ"
+    ),
+    PRO_GHMGR_CONFLICT_TITLE(
+        "Conflict Resolution",
+        "କନ୍‌ଫ୍ଲିକ୍ଟ ସମାଧାନ"
+    ),
+    PRO_GHMGR_KEEP_LOCAL(
+        "Keep Local",
+        "ଲୋକାଲ୍ ରଖନ୍ତୁ"
+    ),
+    PRO_GHMGR_USE_REMOTE(
+        "Use Remote",
+        "ରିମୋଟ୍ ନିଅନ୍ତୁ"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

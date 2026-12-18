@@ -190,6 +190,21 @@ object GitHubLiveContentsClient {
         return Result.success(branches)
     }
 
+    private val invalidBranchCharsRegex = Regex("""[\s~^:?*\[\\]""")
+
+    /**
+     * Validates a Git branch name according to Git ref naming rules.
+     */
+    fun isValidBranchName(rawName: String): Boolean {
+        val name = rawName.trim().removePrefix("refs/heads/")
+        if (name.isEmpty() || name.length > 200) return false
+        if (invalidBranchCharsRegex.containsMatchIn(name)) return false
+        if (name.contains("..") || name.contains("@{") || name.contains("//")) return false
+        if (name.startsWith('/') || name.endsWith('/') || name.startsWith('.') || name.endsWith('.')) return false
+        if (name.endsWith(".lock")) return false
+        return true
+    }
+
     fun createBranch(
         owner: String,
         repo: String,
@@ -199,7 +214,7 @@ object GitHubLiveContentsClient {
         apiExecutor: ApiExecutor = ::defaultApiExecutor
     ): Result<GitHubBranchItem> {
         val cleanName = newBranchName.trim().removePrefix("refs/heads/")
-        if (cleanName.isBlank() || cleanName.contains(" ") || cleanName.contains("..")) {
+        if (!isValidBranchName(cleanName)) {
             return Result.failure(IllegalArgumentException("Invalid branch name '$newBranchName'."))
         }
         val payload = """{"ref":"refs/heads/${escape(cleanName)}","sha":"${escape(baseBranchSha.trim())}"}"""
@@ -211,6 +226,79 @@ object GitHubLiveContentsClient {
         val obj = GitHubLiveJson.parseObject(body)
         val sha = obj?.obj("object")?.str("sha").orEmpty().ifBlank { baseBranchSha.trim() }
         return Result.success(GitHubBranchItem(name = cleanName, commitSha = sha, isProtected = false))
+    }
+
+    /**
+     * Deletes a remote Git branch via `DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}`.
+     * Strictly refuses deleting the repository's default branch and requires explicit confirmation match.
+     */
+    fun deleteBranch(
+        owner: String,
+        repo: String,
+        branchName: String,
+        defaultBranch: String,
+        confirmedBranchName: String,
+        token: String,
+        apiExecutor: ApiExecutor = ::defaultApiExecutor
+    ): Result<String> {
+        val cleanName = branchName.trim().removePrefix("refs/heads/")
+        if (!isValidBranchName(cleanName)) {
+            return Result.failure(IllegalArgumentException("Invalid branch name '$branchName'."))
+        }
+        if (cleanName.equals(defaultBranch.trim(), ignoreCase = false)) {
+            return Result.failure(IllegalStateException("Protected: default branch '$defaultBranch' cannot be deleted."))
+        }
+        if (confirmedBranchName.trim() != cleanName) {
+            return Result.failure(IllegalStateException("Deletion blocked: explicit confirmation matching branch name is required."))
+        }
+        val encodedBranch = encodeRepoPathSegments(cleanName)
+        val url = "https://api.github.com/repos/$owner/$repo/git/refs/heads/$encodedBranch"
+        val (status, body) = apiExecutor("DELETE", url, token, null)
+        if (status !in 200..299) {
+            return Result.failure(IllegalStateException(GitHubLiveJson.httpErrorMessage(status, body, "deleting branch '$cleanName'")))
+        }
+        return Result.success("Deleted branch '$cleanName' from $owner/$repo")
+    }
+
+    /**
+     * Quick-commits a single file by fetching its current remote SHA first (404 allowed for new files).
+     * Never force-pushes; preserves UTF-8 NFC & Odia ZWJ/ZWNJ bytes.
+     */
+    fun quickCommitActiveFile(
+        owner: String,
+        repo: String,
+        branch: String,
+        path: String,
+        contentText: String,
+        commitMessage: String,
+        token: String,
+        apiExecutor: ApiExecutor = ::defaultApiExecutor
+    ): GitHubCommitResult {
+        val encodedPath = encodeRepoPathSegments(path)
+        if (encodedPath.isEmpty()) {
+            return GitHubCommitResult.Error(422, "File path cannot be empty.")
+        }
+        val getUrl = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath?ref=${urlEncode(branch)}"
+        val (getStatus, getBody) = apiExecutor("GET", getUrl, token, null)
+        val existingSha = when (getStatus) {
+            in 200..299 -> GitHubLiveJson.parseObject(getBody)?.str("sha")?.takeIf { it.isNotBlank() }
+            404 -> null
+            else -> return GitHubCommitResult.Error(
+                statusCode = getStatus,
+                message = GitHubLiveJson.httpErrorMessage(getStatus, getBody, "checking remote SHA for '$path'")
+            )
+        }
+        return commitFileContent(
+            owner = owner,
+            repo = repo,
+            path = path,
+            branch = branch,
+            contentText = contentText,
+            existingSha = existingSha,
+            commitMessage = commitMessage,
+            token = token,
+            apiExecutor = apiExecutor
+        )
     }
 
     fun listDirectoryContents(

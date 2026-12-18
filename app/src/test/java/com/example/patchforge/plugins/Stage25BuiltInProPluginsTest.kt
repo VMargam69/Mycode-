@@ -19,8 +19,8 @@ class Stage25BuiltInProPluginsTest {
 
     @Test
     fun allSevenBuiltInPluginsRegisteredWithIconsAndPersistenceRoundTrip() {
-        assertEquals(7, BuiltInProPlugins.all.size)
-        assertEquals(7, BuiltInProPlugins.defaultEnabledIds.size)
+        assertEquals(9, BuiltInProPlugins.all.size)
+        assertEquals(9, BuiltInProPlugins.defaultEnabledIds.size)
         assertEquals(BuiltInProPluginId.entries.toSet(), BuiltInProPlugins.defaultEnabledIds)
 
         BuiltInProPlugins.all.forEach { spec ->

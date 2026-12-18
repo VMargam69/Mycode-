@@ -107,7 +107,8 @@ enum class ActiveModalSheet {
     PLAY_STORE_GUIDE,
     SNIPPETS_PRO,
     CODEMAP_OUTLINE,
-    LOCALHOST_SERVER
+    LOCALHOST_SERVER,
+    PYTHON_RUNNER
 }
 
 data class PatchForgeUiState(
@@ -281,7 +282,12 @@ data class PatchForgeUiState(
     val enabledBuiltInProPlugins: Set<BuiltInProPluginId> = BuiltInProPlugins.defaultEnabledIds,
     val isLocalhostServerRunning: Boolean = false,
     val localhostServerUrl: String? = null,
-    val localhostServerError: String? = null
+    val localhostServerError: String? = null,
+
+    // Stage 26: Tools Hub Pro & GitHub Manager Pro
+    val pinnedToolIds: List<String> = emptyList(),
+    val recentToolIds: List<String> = emptyList(),
+    val pinnedGitHubRepos: Set<String> = emptySet()
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -78,6 +79,8 @@ import com.example.patchforge.guide.ContextualBannerId
 import com.example.patchforge.guide.GuideLanguage
 import com.example.patchforge.security.AppLockConfig
 import com.example.patchforge.security.AppLockTimeout
+import com.example.patchforge.ui.i18n.IdeStrKey
+import com.example.patchforge.ui.i18n.IdeUiStrings
 import com.example.patchforge.workspace.CodeLanguage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,12 +132,17 @@ fun GitHubWorkspaceSheet(
     showStepByStepTips: Boolean = true,
     dismissedGuideBanners: Set<String> = emptySet(),
     onDismissGuideBanner: (ContextualBannerId) -> Unit = {},
-    onOpenSyncPanel: () -> Unit = {}
+    onOpenSyncPanel: () -> Unit = {},
+    pinnedRepoNames: Set<String> = emptySet(),
+    onTogglePinRepo: (String) -> Unit = {},
+    onDeleteBranch: (branchName: String, confirmedBranchName: String) -> Unit = { _, _ -> },
+    onQuickCommitActiveFile: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showNewBranchDialog by remember { mutableStateOf(false) }
     var newBranchNameInput by remember { mutableStateOf("") }
+    var confirmDeleteBranchName by remember { mutableStateOf<String?>(null) }
 
     var showNewRemoteFileDialog by remember { mutableStateOf(false) }
     var newRemoteFileName by remember { mutableStateOf("") }
@@ -310,6 +318,9 @@ fun GitHubWorkspaceSheet(
                             RepositoriesListSection(
                                 query = state.repoSearchQuery,
                                 repositories = state.repositories,
+                                pinnedRepoNames = pinnedRepoNames,
+                                guideLanguage = guideLanguage,
+                                onTogglePinRepo = onTogglePinRepo,
                                 onQueryChange = onRepoSearchChanged,
                                 onSelectRepo = onSelectRepo
                             )
@@ -321,12 +332,17 @@ fun GitHubWorkspaceSheet(
                                 currentDirPath = state.currentDirPath,
                                 entries = state.directoryEntries,
                                 isOnline = isOnline,
+                                guideLanguage = guideLanguage,
                                 onBackToRepos = onBackToRepoList,
                                 onSelectBranch = onSelectBranch,
                                 onRequestNewBranch = {
                                     newBranchNameInput = ""
                                     showNewBranchDialog = true
                                 },
+                                onRequestDeleteBranch = { branchName ->
+                                    confirmDeleteBranchName = branchName
+                                },
+                                onQuickCommit = onQuickCommitActiveFile,
                                 onNavigateDir = onNavigateDir,
                                 onOpenFile = onOpenRemoteFile,
                                 onRequestNewFile = {
@@ -701,15 +717,59 @@ fun GitHubWorkspaceSheet(
             }
         )
     }
+
+    // Mandatory Confirmation Dialog: Permanently Delete Non-Default Git Branch
+    confirmDeleteBranchName?.let { branchName ->
+        val defaultBranch = state.selectedRepo?.defaultBranch.orEmpty()
+        val isDefault = branchName == defaultBranch
+        AlertDialog(
+            onDismissRequest = { confirmDeleteBranchName = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(IdeUiStrings.text(IdeStrKey.PRO_GHMGR_DELETE_BRANCH, guideLanguage)) },
+            text = {
+                Text(
+                    if (isDefault) {
+                        IdeUiStrings.text(IdeStrKey.PRO_GHMGR_DEFAULT_BRANCH_PROTECTED, guideLanguage)
+                    } else {
+                        "${IdeUiStrings.text(IdeStrKey.PRO_GHMGR_DELETE_BRANCH_CONFIRM, guideLanguage)}\n\n$branchName"
+                    }
+                )
+            },
+            confirmButton = {
+                if (!isDefault) {
+                    TextButton(
+                        onClick = {
+                            onDeleteBranch(branchName, branchName)
+                            confirmDeleteBranchName = null
+                        },
+                        modifier = Modifier.testTag("github_confirm_delete_branch_btn")
+                    ) { Text(IdeUiStrings.text(IdeStrKey.PRO_GHMGR_DELETE_BRANCH, guideLanguage), color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteBranchName = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
 private fun RepositoriesListSection(
     query: String,
     repositories: List<GitHubRepoItem>,
+    pinnedRepoNames: Set<String> = emptySet(),
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
+    onTogglePinRepo: (String) -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSelectRepo: (GitHubRepoItem) -> Unit
 ) {
+    val pinnedRepos = remember(repositories, pinnedRepoNames, query) {
+        val clean = query.trim().lowercase()
+        repositories.filter { repo ->
+            repo.fullName in pinnedRepoNames &&
+                (clean.isEmpty() || repo.fullName.lowercase().contains(clean))
+        }
+    }
     val grouped = remember(repositories, query) {
         GitHubLiveContentsClient.groupRepositoriesByOwner(repositories, query)
     }
@@ -724,6 +784,24 @@ private fun RepositoriesListSection(
             .fillMaxWidth()
             .testTag("github_repo_search_input")
     )
+
+    if (pinnedRepos.isNotEmpty()) {
+        Text(
+            text = "${IdeUiStrings.text(IdeStrKey.PRO_GHMGR_PINNED_REPOS, guideLanguage)} (${pinnedRepos.size})",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        pinnedRepos.forEach { repo ->
+            RepoListRowCard(
+                repo = repo,
+                isPinned = true,
+                onTogglePin = { onTogglePinRepo(repo.fullName) },
+                onClick = { onSelectRepo(repo) }
+            )
+        }
+    }
 
     if (grouped.isEmpty()) {
         Text(
@@ -742,58 +820,89 @@ private fun RepositoriesListSection(
                 modifier = Modifier.padding(top = 4.dp)
             )
             repos.forEach { repo ->
-                Surface(
-                    onClick = { onSelectRepo(repo) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("github_repo_${repo.name}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (repo.isPrivate) Icons.Default.Lock else Icons.Default.Public,
-                            contentDescription = null,
-                            tint = if (repo.isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = repo.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (repo.description.isNotBlank()) {
-                                Text(
-                                    text = repo.description,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = repo.defaultBranch,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                RepoListRowCard(
+                    repo = repo,
+                    isPinned = repo.fullName in pinnedRepoNames,
+                    onTogglePin = { onTogglePinRepo(repo.fullName) },
+                    onClick = { onSelectRepo(repo) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepoListRowCard(
+    repo: GitHubRepoItem,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_repo_${repo.name}")
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (repo.isPrivate) Icons.Default.Lock else Icons.Default.Public,
+                contentDescription = null,
+                tint = if (repo.isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(17.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = repo.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (repo.description.isNotBlank()) {
+                    Text(
+                        text = repo.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = repo.defaultBranch,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            IconButton(
+                onClick = onTogglePin,
+                modifier = Modifier.testTag("github_repo_pin_${repo.name}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = if (isPinned) "Unpin repository" else "Pin repository",
+                    tint = if (isPinned) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
     }
@@ -807,9 +916,12 @@ private fun RemoteRepoBrowserSection(
     currentDirPath: String,
     entries: List<GitHubContentEntry>,
     isOnline: Boolean,
+    guideLanguage: GuideLanguage = GuideLanguage.BILINGUAL,
     onBackToRepos: () -> Unit,
     onSelectBranch: (String) -> Unit,
     onRequestNewBranch: () -> Unit,
+    onRequestDeleteBranch: (String) -> Unit = {},
+    onQuickCommit: () -> Unit = {},
     onNavigateDir: (String) -> Unit,
     onOpenFile: (GitHubContentEntry) -> Unit,
     onRequestNewFile: () -> Unit,
@@ -859,13 +971,14 @@ private fun RemoteRepoBrowserSection(
         }
     }
 
-    // Branch Selector Strip (default_branch listed first)
+    // Branch Selector Strip (default_branch listed first) + Quick Commit & Delete non-default branch
     if (branches.isNotEmpty()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             branches.forEach { branch ->
                 FilterChip(
@@ -877,6 +990,39 @@ private fun RemoteRepoBrowserSection(
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilledTonalButton(
+            enabled = isOnline,
+            onClick = onQuickCommit,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("github_quick_commit_active_btn")
+        ) {
+            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(IdeUiStrings.text(IdeStrKey.PRO_GHMGR_QUICK_COMMIT, guideLanguage), style = MaterialTheme.typography.labelSmall)
+        }
+        if (selectedBranch.isNotBlank() && selectedBranch != repo.defaultBranch) {
+            TextButton(
+                enabled = isOnline,
+                onClick = { onRequestDeleteBranch(selectedBranch) },
+                modifier = Modifier.testTag("github_delete_branch_btn")
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    IdeUiStrings.text(IdeStrKey.PRO_GHMGR_DELETE_BRANCH, guideLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
         }

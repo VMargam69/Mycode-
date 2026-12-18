@@ -65,6 +65,7 @@ import com.example.patchforge.github.live.PendingRemoteConflictPrompt
 import com.example.patchforge.github.live.RemoteTabOrigin
 import com.example.patchforge.github.sync.GitHubAtomicPushResult
 import com.example.patchforge.github.sync.GitHubAtomicSyncClient
+import com.example.patchforge.github.sync.GitHubConflictResolution
 import com.example.patchforge.github.sync.GitHubPullResult
 import com.example.patchforge.github.sync.GitHubPushPhase
 import com.example.patchforge.github.sync.GitHubSyncBinding
@@ -464,6 +465,21 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             prefsStore.enabledBuiltInProPluginsFlow.collect { enabledSet ->
                 _uiState.update { it.copy(enabledBuiltInProPlugins = enabledSet) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.pinnedToolsFlow.collect { ids ->
+                _uiState.update { it.copy(pinnedToolIds = ids) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.recentToolsFlow.collect { ids ->
+                _uiState.update { it.copy(recentToolIds = ids) }
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.pinnedGitHubReposFlow.collect { repos ->
+                _uiState.update { it.copy(pinnedGitHubRepos = repos) }
             }
         }
         viewModelScope.launch {
@@ -9885,6 +9901,141 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                 localhostServerUrl = null,
                 localhostServerError = null
             )
+        }
+    }
+
+    // ---- Stage 26: Tools Hub Pro & GitHub Manager Pro ----
+
+    fun togglePinnedTool(toolId: String) {
+        viewModelScope.launch {
+            prefsStore.togglePinnedTool(toolId)
+        }
+    }
+
+    fun recordRecentTool(toolId: String) {
+        viewModelScope.launch {
+            prefsStore.recordRecentTool(toolId)
+        }
+    }
+
+    fun togglePinnedGitHubRepo(repoFullName: String) {
+        viewModelScope.launch {
+            prefsStore.togglePinnedGitHubRepo(repoFullName)
+        }
+    }
+
+    fun setGitHubConflictResolution(relativePath: String, resolution: GitHubConflictResolution) {
+        _uiState.update { s ->
+            val updatedResolutions = s.githubSyncState.conflictResolutions.toMutableMap().apply {
+                put(relativePath, resolution)
+            }
+            val updatedChanges = s.githubSyncState.changes.map { ch ->
+                if (ch.relativePath == relativePath) ch.copy(conflictResolution = resolution) else ch
+            }
+            s.copy(
+                githubSyncState = s.githubSyncState.copy(
+                    conflictResolutions = updatedResolutions,
+                    changes = updatedChanges
+                )
+            )
+        }
+        showMessage(
+            when (resolution) {
+                GitHubConflictResolution.KEEP_LOCAL -> "Conflict choice: Keep Local for $relativePath"
+                GitHubConflictResolution.USE_REMOTE -> "Conflict choice: Use Remote for $relativePath"
+            }
+        )
+    }
+
+    fun deleteGitHubBranch(branchName: String, confirmedBranchName: String) {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: return
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: return@launch
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val res = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.deleteBranch(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    branchName = branchName,
+                    defaultBranch = repo.defaultBranch,
+                    confirmedBranchName = confirmedBranchName,
+                    token = token
+                )
+            }
+            res.onSuccess { msg ->
+                val remaining = _uiState.value.githubLiveState.branches.filterNot { it.name == branchName }
+                githubLiveCache.putBranches(repo.fullName, remaining)
+                val nextBranch = if (_uiState.value.githubLiveState.selectedBranch == branchName) {
+                    repo.defaultBranch.ifBlank { remaining.firstOrNull()?.name.orEmpty() }
+                } else {
+                    _uiState.value.githubLiveState.selectedBranch
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        githubLiveState = s.githubLiveState.copy(
+                            isBusy = false,
+                            branches = remaining,
+                            selectedBranch = nextBranch,
+                            currentDirPath = "",
+                            statusError = null
+                        )
+                    )
+                }
+                showMessage(msg)
+                loadGitHubDirectory(path = "", forceRefresh = true)
+            }.onFailure { err ->
+                setGitHubLiveError(err.message ?: "Failed to delete branch '$branchName'.")
+            }
+        }
+    }
+
+    fun quickCommitActiveFileToGitHub() {
+        val live = _uiState.value.githubLiveState
+        val repo = live.selectedRepo ?: run {
+            showMessage("Select a GitHub repository first.")
+            return
+        }
+        val branch = live.selectedBranch.ifBlank { repo.defaultBranch }
+        val activeTab = _uiState.value.activeTab?.takeIf { it.tabKind == EditorTabKind.CODE } ?: run {
+            showMessage("Open a code file in the editor to quick-commit.")
+            return
+        }
+        val targetPath = activeTab.relativePath.trimStart('/')
+        if (targetPath.isBlank()) {
+            showMessage("Active file has no valid path.")
+            return
+        }
+        viewModelScope.launch {
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() } ?: run {
+                setGitHubLiveError("Sign in to GitHub first to quick-commit.")
+                return@launch
+            }
+            _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = true, statusError = null)) }
+            val result = withContext(Dispatchers.IO) {
+                GitHubLiveContentsClient.quickCommitActiveFile(
+                    owner = repo.owner,
+                    repo = repo.name,
+                    branch = branch,
+                    path = targetPath,
+                    contentText = activeTab.content,
+                    commitMessage = "Quick commit ${activeTab.fileName} via CodeForge IDE",
+                    token = token
+                )
+            }
+            when (result) {
+                is GitHubCommitResult.Success -> {
+                    _uiState.update { s -> s.copy(githubLiveState = s.githubLiveState.copy(isBusy = false, statusError = null)) }
+                    showMessage("Committed ${activeTab.fileName} to ${repo.fullName}@$branch (${result.commitSha.take(7)})")
+                    loadGitHubDirectory(path = live.currentDirPath, forceRefresh = true)
+                }
+                is GitHubCommitResult.Conflict -> {
+                    setGitHubLiveError(result.message)
+                }
+                is GitHubCommitResult.Error -> {
+                    setGitHubLiveError(result.message)
+                }
+            }
         }
     }
 

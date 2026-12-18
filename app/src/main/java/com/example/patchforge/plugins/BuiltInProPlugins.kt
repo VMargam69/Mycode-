@@ -12,7 +12,9 @@ enum class BuiltInProPluginId(val key: String) {
     SNIPPETS_PRO("snippets_pro"),
     INLINE_ERROR_LENS("inline_error_lens"),
     CODEMAP_OUTLINE("codemap_outline"),
-    LOCALHOST_SERVER("localhost_server");
+    LOCALHOST_SERVER("localhost_server"),
+    PYTHON_PRO_RUNNER("python_pro_runner"),
+    GITHUB_MANAGER_PRO("github_manager_pro");
 
     companion object {
         fun fromKey(raw: String): BuiltInProPluginId? =
@@ -48,8 +50,8 @@ data class BuiltInProPluginSpec(
 }
 
 /**
- * Immutable registry of the 7 pre-installed offline CodeForge IDE Pro plugins.
- * All 7 are enabled by default on first launch; zero network/bloat, zero raw emojis.
+ * Immutable registry of the 9 pre-installed offline/on-demand CodeForge IDE Pro plugins.
+ * All 9 are enabled by default on first launch; zero APK bloat, zero raw emojis.
  */
 object BuiltInProPlugins {
 
@@ -117,6 +119,26 @@ object BuiltInProPlugins {
             descriptionOdia = nfc("HTML/CSS/JS/WASM ପାଇଁ ସୁରକ୍ଷିତ 127.0.0.1 ପ୍ରିଭ୍ୟୁ ସର୍ଭର୍"),
             actionLabelEn = "Server",
             actionLabelOdia = nfc("ସର୍ଭର୍")
+        ),
+        BuiltInProPluginSpec(
+            id = BuiltInProPluginId.PYTHON_PRO_RUNNER,
+            iconResId = R.drawable.ic_plugin_python,
+            titleEn = "Python Pro Runner (Pyodide)",
+            titleOdia = nfc("Python ପ୍ରୋ ରନର୍ (Pyodide)"),
+            descriptionEn = "Run .py scripts, REPL, input() & matplotlib inline via HTTPS Pyodide",
+            descriptionOdia = nfc(".py ସ୍କ୍ରିପ୍ଟ, REPL, input() ଓ matplotlib ଗ୍ରାଫ୍ ଚଲାନ୍ତୁ"),
+            actionLabelEn = "Run",
+            actionLabelOdia = nfc("ଚଲାନ୍ତୁ")
+        ),
+        BuiltInProPluginSpec(
+            id = BuiltInProPluginId.GITHUB_MANAGER_PRO,
+            iconResId = R.drawable.ic_plugin_github_manager,
+            titleEn = "GitHub Manager Pro",
+            titleOdia = nfc("GitHub ମ୍ୟାନେଜର୍ ପ୍ରୋ"),
+            descriptionEn = "Branch CRUD, 1-tap quick commit, pinned repos, Gists & conflict resolver",
+            descriptionOdia = nfc("ବ୍ରାଞ୍ଚ CRUD, କ୍ୱିକ୍ କମିଟ୍, ପିନ୍ ରିପୋ, Gist ଓ କନ୍‌ଫ୍ଲିକ୍ଟ ସମାଧାନ"),
+            actionLabelEn = "Open",
+            actionLabelOdia = nfc("ଖୋଲନ୍ତୁ")
         )
     )
 
@@ -125,7 +147,7 @@ object BuiltInProPlugins {
     fun findById(id: BuiltInProPluginId): BuiltInProPluginSpec = all.first { it.id == id }
 
     /**
-     * Persists the **disabled** plugin keys CSV so all 7 stay enabled by default when unset,
+     * Persists the **disabled** plugin keys CSV so all 9 stay enabled by default when unset,
      * and future built-in plugins automatically default to enabled.
      */
     fun encodeDisabledCsv(enabledIds: Set<BuiltInProPluginId>): String {

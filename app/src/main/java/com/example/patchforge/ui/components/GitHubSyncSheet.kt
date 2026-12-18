@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import com.example.patchforge.github.ci.CiWorkflowPreset
 import com.example.patchforge.github.live.GitHubAccountProfile
 import com.example.patchforge.github.live.GitHubRepoItem
+import com.example.patchforge.github.sync.GitHubConflictResolution
 import com.example.patchforge.github.sync.GitHubPushPhase
 import com.example.patchforge.github.sync.GitHubSyncFileChange
 import com.example.patchforge.github.sync.GitHubSyncStatus
@@ -145,7 +146,8 @@ fun GitHubSyncSheet(
     onPullLatest: () -> Unit,
     onDismissPushSuccess: () -> Unit = {},
     onApplyCiPreset: (CiWorkflowPreset) -> Unit = {},
-    onOpenAutoSign: () -> Unit = {}
+    onOpenAutoSign: () -> Unit = {},
+    onSelectConflictResolution: (relativePath: String, resolution: GitHubConflictResolution) -> Unit = { _, _ -> }
 ) {
     val handleDismissSheet: () -> Unit = {
         if (syncState.pushPhase == GitHubPushPhase.SUCCESSFULLY_PUSHED) {
@@ -819,10 +821,13 @@ fun GitHubSyncSheet(
 
         // Visual Red/Green Diff Overlay
         syncState.activeDiffPreview?.let { diffPreview ->
+            val relPath = diffPreview.fileChange.relativePath
             GitHubSyncDiffDialog(
                 preview = diffPreview,
                 guideLanguage = guideLanguage,
-                onDismiss = onDismissFileDiff
+                onDismiss = onDismissFileDiff,
+                conflictResolution = syncState.resolutionFor(relPath),
+                onSelectResolution = { res -> onSelectConflictResolution(relPath, res) }
             )
         }
     }

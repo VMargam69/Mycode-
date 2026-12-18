@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,9 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.patchforge.plugins.CodeSymbol
 import com.example.patchforge.plugins.ErrorLensDiagnostic
 import com.example.patchforge.plugins.ErrorLensSeverity
@@ -142,6 +145,60 @@ fun InlineErrorLensPill(
                     color = tint
                 )
             }
+        }
+    }
+}
+
+/**
+ * Compact 1-tap Run Python pill displayed above `.py` files when `PYTHON_PRO_RUNNER` is enabled.
+ */
+@Composable
+fun RunPythonPill(
+    label: String,
+    fileName: String,
+    onRunClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFF3776AB).copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, Color(0xFFFFD43B).copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .heightIn(min = 40.dp)
+            .clickable(onClick = onRunClick)
+            .testTag("editor_run_python_pill")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_plugin_python),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "$label — $fileName",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = label,
+                tint = Color(0xFF34D399),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

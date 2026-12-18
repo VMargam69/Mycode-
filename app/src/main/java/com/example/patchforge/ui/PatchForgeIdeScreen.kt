@@ -102,10 +102,12 @@ import com.example.patchforge.ui.components.PluginWebToolSheet
 import com.example.patchforge.ui.components.ProBuildDashboardSheet
 import com.example.patchforge.ui.components.ProjectExplorerDrawer
 import com.example.patchforge.ui.components.ProjectWizardSheet
+import com.example.patchforge.ui.components.PythonRunnerSheet
 import com.example.patchforge.ui.components.QuickSymbolBar
 import com.example.patchforge.ui.components.QuickSymbolCustomizerSheet
 import com.example.patchforge.ui.components.ReleaseHelperSheet
 import com.example.patchforge.ui.components.RemoteServerSheet
+import com.example.patchforge.ui.components.RunPythonPill
 import com.example.patchforge.ui.components.RunningProcessesSheet
 import com.example.patchforge.ui.components.SafLinkedFolderDialog
 import com.example.patchforge.ui.components.SelectionUtilitySheet
@@ -756,6 +758,15 @@ fun PatchForgeIdeScreen(
                                 InlineErrorLensPill(
                                     diagnostics = errorLensDiagnostics,
                                     onJumpToLine = viewModel::jumpToLine
+                                )
+                            }
+                            if (BuiltInProPluginId.PYTHON_PRO_RUNNER in state.enabledBuiltInProPlugins &&
+                                activeTab.fileName.endsWith(".py", ignoreCase = true)
+                            ) {
+                                RunPythonPill(
+                                    label = IdeUiStrings.text(IdeStrKey.PRO_PYTHON_PILL_LABEL, state.guideLanguage),
+                                    fileName = activeTab.fileName,
+                                    onRunClick = { viewModel.openSheet(ActiveModalSheet.PYTHON_RUNNER) }
                                 )
                             }
                             SoraEditorHost(
@@ -1529,104 +1540,18 @@ fun PatchForgeIdeScreen(
                 onSaveFeatures = viewModel::saveBuildFeatures
             )
         }
-        ActiveModalSheet.GITHUB_LIVE_WORKSPACE -> {
-            GitHubWorkspaceSheet(
-                state = state.githubLiveState,
-                isOnline = state.isOnline,
-                guideLanguage = state.guideLanguage,
-                appLockConfig = state.appLockConfig,
-                onDismiss = viewModel::dismissSheet,
-                onSelectTab = viewModel::selectGitHubWorkspaceTab,
-                onOpenGuide = { viewModel.openGuide(GuideScreenId.GITHUB_LIVE_WORKSPACE) },
-                onOpenSecurityGuide = { viewModel.openGuide(GuideScreenId.APP_LOCK_AND_SECURITY) },
-                onRefreshCurrent = viewModel::refreshCurrentGitHubWorkspaceTab,
-                onStartDeviceFlow = viewModel::startGitHubDeviceFlow,
-                onCancelDeviceFlow = viewModel::cancelGitHubDeviceFlow,
-                onSignInWithPat = viewModel::signInGitHubWithPat,
-                onReconnect = viewModel::reconnectGitHubAccount,
-                onSignOut = viewModel::signOutGitHubAccount,
-                onClearCache = viewModel::clearGitHubLiveCache,
-                onToggleAskCommitMessage = viewModel::setGitHubAskForCommitMessage,
-                onToggleLivePluginEnabled = viewModel::setGitHubLivePluginEnabled,
-                onShowMessage = viewModel::showMessage,
-                onSaveAppPin = viewModel::saveAppLockPin,
-                onToggleAppLockEnabled = viewModel::setAppLockEnabled,
-                onToggleAppLockBiometric = viewModel::setAppLockBiometricEnabled,
-                onSelectAppLockTimeout = viewModel::setAppLockTimeout,
-                onLockAppNow = viewModel::lockAppNow,
-                onRepoSearchChanged = viewModel::updateGitHubRepoSearch,
-                onSelectRepo = viewModel::selectGitHubRepository,
-                onBackToRepoList = viewModel::backToGitHubRepositories,
-                onSelectBranch = viewModel::selectGitHubBranch,
-                onCreateBranch = viewModel::createGitHubBranch,
-                onNavigateDir = { dir -> viewModel.loadGitHubDirectory(dir, forceRefresh = false) },
-                onOpenRemoteFile = viewModel::openRemoteGitHubFile,
-                onCreateRemoteFile = viewModel::createRemoteGitHubFile,
-                onCreateRemoteFolder = viewModel::createRemoteGitHubFolder,
-                onRequestUploadBinaryFile = { uploadGitHubBinaryLauncher.launch(arrayOf("*/*")) },
-                onDeleteRemoteFile = viewModel::deleteRemoteGitHubFile,
-                onOpenGistFile = viewModel::openGitHubGistFile,
-                onCreateGist = viewModel::createGitHubGist,
-                onAddFileToGist = viewModel::addFileToGitHubGist,
-                onDeleteGist = viewModel::deleteGitHubGist,
-                onDeleteGistFile = viewModel::deleteGitHubGistFile,
-                showStepByStepTips = state.showStepByStepTips,
-                dismissedGuideBanners = state.dismissedGuideBanners,
-                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
-                onOpenSyncPanel = { viewModel.openGitHubSyncPanel() }
-            )
-        }
+        ActiveModalSheet.GITHUB_LIVE_WORKSPACE,
         ActiveModalSheet.PLUGIN_STORE -> {
-            PluginStoreSheet(
-                state = state.externalPluginStoreState,
-                onRefreshRegistry = viewModel::refreshExternalPluginRegistry,
-                onUpdateRegistryUrl = viewModel::updateExternalPluginRegistryUrl,
-                onInstallFromRegistry = viewModel::installExternalPluginFromRegistry,
-                onImportLocalZip = {
+            GitHubAndPluginSheetsHost(
+                state = state,
+                viewModel = viewModel,
+                onUploadGitHubBinary = { uploadGitHubBinaryLauncher.launch(arrayOf("*/*")) },
+                onImportExternalPluginZip = {
                     importExternalPluginZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
                 },
-                onExportSampleJsonFormatterZip = {
-                    pendingSamplePluginExportType = "web_tool"
-                    exportSamplePluginZipLauncher.launch("sample-json-formatter.zip")
-                },
-                onExportSampleDraculaThemeZip = {
-                    pendingSamplePluginExportType = "theme"
-                    exportSamplePluginZipLauncher.launch("sample-dracula-theme.zip")
-                },
-                onExportAdditionalLanguageModesZip = {
-                    pendingSamplePluginExportType = "grammar_pack"
-                    exportSamplePluginZipLauncher.launch("additional-language-modes.zip")
-                },
-                onExportSampleAcodePluginZip = {
-                    pendingSamplePluginExportType = "acode_compat"
-                    exportSamplePluginZipLauncher.launch("sample-acode-formatter.zip")
-                },
-                onTogglePluginEnabled = viewModel::toggleExternalPluginEnabled,
-                onUninstallPlugin = viewModel::uninstallExternalPlugin,
-                onApplyThemePlugin = viewModel::applyExternalThemePlugin,
-                onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
-                onLaunchWebToolPlugin = { id -> viewModel.launchExternalWebToolPlugin(id) },
-                onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
-                onInsertSnippet = viewModel::insertExternalPluginSnippet,
-                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
-                onDismiss = viewModel::dismissSheet,
-                guideLanguage = state.guideLanguage,
-                showStepByStepTips = state.showStepByStepTips,
-                dismissedGuideBanners = state.dismissedGuideBanners,
-                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
-                enabledBuiltInPlugins = state.enabledBuiltInProPlugins,
-                onToggleBuiltInPlugin = viewModel::toggleBuiltInProPlugin,
-                onRunBuiltInPlugin = { id ->
-                    when (id) {
-                        BuiltInProPluginId.CODE_FORMATTER_PRO -> {
-                            viewModel.dismissSheet()
-                            viewModel.formatActiveFileWithBuiltInFormatter()
-                        }
-                        BuiltInProPluginId.SNIPPETS_PRO -> viewModel.openSheet(ActiveModalSheet.SNIPPETS_PRO)
-                        BuiltInProPluginId.CODEMAP_OUTLINE -> viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE)
-                        BuiltInProPluginId.LOCALHOST_SERVER -> viewModel.openSheet(ActiveModalSheet.LOCALHOST_SERVER)
-                        else -> Unit
-                    }
+                onExportSamplePluginZip = { exportType, fileName ->
+                    pendingSamplePluginExportType = exportType
+                    exportSamplePluginZipLauncher.launch(fileName)
                 }
             )
         }
@@ -1799,7 +1724,8 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.PLAY_STORE_GUIDE,
         ActiveModalSheet.SNIPPETS_PRO,
         ActiveModalSheet.CODEMAP_OUTLINE,
-        ActiveModalSheet.LOCALHOST_SERVER -> {
+        ActiveModalSheet.LOCALHOST_SERVER,
+        ActiveModalSheet.PYTHON_RUNNER -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
@@ -1869,7 +1795,11 @@ private fun Stage16ModalSheetsHost(
             ToolsHubSheet(
                 guideLanguage = state.guideLanguage,
                 onDismiss = viewModel::dismissSheet,
+                pinnedToolIds = state.pinnedToolIds,
+                recentToolIds = state.recentToolIds,
+                onTogglePinTool = { actionId -> viewModel.togglePinnedTool(actionId.name) },
                 onSelectAction = { actionId ->
+                    viewModel.recordRecentTool(actionId.name)
                     when (actionId) {
                         ToolsHubActionId.AI_PATCHER -> viewModel.openSheet(ActiveModalSheet.AI_PATCHER)
                         ToolsHubActionId.COMMAND_PALETTE -> viewModel.openCommandPalette(true)
@@ -1881,6 +1811,7 @@ private fun Stage16ModalSheetsHost(
                         }
                         ToolsHubActionId.SNIPPETS_PRO -> viewModel.openSheet(ActiveModalSheet.SNIPPETS_PRO)
                         ToolsHubActionId.CODEMAP_OUTLINE -> viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE)
+                        ToolsHubActionId.PYTHON_PRO_RUNNER -> viewModel.openSheet(ActiveModalSheet.PYTHON_RUNNER)
                         ToolsHubActionId.LSP_SETTINGS -> viewModel.openSheet(ActiveModalSheet.LSP_SETTINGS)
                         ToolsHubActionId.GUIDED_TEST_APK -> viewModel.openGuidedTestApkWizard()
                         ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
@@ -1905,6 +1836,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.SPLASH_STUDIO -> viewModel.openSheet(ActiveModalSheet.SPLASH_STUDIO)
                         ToolsHubActionId.GITHUB_SYNC_PUSH -> viewModel.openGitHubSyncPanel()
                         ToolsHubActionId.GITHUB_LIVE_WORKSPACE -> viewModel.openGitHubLiveWorkspace()
+                        ToolsHubActionId.GITHUB_MANAGER_PRO -> viewModel.openGitHubLiveWorkspace()
                         ToolsHubActionId.REMOTE_FTP_SFTP -> viewModel.openRemoteServerSheet()
                         ToolsHubActionId.PLUGIN_STORE -> viewModel.openSheet(ActiveModalSheet.PLUGIN_STORE)
                         ToolsHubActionId.WORKFLOW_PACKS -> viewModel.openSheet(ActiveModalSheet.WORKFLOW_PACKS)
@@ -1991,7 +1923,8 @@ private fun Stage16ModalSheetsHost(
                 onPullLatest = viewModel::pullGitHubSyncLatestChanges,
                 onDismissPushSuccess = viewModel::dismissGitHubPushSuccess,
                 onApplyCiPreset = viewModel::applyCiWorkflowPreset,
-                onOpenAutoSign = { showPlayStoreAutoSignDialog = true }
+                onOpenAutoSign = { showPlayStoreAutoSignDialog = true },
+                onSelectConflictResolution = viewModel::setGitHubConflictResolution
             )
             val syncBinding = state.githubSyncState.binding
             if (showPlayStoreAutoSignDialog && syncBinding != null && syncBinding.isConnected) {
@@ -2153,6 +2086,21 @@ private fun Stage16ModalSheetsHost(
                     }.onFailure {
                         viewModel.showMessage("Could not open browser for $url")
                     }
+                },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.PYTHON_RUNNER -> {
+            val activePyTab = state.activeTab?.takeIf {
+                it.tabKind == EditorTabKind.CODE && it.fileName.endsWith(".py", ignoreCase = true)
+            }
+            PythonRunnerSheet(
+                activeFileName = activePyTab?.fileName,
+                activePythonCode = activePyTab?.content,
+                guideLanguage = state.guideLanguage,
+                onCopyOutput = { text ->
+                    onCopyToClipboard(text)
+                    viewModel.showMessage("Copied Python output")
                 },
                 onDismiss = viewModel::dismissSheet
             )
@@ -2436,6 +2384,120 @@ private fun IdeAuxiliaryOverlaysHost(
             onToggleShowStepByStepTips = viewModel::setShowStepByStepTips,
             onResetDismissedTips = viewModel::resetDismissedGuideBanners
         )
+    }
+}
+
+@Composable
+private fun GitHubAndPluginSheetsHost(
+    state: com.example.patchforge.ui.state.PatchForgeUiState,
+    viewModel: PatchForgeViewModel,
+    onUploadGitHubBinary: () -> Unit,
+    onImportExternalPluginZip: () -> Unit,
+    onExportSamplePluginZip: (exportType: String, fileName: String) -> Unit
+) {
+    when (state.activeSheet) {
+        ActiveModalSheet.GITHUB_LIVE_WORKSPACE -> {
+            GitHubWorkspaceSheet(
+                state = state.githubLiveState,
+                isOnline = state.isOnline,
+                guideLanguage = state.guideLanguage,
+                appLockConfig = state.appLockConfig,
+                onDismiss = viewModel::dismissSheet,
+                onSelectTab = viewModel::selectGitHubWorkspaceTab,
+                onOpenGuide = { viewModel.openGuide(GuideScreenId.GITHUB_LIVE_WORKSPACE) },
+                onOpenSecurityGuide = { viewModel.openGuide(GuideScreenId.APP_LOCK_AND_SECURITY) },
+                onRefreshCurrent = viewModel::refreshCurrentGitHubWorkspaceTab,
+                onStartDeviceFlow = viewModel::startGitHubDeviceFlow,
+                onCancelDeviceFlow = viewModel::cancelGitHubDeviceFlow,
+                onSignInWithPat = viewModel::signInGitHubWithPat,
+                onReconnect = viewModel::reconnectGitHubAccount,
+                onSignOut = viewModel::signOutGitHubAccount,
+                onClearCache = viewModel::clearGitHubLiveCache,
+                onToggleAskCommitMessage = viewModel::setGitHubAskForCommitMessage,
+                onToggleLivePluginEnabled = viewModel::setGitHubLivePluginEnabled,
+                onShowMessage = viewModel::showMessage,
+                onSaveAppPin = viewModel::saveAppLockPin,
+                onToggleAppLockEnabled = viewModel::setAppLockEnabled,
+                onToggleAppLockBiometric = viewModel::setAppLockBiometricEnabled,
+                onSelectAppLockTimeout = viewModel::setAppLockTimeout,
+                onLockAppNow = viewModel::lockAppNow,
+                onRepoSearchChanged = viewModel::updateGitHubRepoSearch,
+                onSelectRepo = viewModel::selectGitHubRepository,
+                onBackToRepoList = viewModel::backToGitHubRepositories,
+                onSelectBranch = viewModel::selectGitHubBranch,
+                onCreateBranch = viewModel::createGitHubBranch,
+                onNavigateDir = { dir -> viewModel.loadGitHubDirectory(dir, forceRefresh = false) },
+                onOpenRemoteFile = viewModel::openRemoteGitHubFile,
+                onCreateRemoteFile = viewModel::createRemoteGitHubFile,
+                onCreateRemoteFolder = viewModel::createRemoteGitHubFolder,
+                onRequestUploadBinaryFile = onUploadGitHubBinary,
+                onDeleteRemoteFile = viewModel::deleteRemoteGitHubFile,
+                onOpenGistFile = viewModel::openGitHubGistFile,
+                onCreateGist = viewModel::createGitHubGist,
+                onAddFileToGist = viewModel::addFileToGitHubGist,
+                onDeleteGist = viewModel::deleteGitHubGist,
+                onDeleteGistFile = viewModel::deleteGitHubGistFile,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                onOpenSyncPanel = { viewModel.openGitHubSyncPanel() },
+                pinnedRepoNames = state.pinnedGitHubRepos,
+                onTogglePinRepo = viewModel::togglePinnedGitHubRepo,
+                onDeleteBranch = viewModel::deleteGitHubBranch,
+                onQuickCommitActiveFile = viewModel::quickCommitActiveFileToGitHub
+            )
+        }
+        ActiveModalSheet.PLUGIN_STORE -> {
+            PluginStoreSheet(
+                state = state.externalPluginStoreState,
+                onRefreshRegistry = viewModel::refreshExternalPluginRegistry,
+                onUpdateRegistryUrl = viewModel::updateExternalPluginRegistryUrl,
+                onInstallFromRegistry = viewModel::installExternalPluginFromRegistry,
+                onImportLocalZip = onImportExternalPluginZip,
+                onExportSampleJsonFormatterZip = {
+                    onExportSamplePluginZip("web_tool", "sample-json-formatter.zip")
+                },
+                onExportSampleDraculaThemeZip = {
+                    onExportSamplePluginZip("theme", "sample-dracula-theme.zip")
+                },
+                onExportAdditionalLanguageModesZip = {
+                    onExportSamplePluginZip("grammar_pack", "additional-language-modes.zip")
+                },
+                onExportSampleAcodePluginZip = {
+                    onExportSamplePluginZip("acode_compat", "sample-acode-formatter.zip")
+                },
+                onTogglePluginEnabled = viewModel::toggleExternalPluginEnabled,
+                onUninstallPlugin = viewModel::uninstallExternalPlugin,
+                onApplyThemePlugin = viewModel::applyExternalThemePlugin,
+                onResetDefaultTheme = viewModel::resetToDefaultDeepObsidianTheme,
+                onLaunchWebToolPlugin = { id -> viewModel.launchExternalWebToolPlugin(id) },
+                onApplyWorkflowPlugin = viewModel::applyExternalWorkflowPlugin,
+                onInsertSnippet = viewModel::insertExternalPluginSnippet,
+                onOpenHelpGuide = { viewModel.openGuide(GuideScreenId.EXTERNAL_PLUGIN_STORE) },
+                onDismiss = viewModel::dismissSheet,
+                guideLanguage = state.guideLanguage,
+                showStepByStepTips = state.showStepByStepTips,
+                dismissedGuideBanners = state.dismissedGuideBanners,
+                onDismissGuideBanner = viewModel::dismissContextualGuideBanner,
+                enabledBuiltInPlugins = state.enabledBuiltInProPlugins,
+                onToggleBuiltInPlugin = viewModel::toggleBuiltInProPlugin,
+                onRunBuiltInPlugin = { id ->
+                    when (id) {
+                        BuiltInProPluginId.CODE_FORMATTER_PRO -> {
+                            viewModel.dismissSheet()
+                            viewModel.formatActiveFileWithBuiltInFormatter()
+                        }
+                        BuiltInProPluginId.SNIPPETS_PRO -> viewModel.openSheet(ActiveModalSheet.SNIPPETS_PRO)
+                        BuiltInProPluginId.CODEMAP_OUTLINE -> viewModel.openSheet(ActiveModalSheet.CODEMAP_OUTLINE)
+                        BuiltInProPluginId.LOCALHOST_SERVER -> viewModel.openSheet(ActiveModalSheet.LOCALHOST_SERVER)
+                        BuiltInProPluginId.PYTHON_PRO_RUNNER -> viewModel.openSheet(ActiveModalSheet.PYTHON_RUNNER)
+                        BuiltInProPluginId.GITHUB_MANAGER_PRO -> viewModel.openGitHubLiveWorkspace()
+                        else -> Unit
+                    }
+                }
+            )
+        }
+        else -> Unit
     }
 }
 
