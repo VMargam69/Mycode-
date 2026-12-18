@@ -89,6 +89,7 @@ import com.example.patchforge.ui.components.MarkdownPreviewSheet
 import com.example.patchforge.ui.components.OfflineBuildsVaultSheet
 import com.example.patchforge.ui.components.PerformanceAuditSheet
 import com.example.patchforge.ui.components.PlayStoreAutoSignDialog
+import com.example.patchforge.ui.components.PlayStoreGuideSheet
 import com.example.patchforge.ui.components.PluginManagerSheet
 import com.example.patchforge.ui.components.PluginStoreSheet
 import com.example.patchforge.ui.components.PluginWebToolSheet
@@ -1180,7 +1181,8 @@ fun PatchForgeIdeScreen(
                 vaultArtifactCount = state.vaultArtifacts.size,
                 isJdk21Ready = state.isJdk21Ready,
                 offlinePreflightReport = state.offlinePreflightReport,
-                onOpenOfflineBuildsVault = viewModel::openOfflineBuildsVault
+                onOpenOfflineBuildsVault = viewModel::openOfflineBuildsVault,
+                onOpenPlayStoreGuide = { viewModel.openPlayStoreGuide() }
             )
             LaunchedEffect(state.activeProject?.id, state.toolchainStatuses) {
                 viewModel.refreshOfflinePreflightCheck()
@@ -1739,7 +1741,8 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.SETTINGS_HUB,
         ActiveModalSheet.GITHUB_SYNC,
         ActiveModalSheet.PERFORMANCE_AUDIT,
-        ActiveModalSheet.OFFLINE_BUILDS_VAULT -> {
+        ActiveModalSheet.OFFLINE_BUILDS_VAULT,
+        ActiveModalSheet.PLAY_STORE_GUIDE -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
@@ -1827,6 +1830,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.LIVE_LOGCAT -> viewModel.openSheet(ActiveModalSheet.LOGCAT_VIEWER)
                         ToolsHubActionId.PERFORMANCE_AUDIT -> viewModel.openPerformanceAudit()
                         ToolsHubActionId.RELEASE_HELPER -> viewModel.openSheet(ActiveModalSheet.RELEASE_HELPER)
+                        ToolsHubActionId.PLAY_STORE_GUIDE -> viewModel.openPlayStoreGuide()
                         ToolsHubActionId.BUILD_FEATURES -> viewModel.openSheet(ActiveModalSheet.BUILD_FEATURES)
                         ToolsHubActionId.SMART_PREVIEW -> {
                             viewModel.dismissSheet()
@@ -1952,6 +1956,10 @@ private fun Stage16ModalSheetsHost(
                             viewModel.showMessage("Could not open browser for $url")
                         }
                     },
+                    onOpenPlayStoreGuide = {
+                        showPlayStoreAutoSignDialog = false
+                        viewModel.openPlayStoreGuide()
+                    },
                     onDismiss = { showPlayStoreAutoSignDialog = false }
                 )
             }
@@ -2016,6 +2024,20 @@ private fun Stage16ModalSheetsHost(
                     }
                 },
                 onDeleteArtifact = viewModel::deleteVaultArtifact,
+                onOpenPlayStoreGuide = { viewModel.openPlayStoreGuide() },
+                onCheckArtifactCompliance = { artifact ->
+                    viewModel.openPlayStoreGuide(File(artifact.filePath))
+                },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.PLAY_STORE_GUIDE -> {
+            PlayStoreGuideSheet(
+                report = state.playStoreComplianceReport,
+                targetLabel = state.playStoreComplianceTargetLabel,
+                isChecking = state.isCheckingPlayStoreCompliance,
+                guideLanguage = state.guideLanguage,
+                onRecheck = viewModel::recheckPlayStoreCompliance,
                 onDismiss = viewModel::dismissSheet
             )
         }

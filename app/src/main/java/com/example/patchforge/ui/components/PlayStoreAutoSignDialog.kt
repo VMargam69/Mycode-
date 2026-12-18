@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -80,6 +81,7 @@ fun PlayStoreAutoSignDialog(
     onUploadSecrets: (alias: String, storePass: String, keyPass: String, serviceAccountJson: String) -> Unit,
     onCopySecretValue: (secretName: String, value: String) -> Unit,
     onOpenGitHubSecretsPage: (String) -> Unit,
+    onOpenPlayStoreGuide: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Generate, 1 = Import
@@ -166,6 +168,17 @@ fun PlayStoreAutoSignDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                }
+
+                TextButton(
+                    onClick = onOpenPlayStoreGuide,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("autosign_open_play_guide_button")
+                ) {
+                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(IdeUiStrings.text(IdeStrKey.PLAY_GUIDE_BTN_STEP_BY_STEP, guideLanguage))
                 }
 
                 // Mode Tabs: Generate New / Import Existing

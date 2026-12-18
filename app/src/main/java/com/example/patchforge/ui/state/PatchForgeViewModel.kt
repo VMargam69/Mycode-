@@ -109,6 +109,7 @@ import com.example.patchforge.plugin.local.OfflineGradlePreflightChecker
 import com.example.patchforge.storage.BuildArtifactSource
 import com.example.patchforge.storage.ExternalOpenIntentRouter
 import com.example.patchforge.storage.ExternalOpenKind
+import com.example.patchforge.github.ci.PlayStoreAabComplianceChecker
 import com.example.patchforge.storage.OfflineBuildsVaultManager
 import com.example.patchforge.storage.SafLinkedFolderBinding
 import com.example.patchforge.storage.SafLinkedFolderBindingStore
@@ -9729,6 +9730,50 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(vaultArtifacts = remaining) }
             if (deleted) {
                 showMessage("Deleted saved build from Offline Vault.")
+            }
+        }
+    }
+
+    // === Stage 24: Play Store 5-Point AAB Compliance Checker & Guide ===
+
+    fun openPlayStoreGuide(artifactFile: File? = null) {
+        val targetPath = artifactFile?.takeIf { it.exists() && it.isFile }?.absolutePath
+        val label = artifactFile?.name ?: _uiState.value.activeProject?.name ?: "Project"
+        _uiState.update {
+            it.copy(
+                activeSheet = ActiveModalSheet.PLAY_STORE_GUIDE,
+                playStoreComplianceTargetLabel = label,
+                playStoreComplianceArtifactPath = targetPath,
+                isCheckingPlayStoreCompliance = true
+            )
+        }
+        runPlayStoreComplianceCheck(artifactFile)
+    }
+
+    fun recheckPlayStoreCompliance() {
+        val artifact = _uiState.value.playStoreComplianceArtifactPath?.let { File(it) }?.takeIf { it.exists() }
+        _uiState.update { it.copy(isCheckingPlayStoreCompliance = true) }
+        runPlayStoreComplianceCheck(artifact)
+    }
+
+    private fun runPlayStoreComplianceCheck(artifactFile: File?) {
+        val state = _uiState.value
+        val projectDir = state.activeProject?.rootPath?.let { File(it) }
+        val hasKeystore = state.keystoreMetadata != null || state.githubSyncState.autoSignState.hasKeystoreReady
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                PlayStoreAabComplianceChecker.inspect(
+                    projectDir = projectDir,
+                    artifactFile = artifactFile,
+                    hasKeystoreConfigured = hasKeystore
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    playStoreComplianceReport = report,
+                    playStoreComplianceTargetLabel = report.targetLabel,
+                    isCheckingPlayStoreCompliance = false
+                )
             }
         }
     }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,6 +93,8 @@ fun OfflineBuildsVaultSheet(
     onSaveArtifactToPhone: (OfflineBuildArtifact) -> Unit,
     onShareArtifact: (OfflineBuildArtifact) -> Unit,
     onDeleteArtifact: (String) -> Unit,
+    onOpenPlayStoreGuide: () -> Unit = {},
+    onCheckArtifactCompliance: (OfflineBuildArtifact) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var pendingDeleteArtifact by remember { mutableStateOf<OfflineBuildArtifact?>(null) }
@@ -154,6 +157,16 @@ fun OfflineBuildsVaultSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = onOpenPlayStoreGuide,
+                            modifier = Modifier.testTag("vault_open_play_guide_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = IdeUiStrings.text(IdeStrKey.PLAY_GUIDE_BTN_GUIDE, guideLanguage),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                         IconButton(
                             onClick = onDismiss,
@@ -330,6 +343,7 @@ fun OfflineBuildsVaultSheet(
                             onInstall = { onInstallArtifact(artifact) },
                             onSaveToPhone = { onSaveArtifactToPhone(artifact) },
                             onShare = { onShareArtifact(artifact) },
+                            onCheckCompliance = { onCheckArtifactCompliance(artifact) },
                             onDelete = { pendingDeleteArtifact = artifact }
                         )
                     }
@@ -387,6 +401,7 @@ private fun OfflineBuildArtifactCard(
     onInstall: () -> Unit,
     onSaveToPhone: () -> Unit,
     onShare: () -> Unit,
+    onCheckCompliance: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isApk = artifact.format.equals("apk", ignoreCase = true)
@@ -542,6 +557,19 @@ private fun OfflineBuildArtifactCard(
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onCheckCompliance,
+                    modifier = Modifier.testTag("vault_check_compliance_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = IdeUiStrings.text(
+                            if (isApk) IdeStrKey.PLAY_GUIDE_BTN_CHECK_APK else IdeStrKey.PLAY_GUIDE_BTN_CHECK_AAB,
+                            guideLanguage
+                        ),
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(

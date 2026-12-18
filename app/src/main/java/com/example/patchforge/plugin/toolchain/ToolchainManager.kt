@@ -528,7 +528,7 @@ class ToolchainManager(
 
     /**
      * Queries GitHub Releases API (when online) for the latest ARM64 open-source toolchain releases
-     * (`lzhiyong/termux-ndk` and `lzhiyong/android-sdk-tools`).
+     * (`HomuHomu833/android-ndk-custom` and `lzhiyong/android-sdk-tools`).
      */
     suspend fun fetchLatestOpenSourceReleases(githubToken: String? = null): Map<ToolchainSlot, ResolvedToolchainRelease> =
         withContext(Dispatchers.IO) {

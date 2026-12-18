@@ -725,6 +725,83 @@ enum class IdeStrKey(
     PREFLIGHT_CLOUD_RECOMMENDED(
         "Use GitHub Cloud Build",
         "GitHub Cloud Build ବ୍ୟବହାର କରନ୍ତୁ"
+    ),
+    // Stage 24: Play Store 5-Point AAB Compliance Checker & Bilingual Publishing Guide
+    PLAY_GUIDE_TITLE(
+        "Play Store Guide & Check",
+        "Play Store ଗାଇଡ୍ ଓ ଯାଞ୍ଚ"
+    ),
+    PLAY_GUIDE_SUBTITLE(
+        "5-Point AAB Compliance & Publishing Guide",
+        "୫-ପଏଣ୍ଟ AAB ଯାଞ୍ଚ ଓ ପବ୍ଲିସିଂ ଗାଇଡ୍"
+    ),
+    PLAY_GUIDE_TOOLS_TITLE(
+        "Play Store Publishing Guide & 5-Point Check",
+        "Play Store ପବ୍ଲିସିଂ ଗାଇଡ୍ ଓ ୫-ପଏଣ୍ଟ ଯାଞ୍ଚ"
+    ),
+    PLAY_GUIDE_TOOLS_SUB(
+        "Check .aab rules, APK vs AAB, 6 steps & troubleshooting",
+        ".aab ନିୟମ, APK ବନାମ AAB, ୬ଟି ଷ୍ଟେପ୍ ଓ ସମସ୍ୟା ସମାଧାନ"
+    ),
+    PLAY_GUIDE_BTN_STEP_BY_STEP(
+        "Step-by-Step Guide",
+        "ସହଜ ଗାଇଡ୍ ଦେଖନ୍ତୁ"
+    ),
+    PLAY_GUIDE_BTN_CHECK_AAB(
+        "Check AAB",
+        "AAB ଯାଞ୍ଚ"
+    ),
+    PLAY_GUIDE_BTN_CHECK_APK(
+        "Check APK",
+        "APK ଯାଞ୍ଚ"
+    ),
+    PLAY_GUIDE_BTN_GUIDE(
+        "Play Guide",
+        "Play ଗାଇଡ୍"
+    ),
+    PLAY_GUIDE_BTN_RECHECK(
+        "Re-check Now",
+        "ପୁଣି ଯାଞ୍ଚ କରନ୍ତୁ"
+    ),
+    PLAY_GUIDE_SEC_COMPLIANCE(
+        "Live 5-Point Compliance Summary",
+        "ଲାଇଭ୍ ୫-ପଏଣ୍ଟ କମ୍ପ୍ଲାଏନ୍ସ ଯାଞ୍ଚ"
+    ),
+    PLAY_GUIDE_SEC_COMPARE(
+        "APK vs AAB Comparison",
+        "APK ବନାମ AAB ତୁଳନା"
+    ),
+    PLAY_GUIDE_SEC_FLOW(
+        "2-Track Cloud Build Flow",
+        "୨-ଟ୍ରାକ୍ କ୍ଲାଉଡ୍ ବିଲ୍ଡ୍ ଫ୍ଲୋ"
+    ),
+    PLAY_GUIDE_SEC_STEPS(
+        "6-Step Beginner Guide",
+        "୬-ଷ୍ଟେପ୍ ଆରମ୍ଭରୁ Play Store ଗାଇଡ୍"
+    ),
+    PLAY_GUIDE_SEC_CHECKLIST(
+        "Pre-Publish Checklist",
+        "ପବ୍ଲିସ୍ ପୂର୍ବରୁ ଚେକ୍‌ଲିଷ୍ଟ୍"
+    ),
+    PLAY_GUIDE_SEC_RULES(
+        "3 Golden Rules",
+        "୩ଟି ସୁନା ନିୟମ"
+    ),
+    PLAY_GUIDE_SEC_TROUBLESHOOT(
+        "Troubleshooting Guide",
+        "ସାଧାରଣ ତ୍ରୁଟି ଓ ସମାଧାନ"
+    ),
+    PLAY_GUIDE_STATUS_PASS(
+        "PASS",
+        "ଠିକ୍"
+    ),
+    PLAY_GUIDE_STATUS_WARN(
+        "WARN",
+        "ସତର୍କତା"
+    ),
+    PLAY_GUIDE_STATUS_FAIL(
+        "FAIL",
+        "ତ୍ରୁଟି"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

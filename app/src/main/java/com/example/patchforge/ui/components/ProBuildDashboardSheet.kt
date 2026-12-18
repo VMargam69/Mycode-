@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -133,7 +134,8 @@ fun ProBuildDashboardSheet(
     vaultArtifactCount: Int = 0,
     isJdk21Ready: Boolean = false,
     offlinePreflightReport: OfflineGradlePreflightReport? = null,
-    onOpenOfflineBuildsVault: () -> Unit = {}
+    onOpenOfflineBuildsVault: () -> Unit = {},
+    onOpenPlayStoreGuide: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
@@ -536,23 +538,45 @@ fun ProBuildDashboardSheet(
                         }
                     }
 
-                    // Stage 23: Offline Builds Vault shortcut + Honest Device Pre-Flight Summary
-                    FilledTonalButton(
-                        onClick = onOpenOfflineBuildsVault,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dashboard_open_offline_vault_button")
+                    // Stage 23 & 24: Offline Builds Vault + Play Store Guide & Check shortcuts
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (vaultArtifactCount > 0) {
-                                "${IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)} ($vaultArtifactCount)"
-                            } else {
-                                IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)
-                            },
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        FilledTonalButton(
+                            onClick = onOpenOfflineBuildsVault,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_open_offline_vault_button")
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (vaultArtifactCount > 0) {
+                                    "${IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)} ($vaultArtifactCount)"
+                                } else {
+                                    IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenPlayStoreGuide,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_open_play_guide_button")
+                        ) {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = IdeUiStrings.text(IdeStrKey.PLAY_GUIDE_BTN_GUIDE, guideLanguage),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (offlinePreflightReport != null) {

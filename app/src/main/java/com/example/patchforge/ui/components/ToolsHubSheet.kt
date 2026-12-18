@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ enum class ToolsHubActionId {
     LIVE_LOGCAT,
     PERFORMANCE_AUDIT,
     RELEASE_HELPER,
+    PLAY_STORE_GUIDE,
     BUILD_FEATURES,
     // 3. Live Preview & Design
     SMART_PREVIEW,
@@ -275,6 +277,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Bump versionCode, verify 16 KB & keystore signing guardrails",
                         subtitleOdia = "versionCode ବଢ଼ାନ୍ତୁ ଓ Play Store ନିୟମ ଯାଞ୍ଚ କରନ୍ତୁ",
                         keywords = "release helper play store audit version keystore signing"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.PLAY_STORE_GUIDE,
+                        icon = Icons.Default.VerifiedUser,
+                        titleEn = IdeStrKey.PLAY_GUIDE_TOOLS_TITLE.en,
+                        titleOdia = IdeStrKey.PLAY_GUIDE_TOOLS_TITLE.odia,
+                        subtitleEn = IdeStrKey.PLAY_GUIDE_TOOLS_SUB.en,
+                        subtitleOdia = IdeStrKey.PLAY_GUIDE_TOOLS_SUB.odia,
+                        keywords = "play store guide aab apk compliance 5 point checklist publishing troubleshooting odia"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.BUILD_CONSOLE,

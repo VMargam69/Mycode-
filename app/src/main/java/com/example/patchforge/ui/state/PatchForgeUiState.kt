@@ -12,6 +12,7 @@ import com.example.patchforge.github.ProjectGitHubConfig
 import com.example.patchforge.github.live.GitHubLiveWorkspaceState
 import com.example.patchforge.github.live.PendingRemoteCommitPrompt
 import com.example.patchforge.github.live.PendingRemoteConflictPrompt
+import com.example.patchforge.github.ci.PlayStoreComplianceReport
 import com.example.patchforge.github.sync.GitHubSyncUiState
 import com.example.patchforge.remote.RemoteServerUiState
 import com.example.patchforge.guide.BeginnerMilestone
@@ -100,7 +101,8 @@ enum class ActiveModalSheet {
     SETTINGS_HUB,
     GITHUB_SYNC,
     PERFORMANCE_AUDIT,
-    OFFLINE_BUILDS_VAULT
+    OFFLINE_BUILDS_VAULT,
+    PLAY_STORE_GUIDE
 }
 
 data class PatchForgeUiState(
@@ -262,7 +264,13 @@ data class PatchForgeUiState(
     val vaultDownloadProgress: Float = 0f,
     val vaultDownloadLabel: String = "",
     val vaultErrorMessage: String? = null,
-    val offlinePreflightReport: OfflineGradlePreflightReport? = null
+    val offlinePreflightReport: OfflineGradlePreflightReport? = null,
+
+    // Stage 24: Play Store 5-Point AAB Compliance Checker & Bilingual Publishing Guide
+    val playStoreComplianceReport: PlayStoreComplianceReport? = null,
+    val playStoreComplianceTargetLabel: String? = null,
+    val playStoreComplianceArtifactPath: String? = null,
+    val isCheckingPlayStoreCompliance: Boolean = false
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }

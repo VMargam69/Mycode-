@@ -54,7 +54,8 @@ enum class GuideScreenId {
     DIRECT_OFFLINE_BUILD,
     GITHUB_SYNC_AND_PUSH,
     PERFORMANCE_AUDIT,
-    SESSION_AND_FILES_ACCESS
+    SESSION_AND_FILES_ACCESS,
+    PLAY_STORE_GUIDE
 }
 
 enum class BeginnerMilestone(
@@ -1403,6 +1404,36 @@ object StepByStepGuideCatalog {
                     "Phone Folder Sync (SAF Linked Folder)",
                     "ଉପର ⋮ ମେନୁ କିମ୍ବା ଡ୍ରୟର୍ ⋮ ମେନୁର ପ୍ରଥମ ଆଇଟମ୍ 'ଫୋନ୍ ଫୋଲ୍ଡର୍ ସିଙ୍କ୍ (SAF)' ଖୋଲି Documents/CodeForge ବାଛନ୍ତୁ। Android Files, ZArchiver, MT Manager ଓ PC USB ରୁ ସିଧା ଫାଇଲ୍ ଦେଖି ଏଡିଟ୍ କରିହେବ ଏବଂ ଆପଣଙ୍କ ଟୋକେନ୍ ଓ Keystore ସମ୍ପୂର୍ଣ୍ଣ ସୁରକ୍ଷିତ ରହିବ।",
                     "Tap 'Phone Folder Sync (SAF)' at the very top of the top bar ⋮ menu or Explorer drawer ⋮ menu and pick Documents/CodeForge. Edits auto-mirror on save and sync back cleanly on resume while private tokens and keystores stay strictly isolated."
+                )
+            )
+        ),
+        GuideScreenId.PLAY_STORE_GUIDE to ScreenGuide(
+            screenId = GuideScreenId.PLAY_STORE_GUIDE,
+            titleOdia = "Play Store ୫-ପଏଣ୍ଟ AAB ଯାଞ୍ଚ ଓ ପବ୍ଲିସିଂ ଗାଇଡ୍",
+            titleEn = "Play Store 5-Point AAB Compliance & Publishing Guide",
+            summaryOdia = "Upload Keystore, targetSdk 35+, 16 KB ELF ଆଲାଇନ୍‌ମେଣ୍ଟ, versionCode (+1) ଏବଂ ପରମିଶନ୍ ଯାଞ୍ଚ କରି ସହଜରେ Play Store ରେ ଆପ୍ ପବ୍ଲିସ୍ କରନ୍ତୁ।",
+            summaryEn = "Verify Upload Keystore signing, targetSdk 35+, 64-bit 16 KB ELF alignment, release mode/versionCode (+1), and clean permissions before uploading your .aab to Google Play Console.",
+            steps = listOf(
+                GuideStep(
+                    1,
+                    "୫-ପଏଣ୍ଟ କମ୍ପ୍ଲାଏନ୍ସ ଯାଞ୍ଚ ଚଲାନ୍ତୁ",
+                    "Run Live 5-Point Compliance Check",
+                    "Offline Builds Vault କିମ୍ବା Tools Hub ରୁ Play Store ଗାଇଡ୍ ଖୋଲି ଆପଣଙ୍କ ପ୍ରୋଜେକ୍ଟ କିମ୍ବା .aab/.apk ଫାଇଲ୍ ଯାଞ୍ଚ କରନ୍ତୁ।",
+                    "Open Play Store Guide from Builds Vault, Pro Build Dashboard, Auto-Sign, or Tools Hub to audit your project or built .aab/.apk."
+                ),
+                GuideStep(
+                    2,
+                    "ଥରେ Upload Keystore ବ୍ୟାକଅପ୍ ରଖନ୍ତୁ",
+                    "Create & Back Up Upload Keystore Once",
+                    "GitHub Sync > Play Store Auto-Sign ରେ Keystore ତିଆରି କରି Google Drive ରେ ସୁରକ୍ଷିତ ବ୍ୟାକଅପ୍ ରଖନ୍ତୁ — ପାସୱାର୍ଡ କେବେ ବି repo ରେ ଦିଅନ୍ତୁ ନାହିଁ।",
+                    "Generate your upload keystore inside GitHub Sync > Play Store Auto-Sign and back it up safely offline. Never commit secrets to git."
+                ),
+                GuideStep(
+                    3,
+                    "Internal Testing ପରେ Production",
+                    "Bump versionCode (+1) & Publish",
+                    "ପ୍ରତି ଅପଡେଟ୍ ପୂର୍ବରୁ versionCode +1 ବଢ଼ାନ୍ତୁ, Signed .aab ବିଲ୍ଡ କରନ୍ତୁ, ପ୍ରଥମେ Internal Testing ରେ ଯାଞ୍ଚ କରି ତାପରେ Production କୁ ପଠାନ୍ତୁ।",
+                    "Increment versionCode by +1 on every update, build a signed release .aab, test on Internal Testing first, then roll out to Production."
                 )
             )
         )
