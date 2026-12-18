@@ -639,6 +639,92 @@ enum class IdeStrKey(
     AUTOSIGN_UPLOAD_SUCCESS(
         "All secrets encrypted & uploaded to GitHub Actions.",
         "ସବୁ ସିକ୍ରେଟ୍ ଏନ୍‌କ୍ରିପ୍ଟ ହୋଇ GitHub Actions ରେ ଅପ୍‌ଲୋଡ୍ ହେଲା।"
+    ),
+
+    // ── Stage 23: Offline Toolchain Upgrade & APK/AAB Builds Vault ──
+    MENU_OFFLINE_BUILDS_VAULT(
+        "Offline Builds Vault",
+        "ଅଫଲାଇନ୍ ବିଲ୍ଡ୍ ଭଲ୍ଟ"
+    ),
+    VAULT_TITLE(
+        "Offline Builds Vault",
+        "ଅଫଲାଇନ୍ ବିଲ୍ଡ୍ ଭଲ୍ଟ"
+    ),
+    VAULT_SUBTITLE(
+        "Saved APKs & AABs ready to install, export, or share offline",
+        "ଅଫଲାଇନ୍‌ରେ ଇନ୍‌ଷ୍ଟଲ୍, ସେଭ୍ ବା ସେୟାର୍ ପାଇଁ ରଖାଯାଇଥିବା APK/AAB"
+    ),
+    VAULT_SUMMARY_COUNT(
+        "Saved Builds",
+        "ସେଭ୍ ଥିବା ବିଲ୍ଡ୍"
+    ),
+    VAULT_SUMMARY_STORAGE(
+        "Storage Used",
+        "ବ୍ୟବହୃତ ଷ୍ଟୋରେଜ୍"
+    ),
+    VAULT_DOWNLOAD_LATEST_APK(
+        "Download Latest APK from GitHub",
+        "GitHub ରୁ ନୂଆ APK ଡାଉନଲୋଡ୍ କରନ୍ତୁ"
+    ),
+    VAULT_DOWNLOADING(
+        "Downloading release APK...",
+        "ରିଲିଜ୍ APK ଡାଉନଲୋଡ୍ ହେଉଛି..."
+    ),
+    VAULT_EMPTY_TITLE(
+        "No offline builds saved yet",
+        "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଅଫଲାଇନ୍ ବିଲ୍ଡ୍ ନାହିଁ"
+    ),
+    VAULT_EMPTY_SUB(
+        "Build locally, run Direct Offline Build, or download the latest APK from GitHub Releases.",
+        "ଲୋକାଲ୍ ବିଲ୍ଡ୍ କରନ୍ତୁ ବା GitHub Releases ରୁ ନୂଆ APK ଏଠାକୁ ଡାଉନଲୋଡ୍ କରନ୍ତୁ।"
+    ),
+    VAULT_BTN_INSTALL(
+        "Install",
+        "ଇନ୍‌ଷ୍ଟଲ୍"
+    ),
+    VAULT_BTN_SAVE_TO_PHONE(
+        "Save to Phone",
+        "ଫୋନ୍‌ରେ ସେଭ୍"
+    ),
+    VAULT_BTN_SHARE(
+        "Share",
+        "ସେୟାର୍"
+    ),
+    VAULT_BTN_DELETE(
+        "Delete",
+        "ହଟାନ୍ତୁ"
+    ),
+    VAULT_DELETE_TITLE(
+        "Delete Saved Build?",
+        "ସେଭ୍ ଥିବା ବିଲ୍ଡ୍ ହଟାଇବେ କି?"
+    ),
+    VAULT_DELETE_BODY(
+        "This permanently removes the archived APK/AAB from the Offline Vault.",
+        "ଏହି APK/AAB ଫାଇଲ୍ ଅଫଲାଇନ୍ ଭଲ୍ଟରୁ ସମ୍ପୂର୍ଣ୍ଣ ହଟିଯିବ।"
+    ),
+    VAULT_BADGE_16KB_OK(
+        "16 KB OK",
+        "16 KB ଠିକ୍"
+    ),
+    VAULT_BADGE_16KB_WARN(
+        "Align Warn",
+        "ଆଲାଇନ୍ ସତର୍କତା"
+    ),
+    TOOLCHAIN_JDK21_LABEL(
+        "OpenJDK 21 ARM64",
+        "OpenJDK 21 ARM64 ରନ୍‌ଟାଇମ୍"
+    ),
+    PREFLIGHT_TITLE(
+        "Device Pre-Flight Check",
+        "ଡିଭାଇସ୍ ପ୍ରି-ଫ୍ଲାଇଟ୍ ଯାଞ୍ଚ"
+    ),
+    PREFLIGHT_READY(
+        "Ready for offline Gradle",
+        "ଅଫଲାଇନ୍ Gradle ପାଇଁ ପ୍ରସ୍ତୁତ"
+    ),
+    PREFLIGHT_CLOUD_RECOMMENDED(
+        "Use GitHub Cloud Build",
+        "GitHub Cloud Build ବ୍ୟବହାର କରନ୍ତୁ"
     );
 
     fun resolve(language: GuideLanguage): String = when (language) {

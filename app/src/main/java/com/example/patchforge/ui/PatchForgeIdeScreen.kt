@@ -86,6 +86,7 @@ import com.example.patchforge.ui.components.LanguageModePickerSheet
 import com.example.patchforge.ui.components.LogcatViewerSheet
 import com.example.patchforge.ui.components.LspSettingsSheet
 import com.example.patchforge.ui.components.MarkdownPreviewSheet
+import com.example.patchforge.ui.components.OfflineBuildsVaultSheet
 import com.example.patchforge.ui.components.PerformanceAuditSheet
 import com.example.patchforge.ui.components.PlayStoreAutoSignDialog
 import com.example.patchforge.ui.components.PluginManagerSheet
@@ -639,6 +640,7 @@ fun PatchForgeIdeScreen(
                 githubSyncPendingCount = state.githubSyncState.changes.size,
                 onOpenGitHubSync = { viewModel.openGitHubSyncPanel() },
                 onOpenDirectOfflineBuild = { viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD) },
+                onOpenOfflineBuildsVault = viewModel::openOfflineBuildsVault,
                 onOpenPerformanceAudit = { viewModel.openPerformanceAudit() },
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.EDITOR) },
                 onCreateNewFilePrompt = {
@@ -1174,8 +1176,15 @@ fun PatchForgeIdeScreen(
                 onOpenDirectBuildGuide = { viewModel.openGuide(GuideScreenId.DIRECT_OFFLINE_BUILD) },
                 onRunDirectBuild = { target, storePass, keyPass ->
                     viewModel.startDirectLightweightBuild(target, storePass, keyPass)
-                }
+                },
+                vaultArtifactCount = state.vaultArtifacts.size,
+                isJdk21Ready = state.isJdk21Ready,
+                offlinePreflightReport = state.offlinePreflightReport,
+                onOpenOfflineBuildsVault = viewModel::openOfflineBuildsVault
             )
+            LaunchedEffect(state.activeProject?.id, state.toolchainStatuses) {
+                viewModel.refreshOfflinePreflightCheck()
+            }
         }
         ActiveModalSheet.PROJECT_WIZARD -> {
             ProjectWizardSheet(
@@ -1729,7 +1738,8 @@ fun PatchForgeIdeScreen(
         ActiveModalSheet.THEME_STUDIO,
         ActiveModalSheet.SETTINGS_HUB,
         ActiveModalSheet.GITHUB_SYNC,
-        ActiveModalSheet.PERFORMANCE_AUDIT -> {
+        ActiveModalSheet.PERFORMANCE_AUDIT,
+        ActiveModalSheet.OFFLINE_BUILDS_VAULT -> {
             Stage16ModalSheetsHost(
                 state = state,
                 viewModel = viewModel,
@@ -1746,6 +1756,10 @@ fun PatchForgeIdeScreen(
                         .replace(Regex("[^A-Za-z0-9_-]"), "_")
                         .ifBlank { "codeforge" }
                     exportPlayKeystoreBackupLauncher.launch("${safeProj}-upload-keystore.p12")
+                },
+                onExportVaultArtifact = { artifactPath, suggestedName ->
+                    pendingArtifactExportPath = artifactPath
+                    exportArtifactLauncher.launch(suggestedName)
                 }
             )
         }
@@ -1787,7 +1801,8 @@ private fun Stage16ModalSheetsHost(
     onPlayServiceAccountJsonChanged: (String) -> Unit,
     onLaunchImportPlayKeystore: () -> Unit,
     onLaunchImportPlayServiceAccount: () -> Unit,
-    onLaunchExportPlayKeystoreBackup: () -> Unit
+    onLaunchExportPlayKeystoreBackup: () -> Unit,
+    onExportVaultArtifact: (artifactPath: String, suggestedName: String) -> Unit
 ) {
     when (state.activeSheet) {
         ActiveModalSheet.TOOLS_HUB -> {
@@ -1805,6 +1820,7 @@ private fun Stage16ModalSheetsHost(
                         ToolsHubActionId.AUTOPILOT_HUB -> viewModel.openSheet(ActiveModalSheet.AUTOPILOT_HUB)
                         ToolsHubActionId.PRO_BUILD_DASHBOARD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
                         ToolsHubActionId.DIRECT_OFFLINE_BUILD -> viewModel.openSheet(ActiveModalSheet.PRO_BUILD_DASHBOARD)
+                        ToolsHubActionId.OFFLINE_BUILDS_VAULT -> viewModel.openOfflineBuildsVault()
                         ToolsHubActionId.BUILD_CONSOLE -> viewModel.openSheet(ActiveModalSheet.BUILD_CONSOLE)
                         ToolsHubActionId.BUILD_PLUGINS -> viewModel.openSheet(ActiveModalSheet.PLUGIN_MANAGER)
                         ToolsHubActionId.NEW_PROJECT_WIZARD -> viewModel.openSheet(ActiveModalSheet.PROJECT_WIZARD)
@@ -1957,6 +1973,49 @@ private fun Stage16ModalSheetsHost(
                 onImportMetricsFile = onLaunchImportPerfMetrics,
                 onGenerateCloudPerfWorkflow = viewModel::generateCloudPerformanceWorkflow,
                 onOpenGuide = { viewModel.openGuide(GuideScreenId.PERFORMANCE_AUDIT) },
+                onDismiss = viewModel::dismissSheet
+            )
+        }
+        ActiveModalSheet.OFFLINE_BUILDS_VAULT -> {
+            val hostContext = LocalContext.current
+            val connectedRepo = state.githubSyncState.binding?.takeIf { it.isConnected }?.fullName
+                ?: state.projectGitHubConfig.repoFullName.takeIf { it.contains('/') }
+            OfflineBuildsVaultSheet(
+                artifacts = state.vaultArtifacts,
+                connectedRepoFullName = connectedRepo,
+                isOnline = state.isOnline,
+                isDownloadingRelease = state.isVaultDownloadingRelease,
+                downloadProgress = state.vaultDownloadProgress,
+                downloadLabel = state.vaultDownloadLabel,
+                errorMessage = state.vaultErrorMessage,
+                guideLanguage = state.guideLanguage,
+                onDownloadLatestReleaseApk = viewModel::downloadLatestReleaseApkToVault,
+                onInstallArtifact = { artifact -> viewModel.installBuiltApk(artifact.filePath) },
+                onSaveArtifactToPhone = { artifact -> onExportVaultArtifact(artifact.filePath, artifact.fileName) },
+                onShareArtifact = { artifact ->
+                    runCatching {
+                        val file = File(artifact.filePath)
+                        val uri = FileProvider.getUriForFile(
+                            hostContext,
+                            "${hostContext.packageName}.fileprovider",
+                            file
+                        )
+                        val mime = if (artifact.format.equals("apk", ignoreCase = true)) {
+                            "application/vnd.android.package-archive"
+                        } else {
+                            "application/octet-stream"
+                        }
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = mime
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        hostContext.startActivity(Intent.createChooser(shareIntent, "Share ${artifact.fileName}"))
+                    }.onFailure {
+                        viewModel.showMessage("Could not share ${artifact.fileName}")
+                    }
+                },
+                onDeleteArtifact = viewModel::deleteVaultArtifact,
                 onDismiss = viewModel::dismissSheet
             )
         }

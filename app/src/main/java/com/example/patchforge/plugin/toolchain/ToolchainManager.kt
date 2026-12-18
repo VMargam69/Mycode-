@@ -36,8 +36,15 @@ enum class ToolchainSlot(
     OPENJDK_17(
         id = "openjdk-17",
         title = "OpenJDK 17 ARM64 + Gradle Runtime",
-        description = "ARM64 JDK 17 runtime required to execute Gradle daemons on-device.",
+        description = "ARM64 JDK 17 runtime required to execute legacy Gradle daemons on-device.",
         defaultDownloadUrl = "https://api.adoptium.net/v3/binary/latest/17/ga/linux/aarch64/jdk/hotspot/normal/eclipse",
+        requiredMarkers = listOf("bin/java")
+    ),
+    OPENJDK_21(
+        id = "openjdk-21",
+        title = "OpenJDK 21 ARM64 (AGP 9 / Compose / SDK 36)",
+        description = "ARM64 Temurin JDK 21 runtime required for AGP 9.x, Jetpack Compose, Room/KSP, and Android SDK 36.",
+        defaultDownloadUrl = "https://api.adoptium.net/v3/binary/latest/21/ga/linux/aarch64/jdk/hotspot/normal/eclipse",
         requiredMarkers = listOf("bin/java")
     ),
     ANDROID_SDK_ARM64(
@@ -49,10 +56,10 @@ enum class ToolchainSlot(
     ),
     ANDROID_NDK_ARM64(
         id = "android-ndk-arm64",
-        title = "Android NDK r29 ARM64 + CMake + Ninja",
-        description = "ARM64 C++17 NDK + CMake + Ninja native toolchain (lzhiyong/termux-ndk compatible).",
-        defaultDownloadUrl = "https://github.com/lzhiyong/termux-ndk/releases/latest",
-        requiredMarkers = listOf("ndk-build", "cmake/bin/cmake")
+        title = "Android NDK r30 ARM64 (Lightweight 157 MB musl)",
+        description = "Drop-in ARM64 C++17/20 NDK r30 via HomuHomu833/android-ndk-custom (~157 MB static musl, 43% lighter than termux-ndk).",
+        defaultDownloadUrl = "https://github.com/HomuHomu833/android-ndk-custom/releases/download/r30/android-ndk-r30-aarch64-linux-musl.tar.xz",
+        requiredMarkers = listOf("ndk-build|toolchains/llvm/prebuilt")
     ),
     ALPINE_ROOTFS_OPTIONAL(
         id = "alpine-rootfs-optional",
@@ -121,7 +128,7 @@ class ToolchainManager(
             )
         }
         val missing = slot.requiredMarkers.filter { marker ->
-            findMarkerFile(dir, marker) == null
+            marker.split('|').none { alt -> findMarkerFile(dir, alt.trim()) != null }
         }
         val size = computeDirSize(dir)
         val hasAnyContent = size > 0L
@@ -168,9 +175,15 @@ class ToolchainManager(
     }
 
     fun resolveJavaHome(): String? {
-        val dir = slotDir(ToolchainSlot.OPENJDK_17)
-        val javaBin = findMarkerFile(dir, "bin/java") ?: return null
-        return javaBin.parentFile?.parentFile?.absolutePath
+        val jdk21Bin = findMarkerFile(slotDir(ToolchainSlot.OPENJDK_21), "bin/java")
+        if (jdk21Bin != null) return jdk21Bin.parentFile?.parentFile?.absolutePath
+        val jdk17Bin = findMarkerFile(slotDir(ToolchainSlot.OPENJDK_17), "bin/java") ?: return null
+        return jdk17Bin.parentFile?.parentFile?.absolutePath
+    }
+
+    fun resolveJava21Home(): String? {
+        val jdk21Bin = findMarkerFile(slotDir(ToolchainSlot.OPENJDK_21), "bin/java") ?: return null
+        return jdk21Bin.parentFile?.parentFile?.absolutePath
     }
 
     fun resolveAndroidHome(): String? {
@@ -232,15 +245,20 @@ class ToolchainManager(
 
     fun resolveKotlincPath(): String? {
         val sdkDir = slotDir(ToolchainSlot.ANDROID_SDK_ARM64)
-        val jdkDir = slotDir(ToolchainSlot.OPENJDK_17)
+        val jdk21Dir = slotDir(ToolchainSlot.OPENJDK_21)
+        val jdk17Dir = slotDir(ToolchainSlot.OPENJDK_17)
         return findFileByName(sdkDir, "kotlinc")?.absolutePath
-            ?: findFileByName(jdkDir, "kotlinc")?.absolutePath
+            ?: findFileByName(jdk21Dir, "kotlinc")?.absolutePath
+            ?: findFileByName(jdk17Dir, "kotlinc")?.absolutePath
     }
 
     fun resolveNdkHome(): String? {
         val dir = slotDir(ToolchainSlot.ANDROID_NDK_ARM64)
-        val marker = findMarkerFile(dir, "ndk-build") ?: return null
-        return marker.parentFile?.absolutePath
+        findMarkerFile(dir, "ndk-build")?.let { return it.parentFile?.absolutePath }
+        findMarkerFile(dir, "toolchains/llvm/prebuilt")?.let {
+            return it.parentFile?.parentFile?.parentFile?.absolutePath
+        }
+        return null
     }
 
     fun resolveProotBinary(): String? {
@@ -517,7 +535,7 @@ class ToolchainManager(
             val results = LinkedHashMap<ToolchainSlot, ResolvedToolchainRelease>()
             fetchLatestGitHubReleaseAsset(
                 slot = ToolchainSlot.ANDROID_NDK_ARM64,
-                repoFullName = "lzhiyong/termux-ndk",
+                repoFullName = "HomuHomu833/android-ndk-custom",
                 assetMatcher = { name ->
                     val lower = name.lowercase()
                     (lower.contains("aarch64") || lower.contains("arm64")) &&

@@ -105,8 +105,11 @@ import com.example.patchforge.settings.IdeSettingsSnapshot
 import com.example.patchforge.session.SessionTabSnapshot
 import com.example.patchforge.session.WorkspaceSessionSnapshot
 import com.example.patchforge.session.WorkspaceSessionStore
+import com.example.patchforge.plugin.local.OfflineGradlePreflightChecker
+import com.example.patchforge.storage.BuildArtifactSource
 import com.example.patchforge.storage.ExternalOpenIntentRouter
 import com.example.patchforge.storage.ExternalOpenKind
+import com.example.patchforge.storage.OfflineBuildsVaultManager
 import com.example.patchforge.storage.SafLinkedFolderBinding
 import com.example.patchforge.storage.SafLinkedFolderBindingStore
 import com.example.patchforge.storage.SafLinkedFolderManager
@@ -231,6 +234,7 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
     private val externalRegistryCacheFile = File(application.filesDir, "plugins/.registry_cache.json")
     private val artifactsRoot: File = File(application.filesDir, "artifacts")
     private val buildHistoryStore = BuildHistoryStore(File(application.filesDir, "build_history"))
+    private val buildsVaultManager = OfflineBuildsVaultManager(File(application.filesDir, "builds_vault"))
     private val syncBindingStore = GitHubSyncBindingStore(File(application.filesDir, "sync_bindings"))
     private val safLinkedFolderStore = SafLinkedFolderBindingStore(File(application.filesDir, "saf_links"))
     private val safLinkedFolderManager = SafLinkedFolderManager(application, safLinkedFolderStore)
@@ -2684,10 +2688,30 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
             elf16KbAligned = result.elf16KbAligned
         )
         viewModelScope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                buildHistoryStore.recordBuild(entry)
+            val (updated, vaultList) = withContext(Dispatchers.IO) {
+                val hist = buildHistoryStore.recordBuild(entry)
+                val outPath = result.outputArtifactPath
+                if (result.success && !outPath.isNullOrBlank()) {
+                    val outFile = File(outPath)
+                    if (outFile.exists() && outFile.isFile) {
+                        val vaultSource = when (mode) {
+                            "GitHub" -> BuildArtifactSource.GITHUB_ACTION
+                            "Direct Offline" -> BuildArtifactSource.LOCAL_DIRECT
+                            else -> BuildArtifactSource.LOCAL_GRADLE
+                        }
+                        runCatching {
+                            buildsVaultManager.registerArtifact(
+                                sourceFile = outFile,
+                                projectName = project.name,
+                                source = vaultSource,
+                                is16KbAligned = result.elf16KbAligned
+                            )
+                        }
+                    }
+                }
+                hist to buildsVaultManager.listArtifacts()
             }
-            _uiState.update { it.copy(buildHistory = updated) }
+            _uiState.update { it.copy(buildHistory = updated, vaultArtifacts = vaultList) }
         }
     }
 
@@ -9590,6 +9614,121 @@ class PatchForgeViewModel(application: Application) : AndroidViewModel(applicati
                         )
                     )
                 )
+            }
+        }
+    }
+
+    // === Stage 23: Offline Toolchain Upgrade & APK/AAB Builds Vault ===
+
+    fun openOfflineBuildsVault() {
+        _uiState.update {
+            it.copy(
+                activeSheet = ActiveModalSheet.OFFLINE_BUILDS_VAULT,
+                vaultErrorMessage = null
+            )
+        }
+        refreshOfflineBuildsVault()
+    }
+
+    fun refreshOfflineBuildsVault() {
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) { buildsVaultManager.listArtifacts() }
+            _uiState.update { it.copy(vaultArtifacts = items) }
+        }
+    }
+
+    fun refreshOfflinePreflightCheck() {
+        val state = _uiState.value
+        val projectDir = state.activeProject?.rootPath?.let { File(it) }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                OfflineGradlePreflightChecker.inspectDevice(
+                    context = app,
+                    filesDir = app.filesDir,
+                    hasJdk21 = toolchainManager.inspectSlot(ToolchainSlot.OPENJDK_21).isInstalled,
+                    hasArm64Aapt2 = toolchainManager.resolveAapt2Path() != null,
+                    hasNdk = toolchainManager.resolveNdkHome() != null,
+                    projectNeedsNdk = OfflineGradlePreflightChecker.projectContainsNdkSources(projectDir)
+                )
+            }
+            _uiState.update { it.copy(offlinePreflightReport = report) }
+        }
+    }
+
+    fun downloadLatestReleaseApkToVault() {
+        val state = _uiState.value
+        val project = state.activeProject ?: return
+        val binding = state.githubSyncState.binding?.takeIf { it.isConnected }
+        val ownerRepo = if (binding != null) {
+            binding.owner to binding.repo
+        } else {
+            val slug = state.projectGitHubConfig.repoFullName.trim()
+            if (slug.contains('/')) {
+                slug.substringBefore('/').trim() to slug.substringAfter('/').trim()
+            } else {
+                "" to ""
+            }
+        }
+        if (ownerRepo.first.isBlank() || ownerRepo.second.isBlank()) {
+            _uiState.update { it.copy(vaultErrorMessage = "Connect a GitHub repository first.") }
+            return
+        }
+        if (!state.isOnline) {
+            _uiState.update { it.copy(vaultErrorMessage = "Offline — connect to the internet to download from GitHub Releases.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isVaultDownloadingRelease = true,
+                    vaultDownloadProgress = 0.05f,
+                    vaultDownloadLabel = "Checking latest GitHub release...",
+                    vaultErrorMessage = null
+                )
+            }
+            val token = withContext(Dispatchers.IO) { githubTokenStore.readDecryptedToken() }
+            val result = withContext(Dispatchers.IO) {
+                buildsVaultManager.downloadLatestReleaseApkToVault(
+                    owner = ownerRepo.first,
+                    repo = ownerRepo.second,
+                    token = token,
+                    projectName = project.name,
+                    onProgress = { frac, label ->
+                        _uiState.update { cur ->
+                            cur.copy(
+                                vaultDownloadProgress = frac,
+                                vaultDownloadLabel = label
+                            )
+                        }
+                    }
+                )
+            }
+            val updatedList = withContext(Dispatchers.IO) { buildsVaultManager.listArtifacts() }
+            _uiState.update { cur ->
+                cur.copy(
+                    vaultArtifacts = updatedList,
+                    isVaultDownloadingRelease = false,
+                    vaultDownloadProgress = if (result.success) 1f else 0f,
+                    vaultDownloadLabel = "",
+                    vaultErrorMessage = if (result.success) null else result.errorMessage
+                )
+            }
+            if (result.success && result.artifact != null) {
+                showMessage("Saved ${result.artifact.fileName} (${result.releaseTag}) to Offline Vault.")
+            }
+        }
+    }
+
+    fun deleteVaultArtifact(artifactId: String) {
+        viewModelScope.launch {
+            val (deleted, remaining) = withContext(Dispatchers.IO) {
+                val ok = buildsVaultManager.deleteArtifact(artifactId)
+                ok to buildsVaultManager.listArtifacts()
+            }
+            _uiState.update { it.copy(vaultArtifacts = remaining) }
+            if (deleted) {
+                showMessage("Deleted saved build from Offline Vault.")
             }
         }
     }

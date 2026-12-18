@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
@@ -81,6 +82,7 @@ enum class ToolsHubActionId {
     AUTOPILOT_HUB,
     PRO_BUILD_DASHBOARD,
     DIRECT_OFFLINE_BUILD,
+    OFFLINE_BUILDS_VAULT,
     BUILD_CONSOLE,
     BUILD_PLUGINS,
     NEW_PROJECT_WIZARD,
@@ -237,6 +239,15 @@ fun ToolsHubSheet(
                         subtitleEn = "Fast Gradle-less AAPT2 + D8 + bundletool offline builder",
                         subtitleOdia = "Gradle ବିନା ସିଧା AAPT2, D8 ଓ bundletool ରେ ଅଫଲାଇନ୍ ବିଲ୍ଡ",
                         keywords = "direct offline build no gradle apk aab play store bundletool aapt2 d8 jarsigner"
+                    ),
+                    ToolsHubItem(
+                        id = ToolsHubActionId.OFFLINE_BUILDS_VAULT,
+                        icon = Icons.Default.Inventory2,
+                        titleEn = IdeStrKey.MENU_OFFLINE_BUILDS_VAULT.en,
+                        titleOdia = IdeStrKey.MENU_OFFLINE_BUILDS_VAULT.odia,
+                        subtitleEn = "Saved offline APKs/AABs, 1-tap GitHub Releases download & install",
+                        subtitleOdia = "ସେଭ୍ ଥିବା APK/AAB ଦେଖନ୍ତୁ, GitHub ରୁ ଡାଉନଲୋଡ୍ ଓ ଇନ୍‌ଷ୍ଟଲ୍ କରନ୍ତୁ",
+                        keywords = "offline builds vault apk aab download github release install share"
                     ),
                     ToolsHubItem(
                         id = ToolsHubActionId.LIVE_LOGCAT,

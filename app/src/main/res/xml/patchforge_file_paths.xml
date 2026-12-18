@@ -6,4 +6,7 @@
     <files-path
         name="workspaces"
         path="workspaces/" />
+    <files-path
+        name="builds_vault"
+        path="builds_vault/" />
 </paths>

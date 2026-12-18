@@ -57,6 +57,8 @@ import com.example.patchforge.workspace.FileTreeNode
 import com.example.patchforge.workspace.FlatFileNode
 import com.example.patchforge.workspace.OpenEditorTab
 import com.example.patchforge.workspace.ProjectCardMeta
+import com.example.patchforge.plugin.local.OfflineGradlePreflightReport
+import com.example.patchforge.storage.OfflineBuildArtifact
 import com.example.patchforge.workspace.RecentFileEntry
 import com.example.patchforge.workspace.RecentProjectEntry
 import com.example.patchforge.workspace.WorkspaceProject
@@ -97,7 +99,8 @@ enum class ActiveModalSheet {
     THEME_STUDIO,
     SETTINGS_HUB,
     GITHUB_SYNC,
-    PERFORMANCE_AUDIT
+    PERFORMANCE_AUDIT,
+    OFFLINE_BUILDS_VAULT
 }
 
 data class PatchForgeUiState(
@@ -251,7 +254,15 @@ data class PatchForgeUiState(
     val safLinkedFolderState: SafLinkedFolderUiState = SafLinkedFolderUiState(),
 
     // Stage 21.4: Home Page Multi-Project Hub
-    val projectHubCards: List<ProjectCardMeta> = emptyList()
+    val projectHubCards: List<ProjectCardMeta> = emptyList(),
+
+    // Stage 23: Offline Toolchain Upgrade & APK/AAB Builds Vault
+    val vaultArtifacts: List<OfflineBuildArtifact> = emptyList(),
+    val isVaultDownloadingRelease: Boolean = false,
+    val vaultDownloadProgress: Float = 0f,
+    val vaultDownloadLabel: String = "",
+    val vaultErrorMessage: String? = null,
+    val offlinePreflightReport: OfflineGradlePreflightReport? = null
 ) {
     val activeTab: OpenEditorTab?
         get() = openTabs.firstOrNull { it.relativePath == activeTabPath }
@@ -277,12 +288,18 @@ data class PatchForgeUiState(
     val isJdk17Ready: Boolean
         get() = toolchainStatuses.any { it.slot == ToolchainSlot.OPENJDK_17 && it.isInstalled }
 
+    val isJdk21Ready: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.OPENJDK_21 && it.isInstalled }
+
     val isAndroidSdkReady: Boolean
         get() = toolchainStatuses.any { it.slot == ToolchainSlot.ANDROID_SDK_ARM64 && it.isInstalled }
 
     val isBundletoolReady: Boolean
         get() = toolchainStatuses.any { it.slot == ToolchainSlot.BUNDLETOOL_JAR && it.isInstalled }
 
+    val isNdkArm64Ready: Boolean
+        get() = toolchainStatuses.any { it.slot == ToolchainSlot.ANDROID_NDK_ARM64 && it.isInstalled }
+
     val isLocalArm64ToolchainReady: Boolean
-        get() = isJdk17Ready && isAndroidSdkReady
+        get() = (isJdk21Ready || isJdk17Ready) && isAndroidSdkReady
 }

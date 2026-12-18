@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
@@ -156,6 +157,7 @@ fun IdeTopBarAndTabs(
     githubSyncPendingCount: Int = 0,
     onOpenGitHubSync: () -> Unit = {},
     onOpenDirectOfflineBuild: () -> Unit = onOpenProBuildDashboard,
+    onOpenOfflineBuildsVault: () -> Unit = {},
     onOpenPerformanceAudit: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onCreateNewFilePrompt: () -> Unit,
@@ -734,6 +736,15 @@ fun IdeTopBarAndTabs(
                             onOpenDirectOfflineBuild()
                         },
                         modifier = Modifier.testTag("overflow_item_direct_offline_build")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            overflowExpanded = false
+                            onOpenOfflineBuildsVault()
+                        },
+                        modifier = Modifier.testTag("overflow_item_offline_builds_vault")
                     )
                     DropdownMenuItem(
                         text = { Text(IdeUiStrings.text(IdeStrKey.MENU_LIVE_LOGCAT, guideLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis) },

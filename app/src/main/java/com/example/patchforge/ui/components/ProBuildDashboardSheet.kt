@@ -26,10 +26,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +73,7 @@ import com.example.patchforge.plugin.directbuild.DirectBuildEligibilityResult
 import com.example.patchforge.plugin.directbuild.DirectBuildTarget
 import com.example.patchforge.plugin.local.BuildConsoleState
 import com.example.patchforge.plugin.local.BuildHistoryEntry
+import com.example.patchforge.plugin.local.OfflineGradlePreflightReport
 import com.example.patchforge.plugin.toolchain.ToolchainManager
 import com.example.patchforge.release.GradleReleaseInfo
 import com.example.patchforge.ui.i18n.IdeStrKey
@@ -126,7 +129,11 @@ fun ProBuildDashboardSheet(
     isBundletoolReady: Boolean = false,
     hasKeystoreConfigured: Boolean = false,
     onOpenDirectBuildGuide: () -> Unit = {},
-    onRunDirectBuild: (target: DirectBuildTarget, storePassword: String?, keyPassword: String?) -> Unit = { _, _, _ -> }
+    onRunDirectBuild: (target: DirectBuildTarget, storePassword: String?, keyPassword: String?) -> Unit = { _, _, _ -> },
+    vaultArtifactCount: Int = 0,
+    isJdk21Ready: Boolean = false,
+    offlinePreflightReport: OfflineGradlePreflightReport? = null,
+    onOpenOfflineBuildsVault: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatLabel = if (selectedBuildType == BuildType.RELEASE_AAB) ".aab" else ".apk"
@@ -526,6 +533,78 @@ fun ProBuildDashboardSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Toolchains & PAT", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    // Stage 23: Offline Builds Vault shortcut + Honest Device Pre-Flight Summary
+                    FilledTonalButton(
+                        onClick = onOpenOfflineBuildsVault,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_open_offline_vault_button")
+                    ) {
+                        Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (vaultArtifactCount > 0) {
+                                "${IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)} ($vaultArtifactCount)"
+                            } else {
+                                IdeUiStrings.text(IdeStrKey.MENU_OFFLINE_BUILDS_VAULT, guideLanguage)
+                            },
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    if (offlinePreflightReport != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dashboard_preflight_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (offlinePreflightReport.canAttemptLocalGradle) {
+                                            Icons.Default.CheckCircle
+                                        } else {
+                                            Icons.Default.Warning
+                                        },
+                                        contentDescription = null,
+                                        tint = if (offlinePreflightReport.canAttemptLocalGradle) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = IdeUiStrings.text(IdeStrKey.PREFLIGHT_TITLE, guideLanguage),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = "Free: ${offlinePreflightReport.freeStorageMb} MB • RAM: ${offlinePreflightReport.availableRamMb} MB • JDK 21: ${if (isJdk21Ready) "OK" else "Missing"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                offlinePreflightReport.warnings.take(2).forEach { warn ->
+                                    Text(
+                                        text = warn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -41,7 +41,8 @@ class LocalOfflineBuildPlugin(
 
     override val isInstalled: Boolean
         get() {
-            val jdkOk = toolchainManager.inspectSlot(ToolchainSlot.OPENJDK_17).isInstalled
+            val jdkOk = toolchainManager.inspectSlot(ToolchainSlot.OPENJDK_21).isInstalled ||
+                toolchainManager.inspectSlot(ToolchainSlot.OPENJDK_17).isInstalled
             val sdkOk = toolchainManager.inspectSlot(ToolchainSlot.ANDROID_SDK_ARM64).isInstalled
             return jdkOk && sdkOk
         }
