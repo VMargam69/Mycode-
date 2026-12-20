@@ -137,7 +137,7 @@ object PlayStoreAabComplianceChecker {
             artifactFile = validArtifact,
             hasKeystoreConfigured = hasKeystoreConfigured
         )
-        val targetSdkItem = checkTargetSdk(gradleFile != null, targetSdk)
+        val targetSdkItem = checkTargetSdk(projectDir, gradleFile != null, targetSdk)
         val alignmentItem = checkArm64And16Kb(projectDir, gradleText, validArtifact)
         val releaseItem = checkReleaseModeAndVersion(
             hasGradle = gradleFile != null,
@@ -256,7 +256,11 @@ object PlayStoreAabComplianceChecker {
         }
     }
 
-    private fun checkTargetSdk(hasGradle: Boolean, targetSdk: Int?): PlayComplianceCheckItem {
+    private fun checkTargetSdk(
+        projectDir: File?,
+        hasGradle: Boolean,
+        targetSdk: Int?
+    ): PlayComplianceCheckItem {
         val titleEn = "2. Target SDK Level (35+)"
         val titleOdia = nfc("୨. ଟାର୍ଗେଟ୍ SDK ଲେଭେଲ୍ (35+)")
 
@@ -291,16 +295,32 @@ object PlayStoreAabComplianceChecker {
                 fixAdviceEn = "Upgrade compileSdk and targetSdk to 35 or 36 in app/build.gradle.kts.",
                 fixAdviceOdia = nfc("app/build.gradle.kts ରେ compileSdk ଏବଂ targetSdk କୁ 35 କିମ୍ବା 36 କରନ୍ତୁ।")
             )
-            else -> PlayComplianceCheckItem(
-                ruleId = PlayComplianceRuleId.TARGET_SDK_35_PLUS,
-                status = PlayComplianceStatus.PASS,
-                titleEn = titleEn,
-                titleOdia = titleOdia,
-                detailEn = "targetSdk is $targetSdk (meets Google Play API 35+ policy).",
-                detailOdia = nfc("targetSdk ହେଉଛି $targetSdk (Google Play API 35+ ନିୟମ ପୂରଣ କରୁଛି)।"),
-                fixAdviceEn = "Keep targetSdk updated each year when Google Play announces new deadlines.",
-                fixAdviceOdia = nfc("ପ୍ରତି ବର୍ଷ Google Play ର ନୂଆ ନିୟମ ଅନୁସାରେ targetSdk ଅପଡେଟ୍ ରଖନ୍ତୁ।")
-            )
+            else -> {
+                val java17Workflows = findJava17WorkflowFiles(projectDir)
+                if (java17Workflows.isNotEmpty()) {
+                    PlayComplianceCheckItem(
+                        ruleId = PlayComplianceRuleId.TARGET_SDK_35_PLUS,
+                        status = PlayComplianceStatus.WARN,
+                        titleEn = titleEn,
+                        titleOdia = titleOdia,
+                        detailEn = "GitHub Actions workflow uses Java 17 with targetSdk 35+. Update java-version to '21' to avoid Robolectric DefaultSdkProvider crashes.",
+                        detailOdia = nfc("GitHub Actions workflow ରେ Java 17 ଅଛି, କିନ୍ତୁ targetSdk 35+ ପାଇଁ Robolectric ଟେଷ୍ଟ୍‌ରେ Java 21 ଦରକାର। workflow ରେ java-version: '21' କରନ୍ତୁ।"),
+                        fixAdviceEn = "Set java-version: '21' in ${java17Workflows.joinToString(", ")}.",
+                        fixAdviceOdia = nfc("${java17Workflows.joinToString(", ")} ରେ java-version: '21' ସେଟ୍ କରନ୍ତୁ।")
+                    )
+                } else {
+                    PlayComplianceCheckItem(
+                        ruleId = PlayComplianceRuleId.TARGET_SDK_35_PLUS,
+                        status = PlayComplianceStatus.PASS,
+                        titleEn = titleEn,
+                        titleOdia = titleOdia,
+                        detailEn = "targetSdk is $targetSdk (meets Google Play API 35+ policy).",
+                        detailOdia = nfc("targetSdk ହେଉଛି $targetSdk (Google Play API 35+ ନିୟମ ପୂରଣ କରୁଛି)।"),
+                        fixAdviceEn = "Keep targetSdk updated each year when Google Play announces new deadlines.",
+                        fixAdviceOdia = nfc("ପ୍ରତି ବର୍ଷ Google Play ର ନୂଆ ନିୟମ ଅନୁସାରେ targetSdk ଅପଡେଟ୍ ରଖନ୍ତୁ।")
+                    )
+                }
+            }
         }
     }
 
@@ -638,6 +658,23 @@ object PlayStoreAabComplianceChecker {
             f.isFile && (f.extension.equals("yml", true) || f.extension.equals("yaml", true)) &&
                 runCatching { f.readText() }.getOrDefault("").contains(PlayStoreAutoSignManager.SECRET_KEYSTORE_BASE64)
         }
+    }
+
+    private val JAVA_17_WORKFLOW_REGEX =
+        Regex("""(?m)^[ \t]*(?!#)[^#\r\n]*\bjava-version\s*:\s*['"]?17['"]?(?=\s*(?:#.*)?$)""")
+
+    private fun findJava17WorkflowFiles(projectDir: File?): List<String> {
+        if (projectDir == null || !projectDir.isDirectory) return emptyList()
+        val wfDir = File(projectDir, ".github/workflows")
+        if (!wfDir.isDirectory) return emptyList()
+        return wfDir.listFiles().orEmpty()
+            .filter { f -> f.isFile && (f.extension.equals("yml", true) || f.extension.equals("yaml", true)) }
+            .sortedBy { it.name }
+            .filter { f ->
+                val text = runCatching { f.readText() }.getOrDefault("")
+                JAVA_17_WORKFLOW_REGEX.containsMatchIn(text)
+            }
+            .map { ".github/workflows/${it.name}" }
     }
 
     internal fun extractTargetSdk(gradleText: String): Int? {

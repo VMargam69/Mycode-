@@ -38,7 +38,7 @@ data class ProjectGitHubConfig(
     val compileSdk: Int = 36,
     val minSdk: Int = 26,
     val targetSdk: Int = 36,
-    val javaVersion: Int = 17
+    val javaVersion: Int = 21
 ) {
     val workflowPath: String get() = ".github/workflows/patchforge-android-build.yml"
     val workflowFileName: String get() = "patchforge-android-build.yml"
@@ -47,7 +47,7 @@ data class ProjectGitHubConfig(
         val cleanFormat = if (format.equals("apk", ignoreCase = true)) "apk" else "aab"
         val cleanVariant = if (variant.equals("debug", ignoreCase = true)) "debug" else "release"
         val cleanBranch = branch.ifBlank { "main" }
-        val cleanJava = if (javaVersion in listOf(11, 17, 21)) javaVersion else 17
+        val cleanJava = if (javaVersion in listOf(11, 17, 21)) javaVersion else 21
         return buildString {
             appendLine("{")
             appendLine("  \"repoFullName\": \"${escapeJson(repoFullName)}\",")
@@ -97,7 +97,7 @@ data class ProjectGitHubConfig(
         }
 
         fun fromJsonString(jsonStr: String): ProjectGitHubConfig {
-            val parsedJava = extractInt(jsonStr, "javaVersion", 17)
+            val parsedJava = extractInt(jsonStr, "javaVersion", 21)
             return ProjectGitHubConfig(
                 repoFullName = extractString(jsonStr, "repoFullName", ""),
                 branch = extractString(jsonStr, "branch", "main").ifBlank { "main" },
@@ -108,7 +108,7 @@ data class ProjectGitHubConfig(
                 compileSdk = extractInt(jsonStr, "compileSdk", 36),
                 minSdk = extractInt(jsonStr, "minSdk", 26),
                 targetSdk = extractInt(jsonStr, "targetSdk", 36),
-                javaVersion = if (parsedJava in listOf(11, 17, 21)) parsedJava else 17
+                javaVersion = if (parsedJava in listOf(11, 17, 21)) parsedJava else 21
             )
         }
     }
@@ -293,7 +293,7 @@ object GitHubCiManager {
         val defaultFormat = if (config.format.equals("apk", ignoreCase = true)) "apk" else "aab"
         val defaultVariant = if (config.variant.equals("debug", ignoreCase = true)) "debug" else "release"
         val sdk = config.compileSdk.coerceIn(26, 36)
-        val javaVer = if (config.javaVersion in listOf(11, 17, 21)) config.javaVersion else 17
+        val javaVer = if (config.javaVersion in listOf(11, 17, 21)) config.javaVersion else 21
 
         return buildString {
             appendLine("name: PatchForge Android CI Build")

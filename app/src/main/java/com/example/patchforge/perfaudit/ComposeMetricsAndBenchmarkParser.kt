@@ -276,8 +276,8 @@ object ComposeMetricsAndBenchmarkParser {
      * that compiles with `-PcomposeCompilerReports=true` and runs `:app:testDebugUnitTest`
      * without altering any production `.kt` files.
      */
-    fun generateCloudPerfWorkflowYaml(javaVersion: Int = 17): String {
-        val cleanJava = if (javaVersion in listOf(11, 17, 21)) javaVersion else 17
+    fun generateCloudPerfWorkflowYaml(javaVersion: Int = 21): String {
+        val cleanJava = if (javaVersion in listOf(11, 17, 21)) javaVersion else 21
         return """
 name: CodeForge Performance & Compose Stability Audit
 

@@ -20,7 +20,7 @@ class GitHubWorkflowGeneratorTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun generateWorkflowYamlContainsJdk17Sdk36SigningSecretsAndAapt2Sanitizer() {
+    fun generateWorkflowYamlContainsJdk21Sdk36SigningSecretsAndAapt2Sanitizer() {
         val cfg = ProjectGitHubConfig(
             repoFullName = "octocat/patchforge-sample",
             branch = "main",
@@ -34,7 +34,7 @@ class GitHubWorkflowGeneratorTest {
 
         val yaml = GitHubCiManager.generateWorkflowYaml(cfg)
 
-        assertTrue(yaml.contains("java-version: '17'"))
+        assertTrue(yaml.contains("java-version: '21'"))
         assertTrue(yaml.contains("platforms;android-36"))
         assertTrue(yaml.contains("./gradlew :app:assembleDebug"))
         assertTrue(yaml.contains("./gradlew :app:assembleRelease"))
